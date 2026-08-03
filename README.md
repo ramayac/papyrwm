@@ -17,7 +17,6 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 
 - **Paper-strip layout** — windows at configurable width, infinite horizontal scroll
 - **Cyclic width ratios** — cycle through 25% → 33% → 50% → 75% screen width (PaperWM-style)
-- **Minimap position bar** — transient contextual bar showing ribbon position during navigation
 - **Smooth camera animation** — 180ms cubic ease-out when changing focus
 - **Configurable** — JSON config for colors, gaps, borders, keybindings, terminals
 - **Session persistence** — save/restore window state to disk
@@ -68,7 +67,11 @@ make build
 | `Super + Mouse Scroll` | Pan left/right |
 | `Mouse Scroll` (no modifier) | Pan left/right |
 | `Super + Click Drag` | Drag window to reorder in ribbon |
+| `Click` (no modifier) | Click-to-focus — click a window to focus it |
 | `Super + Shift + S` | Save session to disk |
+| `Super + Shift + C` | Close focused window |
+| `Super + Shift + Q` | Quit PapyrWM (saves session first) |
+| `Super + Shift + Delete` | Clear session (close all windows + delete session file) |
 
 ## Configuration
 
@@ -78,7 +81,6 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 {
   "gap": 16,
   "border_width": 3,
-  "minimap_duration_ms": 1500,
   "colors": {
     "background": "000000",
     "border_active": "FFD700",
@@ -91,7 +93,10 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
     "focus_right": "Mod4-l",
     "cycle_width": "Mod4-w",
     "toggle_wider": "Mod4-f",
-    "save_session": "Mod4-Shift-s"
+    "save_session": "Mod4-Shift-s",
+    "quit": "Mod4-Shift-q",
+    "clear_session": "Mod4-Shift-Delete",
+    "close_window": "Mod4-Shift-c"
   },
   "terminals": ["konsole", "st", "alacritty", "xterm"]
 }
@@ -101,12 +106,6 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 
 6-digit hex without `#`. `border_active` is the focused window border,
 `border_inactive` is unfocused windows, `background` is the root window fill.
-
-### Minimap
-
-A thin position bar appears at the bottom of the screen during navigation,
-showing your position on the infinite ribbon. Set `minimap_duration_ms` to
-`0` to disable it, or increase it for longer display.
 
 ### Key format
 
@@ -182,7 +181,11 @@ GophyrWM/
 │   ├── wontdo.md                 # Why not Wayland
 │   ├── paperwm-concepts.md       # PaperWM concept evaluation & plan
 │   ├── cyclic-width.md           # Cyclic width ratios feature doc
-│   └── minimap.md                # Minimap position bar feature doc
+│   ├── keyboard-mappings.md      # Keybinding & mouse reference
+│   ├── margins.md                # Gap & border documentation
+│   ├── colors.md                 # Colour config reference
+│   ├── cursor.md                 # Mouse cursor documentation
+│   └── dependencies.md           # Dependency reference
 ├── AGENTS.md                     # Developer guide
 └── README.md                     # This file
 ```

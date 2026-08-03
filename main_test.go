@@ -53,8 +53,14 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Keys.SaveSession != "Mod4-Shift-s" {
 		t.Errorf("expected SaveSession=Mod4-Shift-s, got %s", cfg.Keys.SaveSession)
 	}
-	if cfg.MinimapDuration != 1500 {
-		t.Errorf("expected MinimapDuration=1500, got %d", cfg.MinimapDuration)
+	if cfg.Keys.Quit != "Mod4-Shift-q" {
+		t.Errorf("expected Quit=Mod4-Shift-q, got %s", cfg.Keys.Quit)
+	}
+	if cfg.Keys.ClearSession != "Mod4-Shift-Delete" {
+		t.Errorf("expected ClearSession=Mod4-Shift-Delete, got %s", cfg.Keys.ClearSession)
+	}
+	if cfg.Keys.CloseWindow != "Mod4-Shift-c" {
+		t.Errorf("expected CloseWindow=Mod4-Shift-c, got %s", cfg.Keys.CloseWindow)
 	}
 	if len(cfg.Terminals) != 4 {
 		t.Errorf("expected 4 terminals, got %d", len(cfg.Terminals))
@@ -1181,30 +1187,6 @@ func TestCurrentWidthRatio(t *testing.T) {
 	wm := newTestWM(nil, 0)
 	if wm.currentWidthRatio() != 0.50 {
 		t.Errorf("expected 0.50, got %.3f", wm.currentWidthRatio())
-	}
-}
-
-func TestMinimapConfigDefaults(t *testing.T) {
-	cfg := DefaultConfig()
-	if cfg.MinimapDuration != 1500 {
-		t.Errorf("expected MinimapDuration=1500, got %d", cfg.MinimapDuration)
-	}
-
-	// Custom config with minimap disabled.
-	partial := []byte(`{"minimap_duration_ms": 0}`)
-	cfg2 := DefaultConfig()
-	json.Unmarshal(partial, &cfg2)
-	if cfg2.MinimapDuration != 0 {
-		t.Errorf("expected MinimapDuration=0, got %d", cfg2.MinimapDuration)
-	}
-}
-
-func TestShowMinimapBrieflyDisabled(t *testing.T) {
-	wm := newTestWM([]xproto.Window{1, 2, 3}, 0)
-	wm.Cfg.MinimapDuration = 0 // disabled
-	wm.showMinimapBriefly()
-	if wm.showMinimap {
-		t.Error("minimap should not show when duration is 0")
 	}
 }
 
