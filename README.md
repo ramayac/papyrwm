@@ -15,7 +15,9 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 
 ## Features
 
-- **Paper-strip layout** — windows at 50% screen width, infinite horizontal scroll
+- **Paper-strip layout** — windows at configurable width, infinite horizontal scroll
+- **Cyclic width ratios** — cycle through 25% → 33% → 50% → 75% screen width (PaperWM-style)
+- **Minimap position bar** — transient contextual bar showing ribbon position during navigation
 - **Smooth camera animation** — 180ms cubic ease-out when changing focus
 - **Configurable** — JSON config for colors, gaps, borders, keybindings, terminals
 - **Session persistence** — save/restore window state to disk
@@ -61,7 +63,8 @@ make build
 | `Super + D` | Open application runner (`dmenu_run` → `rofi` → `wofi`) |
 | `Super + H` | Focus previous window (left) |
 | `Super + L` | Focus next window (right) |
-| `Super + F` | Toggle wider mode (50% ↔ 95% width) |
+| `Super + W` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
+| `Super + F` | Same as Super+W (deprecated alias) |
 | `Super + Mouse Scroll` | Pan left/right |
 | `Mouse Scroll` (no modifier) | Pan left/right |
 | `Super + Click Drag` | Drag window to reorder in ribbon |
@@ -75,6 +78,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 {
   "gap": 16,
   "border_width": 3,
+  "minimap_duration_ms": 1500,
   "colors": {
     "background": "000000",
     "border_active": "FFD700",
@@ -85,6 +89,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
     "runner": "Mod4-d",
     "focus_left": "Mod4-h",
     "focus_right": "Mod4-l",
+    "cycle_width": "Mod4-w",
     "toggle_wider": "Mod4-f",
     "save_session": "Mod4-Shift-s"
   },
@@ -96,6 +101,12 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 
 6-digit hex without `#`. `border_active` is the focused window border,
 `border_inactive` is unfocused windows, `background` is the root window fill.
+
+### Minimap
+
+A thin position bar appears at the bottom of the screen during navigation,
+showing your position on the infinite ribbon. Set `minimap_duration_ms` to
+`0` to disable it, or increase it for longer display.
 
 ### Key format
 
@@ -157,17 +168,21 @@ make cover-html
 
 ```
 GophyrWM/
-├── main.go                       # Core WM (~400 lines)
-├── config.go                     # Config types & loading (~96 lines)
-├── layout.go                     # Layout math & Relayout (~118 lines)
+├── main.go                       # Core WM (~410 lines)
+├── config.go                     # Config types & loading (~100 lines)
+├── layout.go                     # Layout math, cyclic widths, minimap (~185 lines)
 ├── session.go                    # Session persistence (~79 lines)
-├── main_test.go                  # Unit tests (48 tests)
+├── main_test.go                  # Unit tests (54 tests)
 ├── main_integration_test.go      # Xvfb integration tests
 ├── anim/                         # Zero-dependency tween engine
 │   ├── anim.go
 │   └── anim_test.go
 ├── Makefile                      # All build targets
-├── wiki/wontdo.md                # Why not Wayland
+├── wiki/
+│   ├── wontdo.md                 # Why not Wayland
+│   ├── paperwm-concepts.md       # PaperWM concept evaluation & plan
+│   ├── cyclic-width.md           # Cyclic width ratios feature doc
+│   └── minimap.md                # Minimap position bar feature doc
 ├── AGENTS.md                     # Developer guide
 └── README.md                     # This file
 ```

@@ -44,8 +44,17 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Keys.FocusRight != "Mod4-l" {
 		t.Errorf("expected FocusRight=Mod4-l, got %s", cfg.Keys.FocusRight)
 	}
+	if cfg.Keys.CycleWidth != "Mod4-w" {
+		t.Errorf("expected CycleWidth=Mod4-w, got %s", cfg.Keys.CycleWidth)
+	}
+	if cfg.Keys.ToggleWider != "Mod4-f" {
+		t.Errorf("expected ToggleWider=Mod4-f, got %s", cfg.Keys.ToggleWider)
+	}
 	if cfg.Keys.SaveSession != "Mod4-Shift-s" {
 		t.Errorf("expected SaveSession=Mod4-Shift-s, got %s", cfg.Keys.SaveSession)
+	}
+	if cfg.MinimapDuration != 1500 {
+		t.Errorf("expected MinimapDuration=1500, got %d", cfg.MinimapDuration)
 	}
 	if len(cfg.Terminals) != 4 {
 		t.Errorf("expected 4 terminals, got %d", len(cfg.Terminals))
@@ -212,10 +221,11 @@ func TestSessionEmptyWindows(t *testing.T) {
 
 func newTestWM(windows []xproto.Window, focusIdx int) *PapyrWM {
 	return &PapyrWM{
-		X:        nil, // no X connection needed for navigation logic
-		Cfg:      DefaultConfig(),
-		Windows:  windows,
-		FocusIdx: focusIdx,
+		X:             nil, // no X connection needed for navigation logic
+		Cfg:           DefaultConfig(),
+		Windows:       windows,
+		FocusIdx:      focusIdx,
+		widthRatioIdx: defaultWidthRatioIdx, // 50%
 	}
 }
 
@@ -1091,6 +1101,110 @@ func TestDuplicateWindows(t *testing.T) {
 	// The remaining windows should be [2, 1, 3].
 	if wm.Windows[0] != 2 || wm.Windows[1] != 1 || wm.Windows[2] != 3 {
 		t.Errorf("unexpected windows: %v", wm.Windows)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Width cycling tests
+// ---------------------------------------------------------------------------
+
+func TestCycleWidth(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2, 3}, 1)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = wm.computeWinWidth()
+
+	// Default should be 50% (index 2).
+	if wm.widthRatioIdx != 2 {
+		t.Errorf("expected widthRatioIdx=2 (50%%), got %d", wm.widthRatioIdx)
+	}
+
+	// Cycle to 75%.
+	wm.CycleWidth()
+	if wm.widthRatioIdx != 3 {
+		t.Errorf("after 1 cycle: expected idx=3 (75%%), got %d", wm.widthRatioIdx)
+	}
+
+	// Cycle to 25% (wraps around).
+	wm.CycleWidth()
+	if wm.widthRatioIdx != 0 {
+		t.Errorf("after 2 cycles: expected idx=0 (25%%), got %d", wm.widthRatioIdx)
+	}
+
+	// Cycle to 33%.
+	wm.CycleWidth()
+	if wm.widthRatioIdx != 1 {
+		t.Errorf("after 3 cycles: expected idx=1 (33%%), got %d", wm.widthRatioIdx)
+	}
+
+	// Cycle to 50% (back to start).
+	wm.CycleWidth()
+	if wm.widthRatioIdx != 2 {
+		t.Errorf("after 4 cycles: expected idx=2 (50%%), got %d", wm.widthRatioIdx)
+	}
+}
+
+func TestCycleWidthRecalculatesWinWidth(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = wm.computeWinWidth() // 50% → 608
+
+	win50 := wm.WinWidth
+
+	// Cycle to 75%.
+	wm.CycleWidth()
+	win75 := wm.WinWidth
+	if win75 <= win50 {
+		t.Errorf("75%% width (%d) should be > 50%% width (%d)", win75, win50)
+	}
+
+	// Cycle to 25%.
+	wm.CycleWidth()
+	win25 := wm.WinWidth
+	if win25 >= win75 {
+		t.Errorf("25%% width (%d) should be < 75%% width (%d)", win25, win75)
+	}
+}
+
+func TestToggleWiderBackwardCompat(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = wm.computeWinWidth()
+
+	oldIdx := wm.widthRatioIdx
+	wm.ToggleWider()
+	if wm.widthRatioIdx != (oldIdx+1)%len(widthRatios) {
+		t.Errorf("ToggleWider should advance widthRatioIdx")
+	}
+}
+
+func TestCurrentWidthRatio(t *testing.T) {
+	wm := newTestWM(nil, 0)
+	if wm.currentWidthRatio() != 0.50 {
+		t.Errorf("expected 0.50, got %.3f", wm.currentWidthRatio())
+	}
+}
+
+func TestMinimapConfigDefaults(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.MinimapDuration != 1500 {
+		t.Errorf("expected MinimapDuration=1500, got %d", cfg.MinimapDuration)
+	}
+
+	// Custom config with minimap disabled.
+	partial := []byte(`{"minimap_duration_ms": 0}`)
+	cfg2 := DefaultConfig()
+	json.Unmarshal(partial, &cfg2)
+	if cfg2.MinimapDuration != 0 {
+		t.Errorf("expected MinimapDuration=0, got %d", cfg2.MinimapDuration)
+	}
+}
+
+func TestShowMinimapBrieflyDisabled(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2, 3}, 0)
+	wm.Cfg.MinimapDuration = 0 // disabled
+	wm.showMinimapBriefly()
+	if wm.showMinimap {
+		t.Error("minimap should not show when duration is 0")
 	}
 }
 

@@ -26,14 +26,14 @@ import (
 
 // PapyrWM is the core window manager state.
 type PapyrWM struct {
-	X            *xgbutil.XUtil
-	Cfg          Config
-	Windows      []xproto.Window
-	FocusIdx     int
-	ScreenWidth  int
-	ScreenHeight int
-	WinWidth     int
-	wideMode     bool // true when in 95%-width mode
+	X             *xgbutil.XUtil
+	Cfg           Config
+	Windows       []xproto.Window
+	FocusIdx      int
+	ScreenWidth   int
+	ScreenHeight  int
+	WinWidth      int
+	widthRatioIdx int // index into widthRatios (0=25%, 1=33%, 2=50%, 3=75%)
 
 	// Parsed colours (populated from Cfg on startup).
 	BgColor        uint32
@@ -50,6 +50,10 @@ type PapyrWM struct {
 	animCameraX float64
 	animMu      sync.Mutex
 	animGen     int
+
+	// Minimap state
+	showMinimap  bool
+	minimapTimer *time.Timer
 }
 
 func main() {
@@ -85,6 +89,7 @@ func main() {
 		BgColor:        bg,
 		BorderActive:   ba,
 		BorderInactive: bi,
+		widthRatioIdx:  defaultWidthRatioIdx, // start at 50%
 	}
 	wm.WinWidth = wm.computeWinWidth()
 
@@ -157,10 +162,15 @@ func main() {
 		wm.ScrollRight()
 	}).Connect(X, root.Id, cfg.Keys.FocusRight, true)
 
-	// Toggle wider
+	// Toggle wider (deprecated — kept for backward compat)
 	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.ToggleWider()
+		wm.CycleWidth()
 	}).Connect(X, root.Id, cfg.Keys.ToggleWider, true)
+
+	// Cycle width (PaperWM-style cyclic ratios)
+	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
+		wm.CycleWidth()
+	}).Connect(X, root.Id, cfg.Keys.CycleWidth, true)
 
 	// Save session
 	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
@@ -252,6 +262,7 @@ func main() {
 func (wm *PapyrWM) ScrollRight() {
 	if wm.FocusIdx < len(wm.Windows)-1 {
 		wm.FocusIdx++
+		wm.showMinimapBriefly()
 		wm.animateTo(wm.FocusIdx)
 	}
 }
@@ -259,6 +270,7 @@ func (wm *PapyrWM) ScrollRight() {
 func (wm *PapyrWM) ScrollLeft() {
 	if wm.FocusIdx > 0 {
 		wm.FocusIdx--
+		wm.showMinimapBriefly()
 		wm.animateTo(wm.FocusIdx)
 	}
 }
