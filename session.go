@@ -32,6 +32,7 @@ type SessionState struct {
 
 // SaveSession writes the current workspace state to session.json.
 func (wm *PapyrWM) SaveSession() {
+	wm.debugf("SaveSession: %d windows, focusIdx=%d", len(wm.Windows), wm.FocusIdx)
 	session := SessionState{
 		FocusedIdx: wm.FocusIdx,
 		Windows:    make([]SavedWindow, 0, len(wm.Windows)),
@@ -48,6 +49,7 @@ func (wm *PapyrWM) SaveSession() {
 	data, _ := json.MarshalIndent(session, "", "  ")
 	sessionPath := filepath.Join(configDir(), "session.json")
 	_ = os.WriteFile(sessionPath, data, 0644)
+	wm.debugf("SaveSession: wrote %s (%d bytes)", sessionPath, len(data))
 	log.Printf("Session saved → %s", sessionPath)
 }
 
@@ -55,23 +57,29 @@ func (wm *PapyrWM) SaveSession() {
 func (wm *PapyrWM) LoadSession() {
 	data, err := os.ReadFile(filepath.Join(configDir(), "session.json"))
 	if err != nil {
+		wm.debugf("LoadSession: no saved session found — starting fresh")
 		log.Println("No saved session found. Starting fresh.")
 		return
 	}
 	var session SessionState
 	if err := json.Unmarshal(data, &session); err != nil {
+		wm.debugf("LoadSession: parse error: %v", err)
 		log.Printf("Failed to parse session file: %v", err)
 		return
 	}
 	if len(session.Windows) == 0 {
+		wm.debugf("LoadSession: empty session (0 windows)")
 		return
 	}
+	wm.debugf("LoadSession: restoring %d windows (focusedIdx=%d)", len(session.Windows), session.FocusedIdx)
 	log.Printf("Restoring session with %d windows...", len(session.Windows))
 	for _, win := range session.Windows {
 		if win.Exec == "" {
 			continue
 		}
+		wm.debugf("LoadSession: spawning '%s'", win.Exec)
 		if err := spawn(win.Exec); err != nil {
+			wm.debugf("LoadSession: FAILED '%s': %v", win.Exec, err)
 			log.Printf("Failed to restore app '%s': %v", win.Exec, err)
 		}
 	}

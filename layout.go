@@ -115,9 +115,12 @@ func (wm *PapyrWM) Relayout() {
 
 	bw := wm.Cfg.BorderWidth
 	cleaned := wm.Windows[:0]
+	prunedCount := 0
 
 	for i, winID := range wm.Windows {
 		if !wm.windowExists(winID) {
+			wm.debugf("Relayout: pruning dead window=0x%x idx=%d", winID, i)
+			prunedCount++
 			continue
 		}
 		cleaned = append(cleaned, winID)
@@ -143,6 +146,8 @@ func (wm *PapyrWM) Relayout() {
 	}
 
 	if len(cleaned) != len(wm.Windows) {
+		wm.debugf("Relayout: pruned %d dead windows (was %d, now %d)",
+			prunedCount, len(wm.Windows), len(cleaned))
 		wm.Windows = cleaned
 		if wm.FocusIdx >= len(wm.Windows) && wm.FocusIdx > 0 {
 			wm.FocusIdx = len(wm.Windows) - 1

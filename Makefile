@@ -3,7 +3,7 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run test-xephyr dev clean install uninstall test coverage cover-html test-integration cover-integration
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install uninstall test coverage cover-html test-integration cover-integration
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
@@ -71,6 +71,11 @@ run:
 	@echo "==> Launching PapyrWM on display $(TARGET_DISP)..."
 	DISPLAY=$(TARGET_DISP) ./$(BINARY)
 
+run-debug:
+	@echo "==> Launching PapyrWM (--debug) on display $(TARGET_DISP)..."
+	@echo "    Debug log → ~/.config/papyrwm/debug.log"
+	DISPLAY=$(TARGET_DISP) ./$(BINARY) --debug
+
 # ----------------------------------------------------------------------
 # Xephyr (nested X11 server) targets
 # ----------------------------------------------------------------------
@@ -87,6 +92,8 @@ test-xephyr:
 	fi
 
 dev: build test-xephyr run
+
+dev-debug: build test-xephyr run-debug
 
 # ----------------------------------------------------------------------
 # Housekeeping
