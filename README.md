@@ -1,0 +1,191 @@
+# PapyrWM
+
+A minimalist **paper-style** window manager for X11, written in Go.
+
+Windows are arranged in an infinite horizontal ribbon — like sheets of paper
+laid side by side. The view pans smoothly to keep the focused window centered.
+
+```
+ ┌──────────────────────────────────────────┐
+ │  [terminal]  [browser]  [ editor ]  ...  │  ← infinite ribbon
+ └──────────────────────────────────────────┘
+        ▲
+    camera pans to center focused window
+```
+
+## Features
+
+- **Paper-strip layout** — windows at 50% screen width, infinite horizontal scroll
+- **Smooth camera animation** — 180ms cubic ease-out when changing focus
+- **Configurable** — JSON config for colors, gaps, borders, keybindings, terminals
+- **Session persistence** — save/restore window state to disk
+- **Autostart** — launch apps on WM startup via `~/.config/papyrwm/autostart`
+- **Application runner** — Super+D opens `dmenu`/`rofi`/`wofi`
+- **Drag-to-reorder** — Super+Click+Drag to swap window positions
+- **0 C dependencies** — pure Go, only `jezek/xgb` + `jezek/xgbutil`
+
+## Quick start
+
+```bash
+# Build & run in nested Xephyr for testing
+make dev
+
+# In another terminal, launch apps into the WM
+DISPLAY=:1 konsole &
+DISPLAY=:1 firefox --new-instance &
+```
+
+## Installation
+
+```bash
+# Compile and install system-wide
+make install
+
+# This installs:
+#   /usr/local/bin/papyrwm
+#   /usr/share/xsessions/papyrwm.desktop
+
+# Uninstall
+make uninstall
+
+# Or just build locally
+make build
+./bin/papyrwm
+```
+
+## Keybindings
+
+| Shortcut | Action |
+|---|---|
+| `Super + Return` | Launch terminal (tries `terminals` list in config) |
+| `Super + D` | Open application runner (`dmenu_run` → `rofi` → `wofi`) |
+| `Super + H` | Focus previous window (left) |
+| `Super + L` | Focus next window (right) |
+| `Super + F` | Toggle wider mode (50% ↔ 95% width) |
+| `Super + Mouse Scroll` | Pan left/right |
+| `Mouse Scroll` (no modifier) | Pan left/right |
+| `Super + Click Drag` | Drag window to reorder in ribbon |
+| `Super + Shift + S` | Save session to disk |
+
+## Configuration
+
+Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
+
+```json
+{
+  "gap": 16,
+  "border_width": 3,
+  "colors": {
+    "background": "000000",
+    "border_active": "FFD700",
+    "border_inactive": "996515"
+  },
+  "keys": {
+    "terminal": "Mod4-Return",
+    "runner": "Mod4-d",
+    "focus_left": "Mod4-h",
+    "focus_right": "Mod4-l",
+    "toggle_wider": "Mod4-f",
+    "save_session": "Mod4-Shift-s"
+  },
+  "terminals": ["konsole", "st", "alacritty", "xterm"]
+}
+```
+
+### Color format
+
+6-digit hex without `#`. `border_active` is the focused window border,
+`border_inactive` is unfocused windows, `background` is the root window fill.
+
+### Key format
+
+xgbutil modifier syntax: `Mod4` = Super/Windows key, `Shift`, `Control`, `Mod1` = Alt.
+Key names are lowercase X11 keysym names (`h`, `l`, `Return`, `d`, `s`, etc.).
+
+### Terminal fallback
+
+The `terminals` list is tried in order when `Super+Return` is pressed.
+The first one found in `$PATH` wins. Common values:
+
+| Terminal | Package |
+|---|---|
+| `konsole` | KDE default, pre-installed on Kubuntu |
+| `st` | Simple terminal (suckless) |
+| `alacritty` | GPU-accelerated |
+| `xterm` | Classic X11 terminal |
+
+## Autostart
+
+Create `~/.config/papyrwm/autostart` — one command per line, `#` for comments:
+
+```bash
+# Launch a wallpaper setter
+feh --bg-scale ~/wallpaper.jpg
+# Launch a status bar (if you use one)
+polybar top &
+# Launch a terminal
+konsole
+```
+
+## Session persistence
+
+Press `Super+Shift+S` to save the current workspace to
+`~/.config/papyrwm/session.json`. On next startup, PapyrWM will
+re-launch the saved applications in order.
+
+## Development
+
+```bash
+# Requirements
+sudo apt install xserver-xephyr xvfb xdotool dmenu
+
+# Build & test in Xephyr
+make dev
+
+# Run unit tests (no X needed)
+make test
+
+# Run integration tests (needs Xvfb)
+make test-integration
+
+# Coverage report
+make cover-integration
+make cover-html
+```
+
+### Project structure
+
+```
+GophyrWM/
+├── main.go                       # Core WM (~400 lines)
+├── config.go                     # Config types & loading (~96 lines)
+├── layout.go                     # Layout math & Relayout (~118 lines)
+├── session.go                    # Session persistence (~79 lines)
+├── main_test.go                  # Unit tests (48 tests)
+├── main_integration_test.go      # Xvfb integration tests
+├── anim/                         # Zero-dependency tween engine
+│   ├── anim.go
+│   └── anim_test.go
+├── Makefile                      # All build targets
+├── wiki/wontdo.md                # Why not Wayland
+├── AGENTS.md                     # Developer guide
+└── README.md                     # This file
+```
+
+## Requirements
+
+- **Go** 1.25+
+- **X11** server (Xorg or Xephyr for testing)
+- **Optional:** `dmenu`, `rofi`, or `wofi` for application runner
+- **Optional:** `Xvfb` + `xdotool` for integration tests
+
+## Why X11 and not Wayland?
+
+See [`wiki/wontdo.md`](wiki/wontdo.md) for the full evaluation. TL;DR:
+Wayland requires a compositing engine (~5,000+ lines), C libraries (wlroots,
+libinput, libdrm, mesa), and the Go/Wayland ecosystem is immature. PapyrWM
+keeps it simple — pure Go, ~600 lines, and X11 works everywhere via XWayland.
+
+## License
+
+MIT

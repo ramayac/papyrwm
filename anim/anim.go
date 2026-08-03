@@ -1,0 +1,117 @@
+// Package anim provides lightweight float64 tweens for PapyrWM animations.
+// No external dependencies — just time, math, and channels.
+package anim
+
+import (
+	"math"
+	"time"
+)
+
+// Easing is a function that maps linear progress t ∈ [0,1] to eased progress.
+type Easing func(t float64) float64
+
+// Built-in easing functions.
+var (
+	Linear         Easing = func(t float64) float64 { return t }
+	EaseOutCubic   Easing = func(t float64) float64 { return 1 - math.Pow(1-t, 3) }
+	EaseInCubic    Easing = func(t float64) float64 { return math.Pow(t, 3) }
+	EaseInOutCubic Easing = func(t float64) float64 {
+		if t < 0.5 {
+			return 4 * math.Pow(t, 3)
+		}
+		return 1 - math.Pow(-2*t+2, 3)/2
+	}
+	EaseOutQuad Easing = func(t float64) float64 { return 1 - (1-t)*(1-t) }
+)
+
+// Tween interpolates a float64 value from Start to End over Duration.
+//
+// Usage:
+//
+//	t := anim.New(0, 100, 200*time.Millisecond, anim.EaseOutCubic)
+//	for range t.C {
+//	    currentValue := t.Value()
+//	    // update UI with currentValue
+//	}
+//	// tween complete — currentValue == 100
+type Tween struct {
+	Start    float64
+	End      float64
+	Duration time.Duration
+	Easing   Easing
+
+	C        <-chan struct{} // ticks once per frame (~16ms)
+	done     chan struct{}
+	elapsed  time.Duration
+	finished bool
+}
+
+// New creates and starts a Tween. It ticks approximately every 16ms (~60 fps).
+// The caller should range over t.C and call t.Value() to get the current
+// interpolated value. After the channel closes, the final value equals End.
+func New(start, end float64, d time.Duration, easing Easing) *Tween {
+	ch := make(chan struct{})
+	t := &Tween{
+		Start:    start,
+		End:      end,
+		Duration: d,
+		Easing:   easing,
+		C:        ch,
+		done:     make(chan struct{}),
+	}
+	go t.run(ch)
+	return t
+}
+
+func (t *Tween) run(ch chan struct{}) {
+	defer close(ch)
+	defer close(t.done)
+
+	ticker := time.NewTicker(16 * time.Millisecond)
+	defer ticker.Stop()
+
+	started := time.Now()
+	for {
+		select {
+		case <-ticker.C:
+			t.elapsed = time.Since(started)
+			if t.elapsed >= t.Duration {
+				t.elapsed = t.Duration
+				t.finished = true
+				// Send one final tick.
+				select {
+				case ch <- struct{}{}:
+				default:
+				}
+				return
+			}
+			select {
+			case ch <- struct{}{}:
+			default:
+				// Consumer is slow — skip this frame.
+			}
+		}
+	}
+}
+
+// Value returns the current interpolated value.
+func (t *Tween) Value() float64 {
+	if t.elapsed >= t.Duration {
+		return t.End
+	}
+	progress := float64(t.elapsed) / float64(t.Duration)
+	if t.Easing != nil {
+		progress = t.Easing(progress)
+	}
+	return t.Start + (t.End-t.Start)*progress
+}
+
+// Done returns a channel that closes when the tween completes.
+func (t *Tween) Done() <-chan struct{} {
+	return t.done
+}
+
+// Finished reports whether the tween has run to completion.
+func (t *Tween) Finished() bool {
+	return t.finished
+}

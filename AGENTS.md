@@ -1,0 +1,175 @@
+# AGENTS.md — PapyrWM Development Guide
+
+## Project Overview
+
+PapyrWM is a minimalist X11 **paper-style** window manager written in Go.
+Windows are arranged in an infinite horizontal ribbon (1D strip). The
+"camera" pans to keep the focused window centered on screen — like scrolling
+through sheets of paper.
+
+- **Language:** Go 1.25+
+- **Display protocol:** X11 (via `jezek/xgb` + `jezek/xgbutil`)
+- **Dependencies:** 2 external modules, 0 CGo
+- **Lines of code:** ~600 (main) + ~120 (anim) + ~550 (tests)
+- **Test coverage:** 54% (unit + integration), 100% on pure logic
+
+## Architecture
+
+```
+main.go                       (~400 lines)
+├── PapyrWM struct            (core WM state)
+├── main()                    (X connection, event loop, keybinding wiring)
+├── Navigation                (ScrollRight, ScrollLeft, animateTo)
+├── Startup                   (setupRootBackground, runAutostart, LoadSession)
+├── spawn / buildSpawnEnv     (clean environment for child processes)
+└── removeWindow              (slice management)
+
+config.go                     (~96 lines)
+├── Config / ConfigColors / ConfigKeys types
+├── DefaultConfig()
+├── loadConfig() / configDir()
+└── parseHexColour()
+
+layout.go                     (~118 lines)
+├── computeWinWidth / ToggleWider  (normal ↔ wide mode)
+├── Layout helpers             (stripWidth, cameraX, windowScreenX — pure math)
+├── findWindowIndexAt()
+└── Relayout()                 (applies positions/borders via X protocol)
+
+session.go                    (~79 lines)
+├── SavedWindow / SessionState types
+├── SaveSession()
+└── LoadSession()
+
+anim/
+└── anim.go                   (zero-dependency float64 tween engine)
+    ├── Tween struct           (~60fps ticks via channel)
+    ├── Easing functions        (Linear, EaseOutCubic, EaseInCubic, etc.)
+    └── anim_test.go           (9 tests, 100% coverage)
+```
+
+### Key design decisions
+
+| Decision | Rationale |
+|---|---|
+| X11 not Wayland | Wayland requires wlroots (C), compositing, ~10x code. See `wiki/wontdo.md`. |
+| Paper-strip layout | Each window = 50% screen width, infinite horizontal ribbon |
+| Camera model | `cameraX()` centers focused window; animation interpolates between positions |
+| Animation engine | Internal `anim/` package — 0 deps, testable, reusable for zoom/flip/pan |
+| Config as JSON | `~/.config/papyrwm/config.json` — gap, borders, colors, keybindings, terminals |
+| Session persistence | `~/.config/papyrwm/session.json` — WM_CLASS + exec, restored on startup |
+| Autostart | `~/.config/papyrwm/autostart` — one command per line, `#` comments |
+| Environment sanitization | `buildSpawnEnv()` strips DISPLAY, WAYLAND_DISPLAY, D-Bus to prevent leaks |
+| No external runner | Uses `dmenu_run` / `rofi` / `wofi` — follows Unix philosophy |
+
+## File structure
+
+```
+GophyrWM/
+├── main.go                       # Core WM (~400 lines)
+├── config.go                     # Config types & loading (~96 lines)
+├── layout.go                     # Layout math & Relayout (~118 lines)
+├── session.go                    # Session persistence (~79 lines)
+├── main_test.go                  # Unit tests (~1260 lines, 48 tests)
+├── main_integration_test.go      # Xvfb integration tests (4 tests)
+├── anim/
+│   ├── anim.go                   # Tween engine (~117 lines)
+│   └── anim_test.go              # Tween tests (9 tests)
+├── Makefile                      # Build, test, dev, coverage targets
+├── go.mod / go.sum               # Go module
+├── wiki/
+│   └── wontdo.md                 # Wayland port evaluation
+├── plan.md                       # Original design document
+├── AGENTS.md                     # This file
+└── README.md                     # User-facing documentation
+```
+
+## Build & development commands
+
+```bash
+make build              # Compile to ./bin/papyrwm
+make run                # Run on DISPLAY=:1
+make test-xephyr        # Start nested Xephyr at 1280x720 on :1
+make dev                # Build + Xephyr + run (full dev cycle)
+make clean              # Remove bin/
+
+# Testing
+make test               # Unit tests (44 tests, no X needed)
+make coverage           # Unit test coverage report
+make cover-html         # Open coverage in browser
+make test-integration   # Xvfb integration tests (needs xvfb + xdotool)
+make cover-integration  # Combined unit + integration coverage
+
+# Install
+make install            # Install to /usr/local/bin + XSession .desktop
+make uninstall          # Remove installation
+```
+
+## How to add a feature
+
+### Adding a new keybinding
+
+1. Add the key string to `ConfigKeys` in `config.go`
+2. Add a default in `DefaultConfig()` in `config.go`
+3. Wire the `keybind.KeyPressFun(...)` handler in `main()`
+4. Update `config.json` documentation in README.md
+
+### Adding a new animation (zoom, flip, etc.)
+
+1. Use `anim.New(start, end, duration, easing)` from `papyrwm/anim`
+2. Range over `tw.C` and call `tw.Value()` each tick
+3. Apply the interpolated value to your property
+4. Add easing functions to `anim/anim.go` if needed
+
+```go
+tw := anim.New(0, 1, 200*time.Millisecond, anim.EaseOutCubic)
+for range tw.C {
+    scale := tw.Value()
+    // apply scale to window rendering
+}
+```
+
+### Adding a new layout mode
+
+1. Modify `stripWidth()`, `cameraX()`, `windowScreenX()` in `layout.go`
+2. These are pure math — add tests in `main_test.go` first
+3. Update `Relayout()` if window geometry changes
+
+### Adding a config option
+
+1. Add field to `Config` struct
+2. Set default in `DefaultConfig()`
+3. Read from `cfg` in the relevant function
+4. Document in README.md
+
+## Testing philosophy
+
+- **Pure functions** (config, layout math, navigation logic) → 100% unit tested
+- **X-dependent code** (Relayout, SaveSession, setupRootBackground) → Xvfb integration tests
+- **Event loop** (main) → manual testing via `make dev` with Xephyr
+- **Animation** → unit tested in `anim/` package, visually verified in Xephyr
+
+### Running tests without X
+
+```bash
+make test          # All unit tests pass without an X server
+```
+
+### Running integration tests
+
+```bash
+sudo apt install xvfb xdotool
+make cover-integration
+```
+
+## Configuration reference
+
+See `README.md` for the full config.json schema with defaults.
+
+## Known limitations
+
+1. **No multi-monitor support** — single screen only
+2. **No virtual desktops/workspaces** — one infinite ribbon
+3. **No compositing** — no transparency, shadows, or vsync
+4. **Complex apps in Xephyr** — Firefox/VSCode may need `--new-instance` flags
+5. **Event loop is blocking** — `xevent.Main()` runs synchronously
