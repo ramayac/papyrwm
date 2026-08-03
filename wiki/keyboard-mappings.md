@@ -1,0 +1,142 @@
+# Keyboard & Mouse Mappings
+
+**Feature:** All keybindings and mouse bindings  
+**Implemented:** day one (expanded 2026-08-02)  
+**Files:** `config.go`, `main.go`
+
+## Overview
+
+PapyrWM is designed for keyboard-driven workflows (a core PaperWM principle).
+Navigation, window management, and app launching are all accessible without
+touching the mouse. Mouse bindings provide a tactile alternative for
+scrolling and reordering.
+
+---
+
+## Keyboard bindings
+
+All keyboard shortcuts use the `Super` key (`Mod4` = Windows/Command key)
+as the primary modifier.
+
+### Configurable keys
+
+These can be changed in `~/.config/papyrwm/config.json` under the `keys`
+section.
+
+| Config key | Default binding | Action |
+|---|---|---|
+| `terminal` | `Mod4-Return` | Launch terminal (tries `terminals` list in order) |
+| `runner` | `Mod4-d` | Open application runner (`dmenu_run` → `rofi` → `wofi`) |
+| `focus_left` | `Mod4-h` | Focus previous window (scroll ribbon left) |
+| `focus_right` | `Mod4-l` | Focus next window (scroll ribbon right) |
+| `cycle_width` | `Mod4-w` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
+| `toggle_wider` | `Mod4-f` | Same as `cycle_width` (deprecated alias) |
+| `save_session` | `Mod4-Shift-s` | Save current workspace to `session.json` |
+
+### Keybinding syntax
+
+xgbutil modifier syntax, using X11 keysym names:
+
+| Token | Meaning |
+|---|---|
+| `Mod4` | Super / Windows key |
+| `Mod1` | Alt |
+| `Control` | Ctrl |
+| `Shift` | Shift |
+| `Return` | Enter |
+| `Tab` | Tab |
+| `h`, `l`, `w`, `f`, `d`, `s` | Letter keys (lowercase) |
+
+Modifiers are joined with `-`: `Mod4-Shift-s`, `Mod4-Return`, `Control-Mod1-t`.
+
+Key names follow [X11 keysym names](https://www.cl.cam.ac.uk/~mgk25/ucs/keysyms.txt)
+(lowercase).
+
+### Unconfigurable keys
+
+These are hardcoded in `main.go` and cannot be changed in `config.json`:
+
+| Shortcut | Action | Why hardcoded |
+|---|---|---|
+| `Super + Return` | Launch terminal | Falls back to a built-in terminal search list |
+
+The terminal keybinding is technically configurable via the `terminal` key,
+but the fallback logic (trying `konsole` → `st` → `alacritty` → `xterm` in
+order) and the runner fallback (`dmenu_run` → `rofi` → `wofi`) are hardcoded.
+
+---
+
+## Mouse bindings
+
+Mouse bindings are **hardcoded** in `main.go` and cannot be changed in
+`config.json`. They use X11 button numbers:
+
+| Button number | Physical action |
+|---|---|
+| `1` | Left click |
+| `4` | Scroll up |
+| `5` | Scroll down |
+
+### Navigation (scroll wheel)
+
+| Binding | Action |
+|---|---|
+| `Super + Scroll Down` (Button 5 + Mod4) | Scroll ribbon right (next window) |
+| `Super + Scroll Up` (Button 4 + Mod4) | Scroll ribbon left (previous window) |
+| `Scroll Down` (Button 5, no modifier) | Scroll ribbon right |
+| `Scroll Up` (Button 4, no modifier) | Scroll ribbon left |
+
+Bare scroll (no modifier) works on the root window background — useful for
+quick navigation without reaching for the keyboard.
+
+### Drag-to-reorder
+
+| Binding | Action |
+|---|---|
+| `Super + Left Click + Drag` (Button 1 + Mod4) | Drag a window horizontally to swap its position in the ribbon |
+
+Hold `Super`, click a window, and drag left or right. When you cross the
+midpoint of an adjacent window's strip, the windows swap positions. Release
+to confirm.
+
+The drag threshold is `stripWidth / 2` — you need to drag past half the
+width of the adjacent window's strip to trigger a swap.
+
+---
+
+## Modifier reference
+
+| Modifier string | Key |
+|---|---|
+| `Mod4` | Super (Windows / Command) |
+| `Mod1` | Alt |
+| `Control` | Ctrl |
+| `Shift` | Shift |
+| `Mod2` | Num Lock |
+| `Mod3` | Caps Lock (rarely used) |
+| `Mod5` | Scroll Lock (rarely used) |
+
+Common combinations:
+
+| String | Result |
+|---|---|
+| `Mod4-h` | Super + H |
+| `Mod4-Shift-s` | Super + Shift + S |
+| `Mod4-Return` | Super + Enter |
+| `Control-Mod1-t` | Ctrl + Alt + T |
+
+---
+
+## Design decisions
+
+- **Mouse bindings are hardcoded** — they use raw X11 button numbers (`4`,
+  `5`, `1`) which don't map cleanly to a JSON config. Making them
+  configurable would require a button-name-to-number lookup table.
+- **Bare scroll works without Super** — matches PaperWM's philosophy of
+  fluid, input-agnostic navigation. You can pan with just the scroll wheel
+  on empty desktop space.
+- **No touchpad gesture support** — requires XInput2 extension (see
+  `wiki/paperwm-concepts.md`, section 4). Deferred indefinitely.
+- **No remapping of modifier keys** — `Mod4` is always Super. If your
+  keyboard layout uses a different modifier, you'd need to change it at
+  the X11 level (`xmodmap`/`setxkbmap`), not in PapyrWM config.

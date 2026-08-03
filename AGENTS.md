@@ -30,11 +30,13 @@ config.go                     (~96 lines)
 ├── loadConfig() / configDir()
 └── parseHexColour()
 
-layout.go                     (~118 lines)
-├── computeWinWidth / ToggleWider  (normal ↔ wide mode)
-├── Layout helpers             (stripWidth, cameraX, windowScreenX — pure math)
+layout.go                     (~185 lines)
+├── computeWinWidth / CycleWidth  (cyclic width ratios: 25%→33%→50%→75%)
+├── ToggleWider                   (deprecated alias for CycleWidth)
+├── Layout helpers                 (stripWidth, cameraX, windowScreenX — pure math)
 ├── findWindowIndexAt()
-└── Relayout()                 (applies positions/borders via X protocol)
+├── Minimap                        (drawMinimap, showMinimapBriefly — transient position bar)
+└── Relayout()                     (applies positions/borders via X protocol)
 
 session.go                    (~79 lines)
 ├── SavedWindow / SessionState types
@@ -53,7 +55,7 @@ anim/
 | Decision | Rationale |
 |---|---|
 | X11 not Wayland | Wayland requires wlroots (C), compositing, ~10x code. See `wiki/wontdo.md`. |
-| Paper-strip layout | Each window = 50% screen width, infinite horizontal ribbon |
+| Paper-strip layout | Each window = configurable screen width (cyclic: 25%→33%→50%→75%), horizontal ribbon |
 | Camera model | `cameraX()` centers focused window; animation interpolates between positions |
 | Animation engine | Internal `anim/` package — 0 deps, testable, reusable for zoom/flip/pan |
 | Config as JSON | `~/.config/papyrwm/config.json` — gap, borders, colors, keybindings, terminals |
@@ -112,7 +114,13 @@ make uninstall          # Remove installation
 1. Add the key string to `ConfigKeys` in `config.go`
 2. Add a default in `DefaultConfig()` in `config.go`
 3. Wire the `keybind.KeyPressFun(...)` handler in `main()`
-4. Update `config.json` documentation in README.md
+4. Update the keybinding table in `README.md`
+
+### Adding a new width ratio
+
+1. Add the ratio to the `widthRatios` slice in `layout.go`
+2. Update `wiki/cyclic-width.md` with the new preset
+3. Add a test in `TestCycleWidth` verifying the new position
 
 ### Adding a new animation (zoom, flip, etc.)
 

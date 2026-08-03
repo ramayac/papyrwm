@@ -1,34 +1,48 @@
 package main
 
 import (
+	"time"
+
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil/xwindow"
 )
 
 // ---------------------------------------------------------------------------
-// Window width calculation
+// Window width calculation (cyclic ratios — PaperWM-style)
 // ---------------------------------------------------------------------------
 
-const (
-	normalWinRatio = 0.5  // default: 50% of screen
-	wideWinRatio   = 0.95 // wider: 95% of screen, edges peek
-)
+// Predefined width ratios for cyclic resizing.
+// ¼ screen → ⅓ screen → ½ screen → ¾ screen → ¼ …
+var widthRatios = []float64{0.25, 0.333, 0.50, 0.75}
 
-// computeWinWidth returns the window width based on the current mode.
+const defaultWidthRatioIdx = 2 // start at 50%
+
+// computeWinWidth returns the window width based on the currently active
+// preset ratio.
 func (wm *PapyrWM) computeWinWidth() int {
-	ratio := normalWinRatio
-	if wm.wideMode {
-		ratio = wideWinRatio
-	}
+	ratio := widthRatios[wm.widthRatioIdx]
 	return int(float64(wm.ScreenWidth)*ratio) - (wm.Cfg.Gap * 2)
 }
 
-// ToggleWider switches between normal (50%) and wide (95%) window width
-// for the focused window.
-func (wm *PapyrWM) ToggleWider() {
-	wm.wideMode = !wm.wideMode
+// CycleWidth advances through the preset width ratios and animates the
+// camera to keep the focused window centered.
+func (wm *PapyrWM) CycleWidth() {
+	wm.widthRatioIdx = (wm.widthRatioIdx + 1) % len(widthRatios)
 	wm.WinWidth = wm.computeWinWidth()
+	wm.showMinimapBriefly()
 	wm.animateTo(wm.FocusIdx)
+}
+
+// ToggleWider is retained for backward compatibility (config key
+// "toggle_wider"). It delegates to CycleWidth.
+func (wm *PapyrWM) ToggleWider() {
+	wm.CycleWidth()
+}
+
+// currentWidthRatio returns the ratio string for the active preset (used
+// in logging / status displays).
+func (wm *PapyrWM) currentWidthRatio() float64 {
+	return widthRatios[wm.widthRatioIdx]
 }
 
 // ---------------------------------------------------------------------------
@@ -83,6 +97,74 @@ func (wm *PapyrWM) findWindowIndexAt(rootX int16) int {
 }
 
 // ---------------------------------------------------------------------------
+// Minimap (position bar)
+// ---------------------------------------------------------------------------
+
+// showMinimapBriefly displays the minimap position bar for the configured
+// duration, giving the user spatial awareness of their position on the
+// infinite ribbon.
+func (wm *PapyrWM) showMinimapBriefly() {
+	if wm.Cfg.MinimapDuration <= 0 {
+		return
+	}
+	wm.showMinimap = true
+	wm.Relayout()
+	if wm.minimapTimer != nil {
+		wm.minimapTimer.Stop()
+	}
+	wm.minimapTimer = time.AfterFunc(time.Duration(wm.Cfg.MinimapDuration)*time.Millisecond, func() {
+		wm.showMinimap = false
+		if wm.X != nil {
+			wm.X.Sync()
+		}
+		wm.Relayout()
+	})
+}
+
+// drawMinimap renders a thin bar at the bottom of the screen showing each
+// window as a small coloured block. The focused window is highlighted with
+// the active border colour.
+func (wm *PapyrWM) drawMinimap() {
+	if wm.X == nil || len(wm.Windows) == 0 {
+		return
+	}
+
+	const barHeight = 4
+	const barMargin = 8
+	const blockGap = 2
+
+	totalWins := len(wm.Windows)
+	barWidth := wm.ScreenWidth - barMargin*2
+	blockWidth := (barWidth - blockGap*(totalWins-1)) / totalWins
+	if blockWidth < 1 {
+		blockWidth = 1
+	}
+	barY := wm.ScreenHeight - barHeight - barMargin
+
+	for i := range wm.Windows {
+		colX := barMargin + i*(blockWidth+blockGap)
+		var color uint32
+		if i == wm.FocusIdx {
+			color = wm.BorderActive
+		} else {
+			color = wm.BorderInactive
+		}
+
+		gc, _ := xproto.NewGcontextId(wm.X.Conn())
+		xproto.CreateGC(wm.X.Conn(), gc, xproto.Drawable(wm.X.RootWin()),
+			xproto.GcForeground|xproto.GcGraphicsExposures,
+			[]uint32{color, 0})
+		xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(wm.X.RootWin()), gc,
+			[]xproto.Rectangle{{
+				X:      int16(colX),
+				Y:      int16(barY),
+				Width:  uint16(blockWidth),
+				Height: uint16(barHeight),
+			}})
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Layout (X-dependent)
 // ---------------------------------------------------------------------------
 
@@ -114,5 +196,10 @@ func (wm *PapyrWM) Relayout() {
 			xproto.ChangeWindowAttributes(wm.X.Conn(), winID,
 				xproto.CwBorderPixel, []uint32{wm.BorderInactive})
 		}
+	}
+
+	// Draw minimap overlay if active.
+	if wm.showMinimap {
+		wm.drawMinimap()
 	}
 }

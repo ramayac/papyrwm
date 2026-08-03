@@ -25,24 +25,27 @@ type ConfigKeys struct {
 	Runner      string `json:"runner"`
 	FocusLeft   string `json:"focus_left"`
 	FocusRight  string `json:"focus_right"`
-	ToggleWider string `json:"toggle_wider"`
+	CycleWidth  string `json:"cycle_width"`
+	ToggleWider string `json:"toggle_wider"` // deprecated alias for cycle_width
 	SaveSession string `json:"save_session"`
 }
 
 // Config is the top-level configuration loaded from config.json.
 type Config struct {
-	Gap         int          `json:"gap"`
-	BorderWidth int          `json:"border_width"`
-	Colors      ConfigColors `json:"colors"`
-	Keys        ConfigKeys   `json:"keys"`
-	Terminals   []string     `json:"terminals"`
+	Gap             int          `json:"gap"`
+	BorderWidth     int          `json:"border_width"`
+	MinimapDuration int          `json:"minimap_duration_ms"` // milliseconds, 0 = disabled
+	Colors          ConfigColors `json:"colors"`
+	Keys            ConfigKeys   `json:"keys"`
+	Terminals       []string     `json:"terminals"`
 }
 
 // DefaultConfig returns a sensible built-in configuration.
 func DefaultConfig() Config {
 	return Config{
-		Gap:         16,
-		BorderWidth: 3,
+		Gap:             16,
+		BorderWidth:     3,
+		MinimapDuration: 1500, // 1.5s minimap on navigation
 		Colors: ConfigColors{
 			Background:     "000000",
 			BorderActive:   "FFD700",
@@ -53,6 +56,7 @@ func DefaultConfig() Config {
 			Runner:      "Mod4-d",
 			FocusLeft:   "Mod4-h",
 			FocusRight:  "Mod4-l",
+			CycleWidth:  "Mod4-w",
 			ToggleWider: "Mod4-f",
 			SaveSession: "Mod4-Shift-s",
 		},
