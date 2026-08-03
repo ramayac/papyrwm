@@ -1,8 +1,6 @@
 package main
 
 import (
-	"time"
-
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil/xwindow"
 )
@@ -29,7 +27,6 @@ func (wm *PapyrWM) computeWinWidth() int {
 func (wm *PapyrWM) CycleWidth() {
 	wm.widthRatioIdx = (wm.widthRatioIdx + 1) % len(widthRatios)
 	wm.WinWidth = wm.computeWinWidth()
-	wm.showMinimapBriefly()
 	wm.animateTo(wm.FocusIdx)
 }
 
@@ -97,87 +94,34 @@ func (wm *PapyrWM) findWindowIndexAt(rootX int16) int {
 }
 
 // ---------------------------------------------------------------------------
-// Minimap (position bar)
-// ---------------------------------------------------------------------------
-
-// showMinimapBriefly displays the minimap position bar for the configured
-// duration, giving the user spatial awareness of their position on the
-// infinite ribbon.
-func (wm *PapyrWM) showMinimapBriefly() {
-	if wm.Cfg.MinimapDuration <= 0 {
-		return
-	}
-	wm.showMinimap = true
-	wm.Relayout()
-	if wm.minimapTimer != nil {
-		wm.minimapTimer.Stop()
-	}
-	wm.minimapTimer = time.AfterFunc(time.Duration(wm.Cfg.MinimapDuration)*time.Millisecond, func() {
-		wm.showMinimap = false
-		if wm.X != nil {
-			wm.X.Sync()
-		}
-		wm.Relayout()
-	})
-}
-
-// drawMinimap renders a thin bar at the bottom of the screen showing each
-// window as a small coloured block. The focused window is highlighted with
-// the active border colour.
-func (wm *PapyrWM) drawMinimap() {
-	if wm.X == nil || len(wm.Windows) == 0 {
-		return
-	}
-
-	const barHeight = 4
-	const barMargin = 8
-	const blockGap = 2
-
-	totalWins := len(wm.Windows)
-	barWidth := wm.ScreenWidth - barMargin*2
-	blockWidth := (barWidth - blockGap*(totalWins-1)) / totalWins
-	if blockWidth < 1 {
-		blockWidth = 1
-	}
-	barY := wm.ScreenHeight - barHeight - barMargin
-
-	for i := range wm.Windows {
-		colX := barMargin + i*(blockWidth+blockGap)
-		var color uint32
-		if i == wm.FocusIdx {
-			color = wm.BorderActive
-		} else {
-			color = wm.BorderInactive
-		}
-
-		gc, _ := xproto.NewGcontextId(wm.X.Conn())
-		xproto.CreateGC(wm.X.Conn(), gc, xproto.Drawable(wm.X.RootWin()),
-			xproto.GcForeground|xproto.GcGraphicsExposures,
-			[]uint32{color, 0})
-		xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(wm.X.RootWin()), gc,
-			[]xproto.Rectangle{{
-				X:      int16(colX),
-				Y:      int16(barY),
-				Width:  uint16(blockWidth),
-				Height: uint16(barHeight),
-			}})
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Layout (X-dependent)
 // ---------------------------------------------------------------------------
 
+// windowExists returns true if the given window ID is still valid on the
+// X server. This prevents BadWindow errors when apps destroy windows
+// between MapRequest and Relayout (e.g. Steam splash screens).
+func (wm *PapyrWM) windowExists(winID xproto.Window) bool {
+	_, err := xproto.GetWindowAttributes(wm.X.Conn(), winID).Reply()
+	return err == nil
+}
+
 // Relayout recalculates and applies positions, sizes, and borders for all
-// windows.
+// windows. Windows that have been destroyed since the last layout pass are
+// silently skipped and removed from the managed list.
 func (wm *PapyrWM) Relayout() {
-	if len(wm.Windows) == 0 || wm.X == nil {
+	if wm.xDead.Load() || len(wm.Windows) == 0 || wm.X == nil {
 		return
 	}
 
 	bw := wm.Cfg.BorderWidth
+	cleaned := wm.Windows[:0]
 
 	for i, winID := range wm.Windows {
+		if !wm.windowExists(winID) {
+			continue
+		}
+		cleaned = append(cleaned, winID)
+
 		screenX := wm.windowScreenX(i)
 		screenY := wm.windowScreenY()
 		availHeight := wm.windowHeight()
@@ -198,8 +142,10 @@ func (wm *PapyrWM) Relayout() {
 		}
 	}
 
-	// Draw minimap overlay if active.
-	if wm.showMinimap {
-		wm.drawMinimap()
+	if len(cleaned) != len(wm.Windows) {
+		wm.Windows = cleaned
+		if wm.FocusIdx >= len(wm.Windows) && wm.FocusIdx > 0 {
+			wm.FocusIdx = len(wm.Windows) - 1
+		}
 	}
 }

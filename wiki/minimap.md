@@ -1,16 +1,17 @@
 # Minimap Position Bar
 
-**Feature:** Transient contextual minimap during navigation  
-**Implemented:** 2026-08-02  
-**Files:** `layout.go`, `config.go`, `main.go`
+**Status:** ❌ Removed (2026-08-02)
 
-## Overview
+The minimap was removed due to data-race issues with the X11 event loop.
+Drawing on the root window from a `time.AfterFunc` goroutine raced with
+the main event loop's window management operations, causing BadWindow
+errors and complete input freezes.
 
-A thin bar (4px) appears at the bottom of the screen whenever you navigate
-the ribbon — keyboard, mouse scroll, or width cycling. Each window in the
-ribbon is shown as a small coloured block. The focused window is highlighted.
+For historical reference, see the git history. This feature may be
+re-implemented in a future version with proper synchronization.
 
-The minimap auto-hides after 1.5 seconds (configurable).
+**Related:** `wiki/paperwm-concepts.md` — section 4 (Fluid Navigation)
+
 
 ## Visual design
 

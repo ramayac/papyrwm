@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jezek/xgb/xproto"
@@ -51,9 +52,13 @@ type PapyrWM struct {
 	animMu      sync.Mutex
 	animGen     int
 
-	// Minimap state
-	showMinimap  bool
-	minimapTimer *time.Timer
+	// Cached atoms for WM_DELETE_WINDOW protocol.
+	wmProtocolsAtom    xproto.Atom
+	wmDeleteWindowAtom xproto.Atom
+
+	// Connection health — set atomically when the X server disconnects.
+	// All X-dependent functions check this before making protocol calls.
+	xDead atomic.Bool
 }
 
 func main() {
@@ -93,6 +98,10 @@ func main() {
 	}
 	wm.WinWidth = wm.computeWinWidth()
 
+	// Intern standard ICCCM atoms.
+	wm.wmProtocolsAtom = internAtom(X, "WM_PROTOCOLS")
+	wm.wmDeleteWindowAtom = internAtom(X, "WM_DELETE_WINDOW")
+
 	root := xwindow.New(X, X.RootWin())
 
 	err = root.Listen(
@@ -110,6 +119,12 @@ func main() {
 	// -------------------------------------------------------------------
 
 	xevent.MapRequestFun(func(X *xgbutil.XUtil, e xevent.MapRequestEvent) {
+		if wm.isOverrideRedirect(e.Window) {
+			// Floating / popup window (dmenu, rofi, tooltips, etc.) —
+			// map it but don't tile it.
+			xwindow.New(X, e.Window).Map()
+			return
+		}
 		wm.Windows = append(wm.Windows, e.Window)
 		xwindow.New(X, e.Window).Map()
 		idx := len(wm.Windows) - 1
@@ -177,6 +192,21 @@ func main() {
 		wm.SaveSession()
 	}).Connect(X, root.Id, cfg.Keys.SaveSession, true)
 
+	// Quit PapyrWM
+	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
+		wm.Quit()
+	}).Connect(X, root.Id, cfg.Keys.Quit, true)
+
+	// Clear session & close all windows
+	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
+		wm.ClearSession()
+	}).Connect(X, root.Id, cfg.Keys.ClearSession, true)
+
+	// Close focused window
+	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
+		wm.CloseFocusedWindow()
+	}).Connect(X, root.Id, cfg.Keys.CloseWindow, true)
+
 	// -------------------------------------------------------------------
 	// 3. Mouse Wheel
 	// -------------------------------------------------------------------
@@ -231,6 +261,25 @@ func main() {
 		wm.IsDragging = false
 	}).Connect(X, root.Id, "Mod4-1", true, true)
 
+	// Safety net: clear drag state on ANY button-1 release, even if Super
+	// was released first (prevents stuck pointer grab / X cursor).
+	// sync=false: don't freeze the pointer — let the event through to the app.
+	mousebind.ButtonReleaseFun(func(X *xgbutil.XUtil, e xevent.ButtonReleaseEvent) {
+		wm.IsDragging = false
+	}).Connect(X, root.Id, "1", false, false)
+
+	// -------------------------------------------------------------------
+	// 4b. Click-to-focus
+	// -------------------------------------------------------------------
+	// sync=false: don't freeze the pointer — the app still receives the click.
+
+	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
+		clickIdx := wm.findWindowIndexAt(e.RootX)
+		if clickIdx != -1 && clickIdx != wm.FocusIdx {
+			wm.focusAndAnimate(clickIdx)
+		}
+	}).Connect(X, root.Id, "1", false, false)
+
 	// -------------------------------------------------------------------
 	// 4b. Background scroll
 	// -------------------------------------------------------------------
@@ -253,6 +302,11 @@ func main() {
 
 	log.Println("PapyrWM running...")
 	xevent.Main(X)
+
+	// X connection died (server shutdown, Xephyr killed, etc.).
+	// Signal all goroutines to stop making X calls.
+	wm.xDead.Store(true)
+	log.Println("X connection closed — shutting down.")
 }
 
 // ---------------------------------------------------------------------------
@@ -262,7 +316,6 @@ func main() {
 func (wm *PapyrWM) ScrollRight() {
 	if wm.FocusIdx < len(wm.Windows)-1 {
 		wm.FocusIdx++
-		wm.showMinimapBriefly()
 		wm.animateTo(wm.FocusIdx)
 	}
 }
@@ -270,7 +323,6 @@ func (wm *PapyrWM) ScrollRight() {
 func (wm *PapyrWM) ScrollLeft() {
 	if wm.FocusIdx > 0 {
 		wm.FocusIdx--
-		wm.showMinimapBriefly()
 		wm.animateTo(wm.FocusIdx)
 	}
 }
@@ -284,7 +336,7 @@ func (wm *PapyrWM) focusAndAnimate(idx int) {
 }
 
 func (wm *PapyrWM) animateTo(targetIdx int) {
-	if wm.X == nil || len(wm.Windows) == 0 {
+	if wm.xDead.Load() || wm.X == nil || len(wm.Windows) == 0 {
 		wm.Relayout()
 		return
 	}
@@ -302,6 +354,9 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 	go func(gen int) {
 		tw := anim.New(currentCam, targetCam, 180*time.Millisecond, anim.EaseOutCubic)
 		for range tw.C {
+			if wm.xDead.Load() {
+				return
+			}
 			wm.animMu.Lock()
 			if wm.animGen != gen {
 				wm.animMu.Unlock()
@@ -310,6 +365,9 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 			wm.animCameraX = tw.Value()
 			wm.animMu.Unlock()
 			wm.Relayout()
+		}
+		if wm.xDead.Load() {
+			return
 		}
 		wm.animMu.Lock()
 		if wm.animGen == gen {
@@ -322,6 +380,81 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 
 func (wm *PapyrWM) swapWindows(i, j int) {
 	wm.Windows[i], wm.Windows[j] = wm.Windows[j], wm.Windows[i]
+}
+
+// ---------------------------------------------------------------------------
+// Window lifecycle helpers
+// ---------------------------------------------------------------------------
+
+// isOverrideRedirect returns true if the window has the override-redirect
+// flag set (used by dmenu, rofi, tooltips, and other floating/popup windows
+// that should not be tiled).
+func (wm *PapyrWM) isOverrideRedirect(winID xproto.Window) bool {
+	attrs, err := xproto.GetWindowAttributes(wm.X.Conn(), winID).Reply()
+	if err != nil {
+		return false
+	}
+	return attrs.OverrideRedirect
+}
+
+// CloseFocusedWindow sends a WM_DELETE_WINDOW request to the currently
+// focused window, asking it to close gracefully.
+func (wm *PapyrWM) CloseFocusedWindow() {
+	if wm.FocusIdx < 0 || wm.FocusIdx >= len(wm.Windows) {
+		return
+	}
+	winID := wm.Windows[wm.FocusIdx]
+	wm.sendDeleteWindow(winID)
+}
+
+// sendDeleteWindow sends WM_DELETE_WINDOW to a single window.
+func (wm *PapyrWM) sendDeleteWindow(winID xproto.Window) {
+	// Check if the window supports WM_DELETE_WINDOW.
+	cookie := xproto.GetProperty(wm.X.Conn(), false, winID,
+		wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
+	reply, err := cookie.Reply()
+	if err == nil && reply != nil {
+		for _, atom := range reply.Value {
+			if xproto.Atom(atom) == wm.wmDeleteWindowAtom {
+				cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmDeleteWindowAtom))
+				if err == nil {
+					xproto.SendEvent(wm.X.Conn(), false, winID,
+						xproto.EventMaskNoEvent, string(cm.Bytes()))
+					log.Printf("Sent WM_DELETE_WINDOW to window %d", winID)
+					return
+				}
+			}
+		}
+	}
+	// Fallback: kill the client forcefully.
+	log.Printf("Window %d does not support WM_DELETE_WINDOW — killing client", winID)
+	xproto.KillClient(wm.X.Conn(), uint32(winID))
+}
+
+// Quit saves the current session and exits PapyrWM cleanly.
+func (wm *PapyrWM) Quit() {
+	wm.SaveSession()
+	log.Println("Quitting PapyrWM…")
+	wm.xDead.Store(true)
+	os.Exit(0)
+}
+
+// ClearSession closes all managed windows, deletes the saved session file,
+// and resets to a blank slate. Does not exit PapyrWM.
+func (wm *PapyrWM) ClearSession() {
+	log.Println("Clearing session — closing all windows…")
+
+	for _, winID := range wm.Windows {
+		wm.sendDeleteWindow(winID)
+	}
+	wm.Windows = nil
+	wm.FocusIdx = 0
+
+	sessionPath := filepath.Join(configDir(), "session.json")
+	if err := os.Remove(sessionPath); err == nil {
+		log.Printf("Deleted session file: %s", sessionPath)
+	}
+	wm.Relayout()
 }
 
 // ---------------------------------------------------------------------------
@@ -398,6 +531,15 @@ func spawn(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Env = buildSpawnEnv(os.Environ(), os.Getenv("DISPLAY"))
 	return cmd.Start()
+}
+
+// internAtom interns a single X atom by name and returns its identifier.
+func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
+	reply, err := xproto.InternAtom(X.Conn(), false, uint16(len(name)), name).Reply()
+	if err != nil {
+		log.Fatalf("Failed to intern atom %q: %v", name, err)
+	}
+	return reply.Atom
 }
 
 // ---------------------------------------------------------------------------

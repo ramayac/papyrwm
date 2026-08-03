@@ -1,0 +1,336 @@
+# Lessons Learned
+
+Bugs discovered, root causes, and fixes during PapyrWM development.
+Most recent first.
+
+---
+
+## 1. Frozen Pointer: Can't Click Buttons/Menus (2026-08-02)
+
+**Symptom:** Clicking on a window focused it, but clicking on buttons, menus,
+or calculator keys (kcal) had no effect. The buttons *highlighted* on hover
+(EnterNotify worked) but *clicks never reached the app*.
+
+**Root cause:** The click-to-focus handler and safety-net release handler were
+registered with `mousebind.Connect(..., grab=false, sync=true)`. The
+`sync=true` parameter causes xgbutil to call `XGrabButton` with
+`pointerMode=Synchronous` — this **freezes** the pointer. When the button is
+pressed:
+
+1. Our handler runs (focus changes)
+2. The pointer is frozen — X11 queues the event but does NOT deliver it to
+   the child window
+3. The pointer stays frozen until `XAllowEvents(ReplayPointer)` is called
+4. xgbutil only calls `XAllowEvents` automatically for **grabbing** handlers
+   (`grab=true`), not for non-grabbing ones
+5. The pointer never thaws → every subsequent click is silently queued and
+   never reaches the application
+
+**Why buttons still highlighted:** `EnterNotify`/`LeaveNotify` events are *not*
+affected by pointer freeze — only button events are. So hovering worked,
+clicking didn't.
+
+**Fix:** Changed `sync=true` → `sync=false` on both handlers:
+
+```go
+// Before (broken):
+.Connect(X, root.Id, "1", false, true)   // grab=false, sync=true → FROZEN
+
+// After (fixed):
+.Connect(X, root.Id, "1", false, false)  // grab=false, sync=false → passthrough
+```
+
+With `sync=false`, `XGrabButton` uses `pointerMode=Asynchronous` — events
+pass through to the application immediately after the WM handler runs.
+
+**Lesson:** `sync=true` is for grabbing handlers that need to freeze the
+pointer (drag operations). For passive listeners (click-to-focus, safety-net
+release), always use `sync=false`. The xgbutil docs don't make this clear.
+
+**Files:** `main.go`
+
+---
+
+## 3. Minimap Data Race → Input Freeze (2026-08-02)
+
+**Symptom:** With minimap enabled, after interacting with windows (opening/closing
+while minimap visible), the mouse cursor turns into an X and all input stops
+(keyboard + mouse). Even `Super+Shift+C` (close window) and `Super+Shift+Q`
+(quit) don't work.
+
+**Root cause:** The minimap timer (`time.AfterFunc`) spawned a goroutine that
+called `Relayout()` 1.5s after the last scroll. This goroutine read `wm.Windows`
+concurrently with the main event loop, which was mutating it via `removeWindow()`
+and `MapRequest` appends. No mutex protected the slice.
+
+Additionally, `drawMinimap()` drew directly on the root window with
+`PolyFillRectangle`. The GC creation used `GcGraphicsExposures`, and multiple
+concurrent `Relayout()` calls from the timer goroutine + animation goroutine +
+event loop could exhaust X server resources or generate unexpected events.
+
+**Fix:** Removed the minimap entirely. If re-implemented:
+- Need a `sync.RWMutex` around `wm.Windows` access
+- Should not draw from a timer goroutine — use a dedicated goroutine with
+  a channel instead
+- GCs must be created once at startup, not lazily
+
+**Files:** `layout.go`, `main.go`, `config.go`
+
+---
+
+## 4. Minimap GC Leak (2026-08-02)
+
+**Symptom:** After a few scrolls with multiple windows open, all X operations
+fail — windows can't be moved, keybindings stop working.
+
+**Root cause:** `drawMinimap()` created a brand-new X server GC (via
+`xproto.NewGcontextId` + `xproto.CreateGC`) for **every window on every frame**
+and never freed them. During a 180ms animation at 60fps with 5 windows:
+`11 frames × 5 windows = 55 GCs leaked per scroll`. The X server GC limit
+(typically ~65535) was exhausted, after which all X requests were rejected.
+
+**Fix:** Cached 2 GCs (active/inactive colors) on the struct, created once,
+reused forever. Removed later when minimap was deleted entirely.
+
+**Lesson:** Always `FreeGC` or cache. One-shot X resources in animation
+loops will exhaust the server.
+
+**Files:** `layout.go`
+
+---
+
+## 5. BadWindow Storm (2026-08-02)
+
+**Symptom:** Opening Steam (or any complex app with splash screens) floods
+stderr with repeating BadWindow errors and locks up the WM:
+
+```
+[xgbutil] BadWindow {BadValue: 27262998, MajorOpcode: 12}
+[xgbutil] BadWindow {BadValue: 27262998, MajorOpcode: 12}
+[xgbutil] BadWindow {BadValue: 27262998, MajorOpcode: 2}
+```
+
+**Root cause:** `Relayout()` iterated `wm.Windows` and blindly called
+`ConfigureWindow` (major opcode 12) and `ChangeWindowAttributes` (opcode 2)
+on every window ID. Apps like Steam create temporary windows (splash screens,
+login dialogs) that are mapped → added to the list → immediately destroyed
+by the app. The `UnmapNotify` removes them from the list, but if `Relayout()`
+runs between the destroy and the notify, it hits stale IDs. Each animation
+frame (~11 per 180ms animation) generates 3 errors per dead window.
+
+**Fix:** Added `windowExists()` check before configuring each window. Uses
+`GetWindowAttributes().Reply()` which returns a synchronous error (not an X
+error event) for destroyed windows. Dead windows are silently skipped and
+pruned from `wm.Windows`. Also clamps `FocusIdx` after pruning.
+
+```go
+func (wm *PapyrWM) windowExists(winID xproto.Window) bool {
+    _, err := xproto.GetWindowAttributes(wm.X.Conn(), winID).Reply()
+    return err == nil
+}
+```
+
+**Lesson:** Never assume a window ID is still valid. X11 is asynchronous — a
+window can be destroyed between MapRequest and your next X call.
+
+**Files:** `layout.go`
+
+---
+
+## 6. Stuck Pointer Grab (2026-08-02)
+
+**Symptom:** Mouse cursor turns into an X, can't click anything, WM becomes
+unresponsive to mouse input.
+
+**Root cause:** The drag-to-reorder handler used `XGrabButton` on `Mod4-1`
+(Super + left click). X11 starts an active pointer grab when the button is
+pressed with the modifier. The grab is released when the matching
+`ButtonRelease` handler fires. But the release handler was bound to `Mod4-1`
+only. If the user released Super **before** releasing the mouse button, the
+release event was bare `1` (no modifier) — the `Mod4-1` handler never fired,
+`IsDragging` stayed `true`, and the active grab was never released. The X
+cursor is the default grab cursor.
+
+**Fix:** Added a safety-net `ButtonRelease` handler on bare `1` (no modifier)
+that also clears `IsDragging`. The Super+Click drag still works normally,
+but even if Super is released early, the grab is properly terminated.
+
+```go
+// Safety net: clear drag state on ANY button-1 release
+mousebind.ButtonReleaseFun(func(...) {
+    wm.IsDragging = false
+}).Connect(X, root.Id, "1", false, true)
+```
+
+**Lesson:** Always handle the "modifier released first" case with grabs.
+X11 grabs are modal — the modifier combo must match exactly on both press
+and release.
+
+**Files:** `main.go`
+
+---
+
+## 7. dmenu Broken by Tiling Override-Redirect Windows (2026-08-02)
+
+**Symptom:** `dmenu_run` works once, but after launching an app from it,
+pressing `Super+D` again does nothing — dmenu doesn't appear.
+
+**Root cause:** PapyrWM tiled **every** window that issued a MapRequest,
+including `override_redirect` windows like dmenu. When dmenu mapped itself,
+PapyrWM called `MoveResize()` on it, forcing dmenu into the paper-strip
+layout (50% screen width, full height). This broke dmenu's UI (it expects
+to be a thin bar at the top of the screen). After dmenu was killed, its
+state was corrupted and subsequent launches failed.
+
+**Fix:** Added `isOverrideRedirect()` check in the MapRequest handler. Windows
+with the `override_redirect` flag are mapped (so they appear) but NOT added
+to `wm.Windows` — they float freely without being tiled.
+
+```go
+if wm.isOverrideRedirect(e.Window) {
+    xwindow.New(X, e.Window).Map()
+    return  // don't tile
+}
+```
+
+**Lesson:** Not all windows are regular application windows. Override-redirect
+windows (dmenu, rofi, tooltips, popups) must be mapped but not managed.
+
+**Files:** `main.go`
+
+---
+
+## 8. No Quit / No Session Reset (2026-08-02)
+
+**Symptom:** No way to exit PapyrWM from within the WM. Had to kill the
+process from another terminal. No way to clear all windows and start fresh.
+
+**Root cause:** Missing keybindings for essential WM lifecycle operations.
+
+**Fix:** Added three new keybindings:
+- `Super+Shift+Q` — quit (saves session first, then `os.Exit(0)`)
+- `Super+Shift+Delete` — clear session (sends `WM_DELETE_WINDOW` to all
+  windows, deletes `session.json`, resets to blank slate)
+- `Super+Shift+C` — close focused window (sends `WM_DELETE_WINDOW` to the
+  active window, falls back to `KillClient` if the window doesn't support it)
+
+WM_DELETE_WINDOW requires interning `WM_PROTOCOLS` and `WM_DELETE_WINDOW`
+atoms at startup and checking each window's supported protocols.
+
+**Files:** `main.go`, `config.go`
+
+---
+
+## 9. Missing Click-to-Focus (2026-08-02)
+
+**Symptom:** Clicking on a window didn't focus it. Only keyboard navigation
+(Super+H/L) changed focus. Violated user expectation for mouse interaction.
+
+**Root cause:** PapyrWM had no `ButtonPress` handler for bare mouse clicks.
+Focus was keyboard-only.
+
+**Fix:** Added a bare `ButtonPress` handler on button `1` (no modifier, no grab)
+that calls `focusAndAnimate()`. The click passes through to the window (no
+grab) and the WM also updates its focus state.
+
+```go
+mousebind.ButtonPressFun(func(...) {
+    clickIdx := wm.findWindowIndexAt(e.RootX)
+    if clickIdx != -1 && clickIdx != wm.FocusIdx {
+        wm.focusAndAnimate(clickIdx)
+    }
+}).Connect(X, root.Id, "1", false, true)
+```
+
+**Files:** `main.go`
+
+---
+
+## 10. X Connection Death Handling (2026-08-02)
+
+**Symptom:** When the X server died (Xephyr killed, display manager restart),
+PapyrWM spewed 10+ `[xgbutil] xwindow.go:348: EOF` errors and continued
+trying to make X calls on the dead connection.
+
+**Root cause:** `Relayout()` and the `animateTo` goroutine kept calling X11
+functions after the connection died. `xevent.Main()` returns when the
+connection dies, but in-flight goroutines continued to run.
+
+**Fix:** Added `xDead atomic.Bool` to the struct. Set to `true` after
+`xevent.Main()` returns. `Relayout()`, `drawMinimap()`, `animateTo()`, and
+the minimap timer callback all check `xDead` before making X calls. The
+`animateTo` goroutine checks it in its loop and exits early.
+
+```go
+xevent.Main(X)
+wm.xDead.Store(true)
+log.Println("X connection closed — shutting down.")
+```
+
+**Lesson:** Always have a "connection dead" flag for async goroutines that
+make X calls. `atomic.Bool` is the right choice — it's lock-free and
+visible across goroutines.
+
+**Files:** `main.go`, `layout.go`
+
+---
+
+## 11. WM_DELETE_WINDOW Requires Atom Interning (2026-08-02)
+
+**Symptom:** Build failed with `undefined: xproto.AtomWmProtocols` and
+`undefined: xproto.AtomWmDeleteWindow`.
+
+**Root cause:** The xgb library does not pre-define ICCCM atoms as constants.
+They must be interned at runtime via `xproto.InternAtom`.
+
+**Fix:** Added `internAtom()` helper and cached `wmProtocolsAtom` and
+`wmDeleteWindowAtom` on the struct at startup. Used these cached atoms
+in `sendDeleteWindow()` for both `CloseFocusedWindow` and `ClearSession`.
+
+```go
+func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
+    reply, _ := xproto.InternAtom(X.Conn(), false, uint16(len(name)), name).Reply()
+    return reply.Atom
+}
+```
+
+**Lesson:** Always check whether X11 atoms need to be interned. xgb only
+pre-defines a small set of built-in atoms. ICCCM/EWMH atoms must be interned.
+
+**Files:** `main.go`
+
+---
+
+## 12. Config Partial Override Must Keep Defaults (2026-08-02)
+
+**Symptom:** Adding new config keys (quit, clear_session, close_window,
+cycle_width, minimap_duration_ms) without defaults broke users with
+existing config.json files.
+
+**Fix:** All new config keys have zero-value-safe defaults. `json.Unmarshal`
+on a partial config preserves zero-valued fields from `DefaultConfig()`.
+No migration needed — old configs work with new PapyrWM builds.
+
+**Lesson:** Config is additive. Never remove or rename keys. Add new keys
+with safe zero-value defaults. Use `json.Unmarshal` on top of `DefaultConfig()`
+to fill in missing fields.
+
+**Files:** `config.go`
+
+---
+
+## Summary
+
+| # | Bug | Root Cause | Fix |
+|---|---|---|---|
+| 1 | Can't click buttons/menus | `sync=true` freezes pointer permanently | `sync=false` on non-grabbing handlers |
+| 2 | Input freeze | Minimap timer goroutine data race on `wm.Windows` | Removed minimap |
+| 3 | Scroll breaks WM | GC leak: N GCs/frame, never freed | Cached GCs (then removed) |
+| 4 | Steam locks WM | `Relayout` configures destroyed windows | `windowExists()` guard |
+| 5 | X cursor + no clicks | Stuck grab: Super released before mouse | Bare `1` release handler |
+| 6 | dmenu broken | Tiling override-redirect windows | `isOverrideRedirect()` check |
+| 7 | No way to exit | Missing quit/clear/close keybindings | 3 new keybindings |
+| 8 | Can't click to focus | No click handler | Bare `1` press handler |
+| 9 | EOF spam on X death | No connection-dead guard | `xDead atomic.Bool` |
+| 10 | Build fails | Atoms not interned | `internAtom()` at startup |
+| 11 | Config compat | New keys missing defaults | Additive config design |
