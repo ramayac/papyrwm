@@ -2,13 +2,14 @@
 
 **Feature:** PaperWM-style cyclic window width cycling  
 **Implemented:** 2026-08-02  
+**Updated:** 2026-08-04 (Per-window ratio index mapping)  
 **Files:** `layout.go`, `config.go`, `main.go`
 
 ## Overview
 
 Replaces the old binary `ToggleWider` (50% ↔ 95%) with PaperWM's cyclic
 width model. Pressing the cycle keybinding advances through four preset
-screen-width ratios in a loop.
+screen-width ratios in a loop for the currently focused window.
 
 ## Ratios
 
@@ -44,18 +45,11 @@ retained so existing configs don't break.
 
 ## How it works
 
-1. `widthRatioIdx` (0–3) tracks the current preset position
-2. `CycleWidth()` increments the index, recomputes `WinWidth`, triggers
-   the minimap, and animates the camera to re-center
-3. `computeWinWidth()` reads `widthRatios[wm.widthRatioIdx]` and multiplies
-   by `ScreenWidth` minus gaps
+1. `winWidthRatioIdx map[xproto.Window]int` tracks each window's independent ratio index (0–3).
+2. `CycleWidth()` increments the ratio index for the focused window (`wm.Windows[wm.FocusIdx]`) and animates the camera to keep it centered.
+3. Dynamic ribbon geometry helpers (`windowWidth(idx)`, `windowStripWidth(idx)`, and `ribbonX(idx)`) calculate variable positions and cumulative X offsets across windows of different widths.
 
 ## Design decisions
 
-- **Global width, not per-window.** All windows share the same width ratio.
-  Per-window width memory would require a column model (deferred — see
-  `wiki/paperwm-concepts.md`).
-- **Camera re-centers on cycle.** Width changes shift the strip width, so
-  the camera animates to keep the focused window centered.
-- **Minimap fires on cycle.** Same as any navigation event — gives visual
-  feedback that the width changed.
+- **Per-window ratio index.** Each window independently tracks its width ratio. Cycling width on one window does not resize adjacent windows.
+- **Camera re-centers on cycle.** Width changes shift the strip geometry, so the camera animates to keep the focused window centered on screen.

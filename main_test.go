@@ -226,13 +226,19 @@ func TestSessionEmptyWindows(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func newTestWM(windows []xproto.Window, focusIdx int) *PapyrWM {
-	return &PapyrWM{
-		X:             nil, // no X connection needed for navigation logic
-		Cfg:           DefaultConfig(),
-		Windows:       windows,
-		FocusIdx:      focusIdx,
-		widthRatioIdx: defaultWidthRatioIdx, // 50%
+	wm := &PapyrWM{
+		X:                nil, // no X connection needed for navigation logic
+		Cfg:              DefaultConfig(),
+		Windows:          windows,
+		FocusIdx:         focusIdx,
+		widthRatioIdx:    defaultWidthRatioIdx, // 50%
+		winWidthRatioIdx: make(map[xproto.Window]int),
 	}
+	for _, w := range windows {
+		wm.winWidthRatioIdx[w] = defaultWidthRatioIdx
+	}
+	wm.WinWidth = wm.computeWinWidth()
+	return wm
 }
 
 func TestScrollRight(t *testing.T) {
@@ -1187,6 +1193,55 @@ func TestCurrentWidthRatio(t *testing.T) {
 	wm := newTestWM(nil, 0)
 	if wm.currentWidthRatio() != 0.50 {
 		t.Errorf("expected 0.50, got %.3f", wm.currentWidthRatio())
+	}
+}
+
+func TestPerWindowCycleWidth(t *testing.T) {
+	winIDs := []xproto.Window{101, 102, 103}
+	wm := newTestWM(winIDs, 1) // focus on window 102 (index 1)
+	wm.ScreenWidth = 1280
+
+	// Initially, all windows have 50% ratio index (index 2)
+	for i, w := range winIDs {
+		if idx := wm.windowRatioIdx(i); idx != 2 {
+			t.Errorf("window %d expected ratio index 2 (50%%), got %d", w, idx)
+		}
+	}
+
+	// Cycle width on focused window (102) -> should advance to index 3 (75%)
+	wm.CycleWidth()
+
+	if idx := wm.windowRatioIdx(1); idx != 3 {
+		t.Errorf("focused window 102 expected ratio index 3 (75%%), got %d", idx)
+	}
+	// Unfocused windows (101 and 103) should remain at index 2 (50%)
+	if idx := wm.windowRatioIdx(0); idx != 2 {
+		t.Errorf("unfocused window 101 expected ratio index 2 (50%%), got %d", idx)
+	}
+	if idx := wm.windowRatioIdx(2); idx != 2 {
+		t.Errorf("unfocused window 103 expected ratio index 2 (50%%), got %d", idx)
+	}
+
+	// Verify per-window pixel widths
+	w0 := wm.windowWidth(0) // 50%
+	w1 := wm.windowWidth(1) // 75%
+	w2 := wm.windowWidth(2) // 50%
+
+	if w1 <= w0 {
+		t.Errorf("window 102 width (%d) should be strictly greater than window 101 width (%d)", w1, w0)
+	}
+	if w0 != w2 {
+		t.Errorf("window 101 width (%d) and window 103 width (%d) should match", w0, w2)
+	}
+
+	// Verify ribbon geometry offsets (ribbonX)
+	sw0 := wm.windowStripWidth(0)
+	sw1 := wm.windowStripWidth(1)
+	if rx1 := wm.ribbonX(1); rx1 != sw0 {
+		t.Errorf("ribbonX(1) expected %d, got %d", sw0, rx1)
+	}
+	if rx2 := wm.ribbonX(2); rx2 != sw0+sw1 {
+		t.Errorf("ribbonX(2) expected %d, got %d", sw0+sw1, rx2)
 	}
 }
 
