@@ -142,8 +142,10 @@ konsole
 ## Session persistence
 
 Press `Super+Shift+S` to save the current workspace to
-`~/.config/papyrwm/session.json`. On next startup, PapyrWM will
-re-launch the saved applications in order.
+`~/.config/papyrwm/session.json`. Each window's application class,
+launch command, and **current width ratio** are persisted. On next
+startup, PapyrWM will re-launch the saved applications in order
+and restore their individual width ratios.
 
 ## Development
 
@@ -169,25 +171,17 @@ make cover-html
 
 ```
 PapyrWM/
-├── main.go                       # Core WM (~410 lines)
-├── config.go                     # Config types & loading (~100 lines)
-├── layout.go                     # Layout math, cyclic widths, minimap (~185 lines)
-├── session.go                    # Session persistence (~79 lines)
-├── main_test.go                  # Unit tests (54 tests)
+├── main.go                       # Core WM
+├── config.go                     # Config types & loading
+├── layout.go                     # Layout math, cyclic widths, camera
+├── session.go                    # Session persistence
+├── main_test.go                  # Unit tests
 ├── main_integration_test.go      # Xvfb integration tests
 ├── anim/                         # Zero-dependency tween engine
 │   ├── anim.go
 │   └── anim_test.go
 ├── Makefile                      # All build targets
-├── wiki/
-│   ├── wontdo.md                 # Why not Wayland
-│   ├── paperwm-concepts.md       # PaperWM concept evaluation & plan
-│   ├── cyclic-width.md           # Cyclic width ratios feature doc
-│   ├── keyboard-mappings.md      # Keybinding & mouse reference
-│   ├── margins.md                # Gap & border documentation
-│   ├── colors.md                 # Colour config reference
-│   ├── cursor.md                 # Mouse cursor documentation
-│   └── dependencies.md           # Dependency reference
+├── wiki/                         # Design notes & documentation
 ├── AGENTS.md                     # Developer guide
 └── README.md                     # This file
 ```

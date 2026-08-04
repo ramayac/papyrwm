@@ -10,8 +10,6 @@ through sheets of paper.
 - **Language:** Go 1.25+
 - **Display protocol:** X11 (via `jezek/xgb` + `jezek/xgbutil`)
 - **Dependencies:** 2 external modules, 0 CGo
-- **Lines of code:** ~600 (main) + ~120 (anim) + ~550 (tests)
-- **Test coverage:** 54% (unit + integration), 100% on pure logic
 
 ## Wiki/Documentation
 There is a `wiki/` folder with design notes, evaluation of Wayland, and other documentation, basically all documentation lives there, feel free to add insights after big blunders or work. YOU keep the wiki up to date, not me. I will only update the wiki if I make a big change that breaks something.
@@ -25,7 +23,8 @@ main.go                       (~400 lines)
 ├── Navigation                (ScrollRight, ScrollLeft, animateTo)
 ├── Startup                   (setupRootBackground, runAutostart, LoadSession)
 ├── spawn / buildSpawnEnv     (clean environment for child processes)
-└── removeWindow              (slice management)
+├── removeWindow              (slice management)
+└── consumePendingRatio       (session width-ratio matching)
 
 config.go                     (~96 lines)
 ├── Config / ConfigColors / ConfigKeys types
@@ -33,18 +32,19 @@ config.go                     (~96 lines)
 ├── loadConfig() / configDir()
 └── parseHexColour()
 
-layout.go                     (~185 lines)
+layout.go                     (~215 lines)
 ├── computeWinWidth / CycleWidth  (cyclic width ratios: 25%→33%→50%→75%)
 ├── ToggleWider                   (deprecated alias for CycleWidth)
+├── windowWidth / windowStripWidth / ribbonX (per-window dynamic ribbon geometry)
 ├── Layout helpers                 (stripWidth, cameraX, windowScreenX — pure math)
 ├── findWindowIndexAt()
-├── Minimap                        (drawMinimap, showMinimapBriefly — transient position bar)
+├── focusWindow()                  (ICCCM WM_TAKE_FOCUS compliance)
 └── Relayout()                     (applies positions/borders via X protocol)
 
-session.go                    (~79 lines)
+session.go                    (~100 lines)
 ├── SavedWindow / SessionState types
-├── SaveSession()
-└── LoadSession()
+├── SaveSession()              (saves WM_CLASS + exec + width ratios)
+└── LoadSession()              (restores via pendingRestoredWindows queue)
 
 anim/
 └── anim.go                   (zero-dependency float64 tween engine)
@@ -75,7 +75,7 @@ PapyrWM/
 ├── config.go                     # Config types & loading (~96 lines)
 ├── layout.go                     # Layout math & Relayout (~118 lines)
 ├── session.go                    # Session persistence (~79 lines)
-├── main_test.go                  # Unit tests (~1260 lines, 48 tests)
+├── main_test.go                  # Unit tests
 ├── main_integration_test.go      # Xvfb integration tests (4 tests)
 ├── anim/
 │   ├── anim.go                   # Tween engine (~117 lines)
@@ -83,7 +83,18 @@ PapyrWM/
 ├── Makefile                      # Build, test, dev, coverage targets
 ├── go.mod / go.sum               # Go module
 ├── wiki/
-│   └── wontdo.md                 # Wayland port evaluation
+│   ├── colors.md                 # Colour config reference
+│   ├── cursor.md                 # Mouse cursor documentation
+│   ├── cyclic-width.md           # Cyclic width ratios feature doc
+│   ├── dependencies.md           # Dependency reference
+│   ├── fixplan.md                # Enhancement & fix plan
+│   ├── keyboard-mappings.md      # Keybinding & mouse reference
+│   ├── lessons.md                # Bugs discovered, root causes, fixes
+│   ├── margins.md                # Gap & border documentation
+│   ├── minimap.md                # ❌ Removed feature (historical)
+│   ├── original-idea.md          # Original design document
+│   ├── paperwm-concepts.md       # PaperWM concept evaluation
+│   └── wontdo.md                 # Why not Wayland
 ├── plan.md                       # Original design document
 ├── AGENTS.md                     # This file
 └── README.md                     # User-facing documentation
@@ -99,7 +110,7 @@ make dev                # Build + Xephyr + run (full dev cycle)
 make clean              # Remove bin/
 
 # Testing
-make test               # Unit tests (44 tests, no X needed)
+make test               # Unit tests (no X needed)
 make coverage           # Unit test coverage report
 make cover-html         # Open coverage in browser
 make test-integration   # Xvfb integration tests (needs xvfb + xdotool)

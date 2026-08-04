@@ -66,21 +66,11 @@ All other tiled windows get the `border_inactive` colour. The default is a
 dimmer shade of gold (`996515` vs `FFD700`) so the active/inactive
 distinction is clear but not harsh.
 
-### Minimap
-
-The minimap position bar reuses `border_active` and `border_inactive` for
-its blocks:
-- Current position block → `border_active` colour
-- Other position blocks → `border_inactive` colour
-
 ## Design decisions
 
 - **No colour for scratch layer** — the scratch layer is deferred (see
   `wiki/paperwm-concepts.md`). When implemented, it would get its own
   colour config key.
-- **No colour for minimap background** — the minimap draws directly on the
-  root window. Its "background" is whatever is behind it (wallpaper or
-  root fill). Individual blocks provide the contrast.
 - **6-digit hex only** — no `#` prefix, no 3-digit shorthand (`FFF`),
   no named colours (`"gold"`). This keeps the parser trivial (no
   dependencies) and the config unambiguous.
