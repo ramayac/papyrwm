@@ -456,14 +456,8 @@ to fill in missing fields.
 | 17 | Dialogs tiled | Tiled dialogs as full strip columns | Float dialogs utilizing `WM_TRANSIENT_FOR` |
 | 18 | Blind integration tests | Integration suite did not check coordinates | Added physical `Geometry()` assertions |
 | 19 | Windows stacked at (0, 0) | ClientMessage tick sent with `EventMaskNoEvent` | Use `SubstructureRedirect` + synchronous relayout |
-| 4 | Steam locks WM | `Relayout` configures destroyed windows | `windowExists()` guard |
-| 5 | X cursor + no clicks | Stuck grab: Super released before mouse | Bare `1` release handler |
-| 6 | dmenu broken | Tiling override-redirect windows | `isOverrideRedirect()` check |
-| 7 | No way to exit | Missing quit/clear/close keybindings | 3 new keybindings |
-| 8 | Can't click to focus | No click handler | Bare `1` press handler |
-| 9 | EOF spam on X death | No connection-dead guard | `xDead atomic.Bool` |
-| 10 | Build fails | Atoms not interned | `internAtom()` at startup |
-| 11 | Config compat | New keys missing defaults | Additive config design |
+| 20 | Pointer freezing | `sync=true` used on passive mouse bindings | `sync=false` on scroll/drag + `AllowReplayPointer` on click |
+| 21 | All windows resized on `Super+W` | Global `WinWidth` scalar applied to all windows | `winWidthRatioIdx` map + per-window ribbon offset math |
 | 12 | Test execution leak | Session restore executed live binaries | Mockable `Spawn` function hook |
 | 13 | Animation lockups | Re-entrant self-deadlock on `wm.animMu` | Splitting locked vs unlocked `cameraX` |
 | 14 | Animation data races | Concurrently running `Relayout` on thread | Posting X11 `PAPYRWM_ANIM_TICK` messages |
