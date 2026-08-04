@@ -168,7 +168,7 @@ make cover-html
 ### Project structure
 
 ```
-GophyrWM/
+PapyrWM/
 ├── main.go                       # Core WM (~410 lines)
 ├── config.go                     # Config types & loading (~100 lines)
 ├── layout.go                     # Layout math, cyclic widths, minimap (~185 lines)
