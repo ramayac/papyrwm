@@ -16,8 +16,9 @@ import (
 
 // SavedWindow represents a single window entry in the session file.
 type SavedWindow struct {
-	Class string `json:"class"`
-	Exec  string `json:"exec"`
+	Class         string `json:"class"`
+	Exec          string `json:"exec"`
+	WidthRatioIdx *int   `json:"width_ratio_idx,omitempty"`
 }
 
 // SessionState holds the full saved workspace state.
@@ -37,13 +38,17 @@ func (wm *PapyrWM) SaveSession() {
 		FocusedIdx: wm.FocusIdx,
 		Windows:    make([]SavedWindow, 0, len(wm.Windows)),
 	}
-	for _, winID := range wm.Windows {
-		wmClass, err := icccm.WmClassGet(wm.X, winID)
-		if err == nil && wmClass != nil {
-			session.Windows = append(session.Windows, SavedWindow{
-				Class: wmClass.Class,
-				Exec:  strings.ToLower(wmClass.Class),
-			})
+	for i, winID := range wm.Windows {
+		if wm.X != nil {
+			wmClass, err := icccm.WmClassGet(wm.X, winID)
+			if err == nil && wmClass != nil {
+				ratioIdx := wm.windowRatioIdx(i)
+				session.Windows = append(session.Windows, SavedWindow{
+					Class:         wmClass.Class,
+					Exec:          strings.ToLower(wmClass.Class),
+					WidthRatioIdx: &ratioIdx,
+				})
+			}
 		}
 	}
 	data, _ := json.MarshalIndent(session, "", "  ")
@@ -73,6 +78,10 @@ func (wm *PapyrWM) LoadSession() {
 	}
 	wm.debugf("LoadSession: restoring %d windows (focusedIdx=%d)", len(session.Windows), session.FocusedIdx)
 	log.Printf("Restoring session with %d windows...", len(session.Windows))
+
+	wm.pendingRestoredWindows = make([]SavedWindow, len(session.Windows))
+	copy(wm.pendingRestoredWindows, session.Windows)
+
 	for _, win := range session.Windows {
 		if win.Exec == "" {
 			continue

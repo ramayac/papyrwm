@@ -33,15 +33,16 @@ import (
 
 // PapyrWM is the core window manager state.
 type PapyrWM struct {
-	X                *xgbutil.XUtil
-	Cfg              Config
-	Windows          []xproto.Window
-	FocusIdx         int
-	ScreenWidth      int
-	ScreenHeight     int
-	WinWidth         int
-	widthRatioIdx    int // default index into widthRatios (0=25%, 1=33%, 2=50%, 3=75%)
-	winWidthRatioIdx map[xproto.Window]int
+	X                      *xgbutil.XUtil
+	Cfg                    Config
+	Windows                []xproto.Window
+	FocusIdx               int
+	ScreenWidth            int
+	ScreenHeight           int
+	WinWidth               int
+	widthRatioIdx          int // default index into widthRatios (0=25%, 1=33%, 2=50%, 3=75%)
+	winWidthRatioIdx       map[xproto.Window]int
+	pendingRestoredWindows []SavedWindow
 
 	// Parsed colours (populated from Cfg on startup).
 	BgColor        uint32
@@ -227,7 +228,31 @@ func main() {
 			wm.winWidthRatioIdx = make(map[xproto.Window]int)
 		}
 		if _, ok := wm.winWidthRatioIdx[e.Window]; !ok {
-			wm.winWidthRatioIdx[e.Window] = defaultWidthRatioIdx
+			ratioIdx := defaultWidthRatioIdx
+			if len(wm.pendingRestoredWindows) > 0 {
+				matchedIdx := -1
+				wmClass, err := icccm.WmClassGet(X, e.Window)
+				if err == nil && wmClass != nil {
+					for i, p := range wm.pendingRestoredWindows {
+						if strings.EqualFold(p.Class, wmClass.Class) {
+							matchedIdx = i
+							break
+						}
+					}
+				}
+				if matchedIdx != -1 {
+					if wm.pendingRestoredWindows[matchedIdx].WidthRatioIdx != nil {
+						ratioIdx = *wm.pendingRestoredWindows[matchedIdx].WidthRatioIdx
+					}
+					wm.pendingRestoredWindows = append(wm.pendingRestoredWindows[:matchedIdx], wm.pendingRestoredWindows[matchedIdx+1:]...)
+				} else {
+					if wm.pendingRestoredWindows[0].WidthRatioIdx != nil {
+						ratioIdx = *wm.pendingRestoredWindows[0].WidthRatioIdx
+					}
+					wm.pendingRestoredWindows = wm.pendingRestoredWindows[1:]
+				}
+			}
+			wm.winWidthRatioIdx[e.Window] = ratioIdx
 		}
 		xwindow.New(X, e.Window).Map()
 		idx := len(wm.Windows) - 1
@@ -238,14 +263,24 @@ func main() {
 
 	xevent.UnmapNotifyFun(func(X *xgbutil.XUtil, e xevent.UnmapNotifyEvent) {
 		wm.debugf("UnmapNotify: window=0x%x", e.Window)
-		wm.removeWindow(e.Window)
-		wm.Relayout()
+		if wm.removeWindow(e.Window) {
+			if len(wm.Windows) > 0 {
+				wm.animateTo(wm.FocusIdx)
+			} else {
+				wm.Relayout()
+			}
+		}
 	}).Connect(X, root.Id)
 
 	xevent.DestroyNotifyFun(func(X *xgbutil.XUtil, e xevent.DestroyNotifyEvent) {
 		wm.debugf("DestroyNotify: window=0x%x", e.Window)
-		wm.removeWindow(e.Window)
-		wm.Relayout()
+		if wm.removeWindow(e.Window) {
+			if len(wm.Windows) > 0 {
+				wm.animateTo(wm.FocusIdx)
+			} else {
+				wm.Relayout()
+			}
+		}
 	}).Connect(X, root.Id)
 
 	// -------------------------------------------------------------------
@@ -774,7 +809,7 @@ func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
 // Window list
 // ---------------------------------------------------------------------------
 
-func (wm *PapyrWM) removeWindow(id xproto.Window) {
+func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 	if wm.winWidthRatioIdx != nil {
 		delete(wm.winWidthRatioIdx, id)
 	}
@@ -787,7 +822,8 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) {
 			} else if wm.FocusIdx >= len(wm.Windows) && wm.FocusIdx > 0 {
 				wm.FocusIdx--
 			}
-			break
+			return true
 		}
 	}
+	return false
 }

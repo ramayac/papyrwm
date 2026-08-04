@@ -70,7 +70,6 @@ func TestDefaultConfig(t *testing.T) {
 	}
 }
 
-
 func TestParseHexColour(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -171,11 +170,13 @@ func TestSaveAndLoadSession(t *testing.T) {
 	// But SaveSession uses icccm.WmClassGet which requires X.
 	// Test the serialization layer directly instead.
 
+	ratio0 := 0
+	ratio3 := 3
 	session := SessionState{
 		FocusedIdx: 2,
 		Windows: []SavedWindow{
-			{Class: "Konsole", Exec: "konsole"},
-			{Class: "Firefox", Exec: "firefox"},
+			{Class: "Konsole", Exec: "konsole", WidthRatioIdx: &ratio0},
+			{Class: "Firefox", Exec: "firefox", WidthRatioIdx: &ratio3},
 			{Class: "Gedit", Exec: "gedit"},
 		},
 	}
@@ -212,6 +213,15 @@ func TestSaveAndLoadSession(t *testing.T) {
 	}
 	if restored.Windows[0].Class != "Konsole" {
 		t.Errorf("expected Konsole, got %s", restored.Windows[0].Class)
+	}
+	if restored.Windows[0].WidthRatioIdx == nil || *restored.Windows[0].WidthRatioIdx != 0 {
+		t.Errorf("expected Konsole WidthRatioIdx=0, got %v", restored.Windows[0].WidthRatioIdx)
+	}
+	if restored.Windows[1].WidthRatioIdx == nil || *restored.Windows[1].WidthRatioIdx != 3 {
+		t.Errorf("expected Firefox WidthRatioIdx=3, got %v", restored.Windows[1].WidthRatioIdx)
+	}
+	if restored.Windows[2].WidthRatioIdx != nil {
+		t.Errorf("expected Gedit WidthRatioIdx=nil, got %v", restored.Windows[2].WidthRatioIdx)
 	}
 }
 
@@ -988,6 +998,9 @@ func TestLoadSessionWithFile(t *testing.T) {
 	if wm.FocusIdx != 1 {
 		t.Errorf("expected FocusIdx=1, got %d", wm.FocusIdx)
 	}
+	if len(wm.pendingRestoredWindows) != 1 {
+		t.Errorf("expected 1 pendingRestoredWindow, got %d", len(wm.pendingRestoredWindows))
+	}
 }
 
 func TestLoadSessionNoFile(t *testing.T) {
@@ -1282,7 +1295,6 @@ func TestConfigurableWidthRatios(t *testing.T) {
 		t.Errorf("expected width 400 for 0.40 ratio, got %d", w)
 	}
 }
-
 
 // ---------------------------------------------------------------------------
 // Animation / focus tests

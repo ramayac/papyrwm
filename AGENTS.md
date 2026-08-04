@@ -59,7 +59,7 @@ anim/
 | Camera model | `cameraX()` centers focused window; animation interpolates between positions |
 | Animation engine | Internal `anim/` package — 0 deps, testable, reusable for zoom/flip/pan |
 | Config as JSON | `~/.config/papyrwm/config.json` — gap, borders, colors, keybindings, terminals |
-| Session persistence | `~/.config/papyrwm/session.json` — WM_CLASS + exec, restored on startup |
+| Session persistence | `~/.config/papyrwm/session.json` — WM_CLASS + exec + width ratios, restored on startup |
 | Autostart | `~/.config/papyrwm/autostart` — one command per line, `#` comments |
 | Environment sanitization | `buildSpawnEnv()` strips DISPLAY, WAYLAND_DISPLAY, D-Bus to prevent leaks |
 | No external runner | Uses `dmenu_run` / `rofi` / `wofi` — follows Unix philosophy |
