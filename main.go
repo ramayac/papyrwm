@@ -39,8 +39,9 @@ type PapyrWM struct {
 	FocusIdx      int
 	ScreenWidth   int
 	ScreenHeight  int
-	WinWidth      int
-	widthRatioIdx int // index into widthRatios (0=25%, 1=33%, 2=50%, 3=75%)
+	WinWidth          int
+	widthRatioIdx     int // default index into widthRatios (0=25%, 1=33%, 2=50%, 3=75%)
+	winWidthRatioIdx  map[xproto.Window]int
 
 	// Parsed colours (populated from Cfg on startup).
 	BgColor        uint32
@@ -147,7 +148,8 @@ func main() {
 		BgColor:        bg,
 		BorderActive:   ba,
 		BorderInactive: bi,
-		widthRatioIdx:  defaultWidthRatioIdx, // start at 50%
+		widthRatioIdx:    defaultWidthRatioIdx, // start at 50%
+		winWidthRatioIdx: make(map[xproto.Window]int),
 	}
 	wm.WinWidth = wm.computeWinWidth()
 
@@ -221,6 +223,12 @@ func main() {
 			return
 		}
 		wm.Windows = append(wm.Windows, e.Window)
+		if wm.winWidthRatioIdx == nil {
+			wm.winWidthRatioIdx = make(map[xproto.Window]int)
+		}
+		if _, ok := wm.winWidthRatioIdx[e.Window]; !ok {
+			wm.winWidthRatioIdx[e.Window] = defaultWidthRatioIdx
+		}
 		xwindow.New(X, e.Window).Map()
 		idx := len(wm.Windows) - 1
 		wm.debugf("MapRequest: window=0x%x tiled at index=%d (total=%d)",
@@ -501,7 +509,7 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 		return
 	}
 
-	targetCam := float64((targetIdx * wm.stripWidth()) - (wm.ScreenWidth/2 - wm.stripWidth()/2))
+	targetCam := float64(wm.ribbonX(targetIdx) - (wm.ScreenWidth/2 - wm.windowStripWidth(targetIdx)/2))
 
 	wm.animMu.Lock()
 	currentCam := float64(wm.cameraXLocked())
@@ -767,6 +775,9 @@ func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
 // ---------------------------------------------------------------------------
 
 func (wm *PapyrWM) removeWindow(id xproto.Window) {
+	if wm.winWidthRatioIdx != nil {
+		delete(wm.winWidthRatioIdx, id)
+	}
 	for i, w := range wm.Windows {
 		if w == id {
 			wm.debugf("removeWindow: 0x%x at index=%d (of %d)", id, i, len(wm.Windows))

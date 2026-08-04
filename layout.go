@@ -17,17 +17,65 @@ var widthRatios = []float64{0.25, 0.333, 0.50, 0.75}
 
 const defaultWidthRatioIdx = 2 // start at 50%
 
-// computeWinWidth returns the window width based on the currently active
-// preset ratio.
+// windowRatioIdx returns the width ratio index for the window at idx, falling back to
+// the global default ratio index if unmapped or out of range.
+func (wm *PapyrWM) windowRatioIdx(idx int) int {
+	if idx < 0 || idx >= len(wm.Windows) {
+		return wm.widthRatioIdx
+	}
+	winID := wm.Windows[idx]
+	if wm.winWidthRatioIdx != nil {
+		if ratioIdx, ok := wm.winWidthRatioIdx[winID]; ok {
+			return ratioIdx
+		}
+	}
+	return wm.widthRatioIdx
+}
+
+// windowWidth returns the calculated pixel width for the window at the given ribbon index.
+func (wm *PapyrWM) windowWidth(idx int) int {
+	ratio := widthRatios[wm.windowRatioIdx(idx)]
+	return int(float64(wm.ScreenWidth)*ratio) - (wm.Cfg.Gap * 2)
+}
+
+// windowStripWidth returns the total on-screen width occupied by the window strip at idx,
+// including gaps and borders on both sides.
+func (wm *PapyrWM) windowStripWidth(idx int) int {
+	return wm.windowWidth(idx) + (wm.Cfg.Gap * 2) + (wm.Cfg.BorderWidth * 2)
+}
+
+// ribbonX returns the cumulative X coordinate along the 1D ribbon prior to window idx.
+func (wm *PapyrWM) ribbonX(idx int) int {
+	x := 0
+	for i := 0; i < idx && i < len(wm.Windows); i++ {
+		x += wm.windowStripWidth(i)
+	}
+	return x
+}
+
+// computeWinWidth returns the window width based on the global active preset ratio.
 func (wm *PapyrWM) computeWinWidth() int {
 	ratio := widthRatios[wm.widthRatioIdx]
 	return int(float64(wm.ScreenWidth)*ratio) - (wm.Cfg.Gap * 2)
 }
 
-// CycleWidth advances through the preset width ratios and animates the
-// camera to keep the focused window centered.
+// CycleWidth advances through the preset width ratios for the focused window
+// and animates the camera to keep the focused window centered.
 func (wm *PapyrWM) CycleWidth() {
-	wm.widthRatioIdx = (wm.widthRatioIdx + 1) % len(widthRatios)
+	if wm.winWidthRatioIdx == nil {
+		wm.winWidthRatioIdx = make(map[xproto.Window]int)
+	}
+
+	if len(wm.Windows) > 0 && wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) {
+		focusedWin := wm.Windows[wm.FocusIdx]
+		currentIdx := wm.windowRatioIdx(wm.FocusIdx)
+		nextIdx := (currentIdx + 1) % len(widthRatios)
+		wm.winWidthRatioIdx[focusedWin] = nextIdx
+		wm.widthRatioIdx = nextIdx
+	} else {
+		wm.widthRatioIdx = (wm.widthRatioIdx + 1) % len(widthRatios)
+	}
+
 	wm.WinWidth = wm.computeWinWidth()
 	wm.animateTo(wm.FocusIdx)
 }
@@ -38,17 +86,16 @@ func (wm *PapyrWM) ToggleWider() {
 	wm.CycleWidth()
 }
 
-// currentWidthRatio returns the ratio string for the active preset (used
-// in logging / status displays).
+// currentWidthRatio returns the ratio value for the focused window preset.
 func (wm *PapyrWM) currentWidthRatio() float64 {
-	return widthRatios[wm.widthRatioIdx]
+	return widthRatios[wm.windowRatioIdx(wm.FocusIdx)]
 }
 
 // ---------------------------------------------------------------------------
 // Layout (pure math helpers)
 // ---------------------------------------------------------------------------
 
-// stripWidth returns the total on-screen width occupied by one window strip,
+// stripWidth returns the total on-screen width occupied by one default window strip,
 // including gaps and borders on both sides.
 func (wm *PapyrWM) stripWidth() int {
 	return wm.WinWidth + (wm.Cfg.Gap * 2) + (wm.Cfg.BorderWidth * 2)
@@ -68,13 +115,18 @@ func (wm *PapyrWM) cameraXLocked() int {
 	if wm.animating {
 		return int(wm.animCameraX)
 	}
-	return (wm.FocusIdx * wm.stripWidth()) - (wm.ScreenWidth/2 - wm.stripWidth()/2)
+	if len(wm.Windows) == 0 {
+		return 0
+	}
+	fw := wm.windowStripWidth(wm.FocusIdx)
+	fx := wm.ribbonX(wm.FocusIdx)
+	return fx - (wm.ScreenWidth/2 - fw/2)
 }
 
 // windowScreenX returns the on-screen X coordinate for the window at the
 // given ribbon index.
 func (wm *PapyrWM) windowScreenX(idx int) int {
-	return wm.Cfg.Gap + (idx * wm.stripWidth()) - wm.cameraX()
+	return wm.Cfg.Gap + wm.ribbonX(idx) - wm.cameraX()
 }
 
 // windowScreenY returns the on-screen Y coordinate (top gap).
@@ -95,7 +147,8 @@ func (wm *PapyrWM) findWindowIndexAt(rootX int16) int {
 	}
 	for i := range wm.Windows {
 		screenX := wm.windowScreenX(i)
-		if int(rootX) >= screenX && int(rootX) <= screenX+wm.WinWidth {
+		w := wm.windowWidth(i)
+		if int(rootX) >= screenX && int(rootX) <= screenX+w {
 			return i
 		}
 	}
@@ -134,10 +187,11 @@ func (wm *PapyrWM) Relayout() {
 	for i, winID := range wm.Windows {
 		screenX := wm.windowScreenX(i)
 		screenY := wm.windowScreenY()
+		winW := wm.windowWidth(i)
 		availHeight := wm.windowHeight()
 
 		win := xwindow.New(wm.X, winID)
-		win.MoveResize(screenX, screenY, wm.WinWidth, availHeight)
+		win.MoveResize(screenX, screenY, winW, availHeight)
 		_ = xproto.ConfigureWindow(wm.X.Conn(), winID,
 			xproto.ConfigWindowBorderWidth,
 			[]uint32{uint32(bw)})
