@@ -17,6 +17,15 @@ var widthRatios = []float64{0.25, 0.333, 0.50, 0.75}
 
 const defaultWidthRatioIdx = 2 // start at 50%
 
+// widthRatios returns the configured width ratio presets, falling back to default presets.
+
+func (wm *PapyrWM) widthRatios() []float64 {
+	if len(wm.Cfg.WidthRatios) > 0 {
+		return wm.Cfg.WidthRatios
+	}
+	return widthRatios
+}
+
 // windowRatioIdx returns the width ratio index for the window at idx, falling back to
 // the global default ratio index if unmapped or out of range.
 func (wm *PapyrWM) windowRatioIdx(idx int) int {
@@ -34,8 +43,9 @@ func (wm *PapyrWM) windowRatioIdx(idx int) int {
 
 // windowWidth returns the calculated pixel width for the window at the given ribbon index.
 func (wm *PapyrWM) windowWidth(idx int) int {
-	ratio := widthRatios[wm.windowRatioIdx(idx)]
-	return int(float64(wm.ScreenWidth)*ratio) - (wm.Cfg.Gap * 2)
+	ratios := wm.widthRatios()
+	ratioIdx := wm.windowRatioIdx(idx) % len(ratios)
+	return int(float64(wm.ScreenWidth)*ratios[ratioIdx]) - (wm.Cfg.Gap * 2)
 }
 
 // windowStripWidth returns the total on-screen width occupied by the window strip at idx,
@@ -55,8 +65,9 @@ func (wm *PapyrWM) ribbonX(idx int) int {
 
 // computeWinWidth returns the window width based on the global active preset ratio.
 func (wm *PapyrWM) computeWinWidth() int {
-	ratio := widthRatios[wm.widthRatioIdx]
-	return int(float64(wm.ScreenWidth)*ratio) - (wm.Cfg.Gap * 2)
+	ratios := wm.widthRatios()
+	ratioIdx := wm.widthRatioIdx % len(ratios)
+	return int(float64(wm.ScreenWidth)*ratios[ratioIdx]) - (wm.Cfg.Gap * 2)
 }
 
 // CycleWidth advances through the preset width ratios for the focused window
@@ -66,14 +77,16 @@ func (wm *PapyrWM) CycleWidth() {
 		wm.winWidthRatioIdx = make(map[xproto.Window]int)
 	}
 
+	ratios := wm.widthRatios()
+
 	if len(wm.Windows) > 0 && wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) {
 		focusedWin := wm.Windows[wm.FocusIdx]
 		currentIdx := wm.windowRatioIdx(wm.FocusIdx)
-		nextIdx := (currentIdx + 1) % len(widthRatios)
+		nextIdx := (currentIdx + 1) % len(ratios)
 		wm.winWidthRatioIdx[focusedWin] = nextIdx
 		wm.widthRatioIdx = nextIdx
 	} else {
-		wm.widthRatioIdx = (wm.widthRatioIdx + 1) % len(widthRatios)
+		wm.widthRatioIdx = (wm.widthRatioIdx + 1) % len(ratios)
 	}
 
 	wm.WinWidth = wm.computeWinWidth()
@@ -88,8 +101,11 @@ func (wm *PapyrWM) ToggleWider() {
 
 // currentWidthRatio returns the ratio value for the focused window preset.
 func (wm *PapyrWM) currentWidthRatio() float64 {
-	return widthRatios[wm.windowRatioIdx(wm.FocusIdx)]
+	ratios := wm.widthRatios()
+	ratioIdx := wm.windowRatioIdx(wm.FocusIdx) % len(ratios)
+	return ratios[ratioIdx]
 }
+
 
 // ---------------------------------------------------------------------------
 // Layout (pure math helpers)
