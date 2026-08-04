@@ -116,9 +116,10 @@ make cover-html         # Open coverage in browser
 make test-integration   # Xvfb integration tests (needs xvfb + xdotool)
 make cover-integration  # Combined unit + integration coverage
 
-# Install
-make install            # Install to /usr/local/bin + XSession .desktop
-make uninstall          # Remove installation
+# Install (requires root/sudo for /usr/local/bin and /usr/share/xsessions)
+sudo make install       # Install to /usr/local/bin + XSession .desktop
+sudo make install-dev   # Install with --debug mode desktop entry
+sudo make uninstall     # Remove installation
 ```
 
 ## How to add a feature

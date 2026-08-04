@@ -38,18 +38,19 @@ DISPLAY=:1 firefox --new-instance &
 
 ## Installation
 
-```bash
-# Compile and install system-wide
-make install
+Installing system-wide to `/usr/local/bin` and `/usr/share/xsessions` requires `sudo`:
 
-# This installs:
-#   /usr/local/bin/papyrwm
-#   /usr/share/xsessions/papyrwm.desktop
+```bash
+# Production session ("PapyrWM")
+sudo make install
+
+# Or development session with debug logging enabled ("PapyrWM (debug)")
+sudo make install-dev
 
 # Uninstall
-make uninstall
+sudo make uninstall
 
-# Or just build locally
+# Or just build locally without installing
 make build
 ./bin/papyrwm
 ```
@@ -191,14 +192,15 @@ PapyrWM/
 - **Go** 1.25+
 - **X11** server (Xorg or Xephyr for testing)
 - **Optional:** `dmenu`, `rofi`, or `wofi` for application runner
+- **Optional:** `feh` (or `nitrogen`/`hsetroot`) for wallpaper
 - **Optional:** `Xvfb` + `xdotool` for integration tests
 
 ## Why X11 and not Wayland?
 
 See [`wiki/wontdo.md`](wiki/wontdo.md) for the full evaluation. TL;DR:
 Wayland requires a compositing engine (~5,000+ lines), C libraries (wlroots,
-libinput, libdrm, mesa), and the Go/Wayland ecosystem is immature. PapyrWM
-keeps it simple — pure Go, ~600 lines, and X11 works everywhere via XWayland.
+libinput, libdrm, mesa), and the Go/Wayland ecosystem is immature. 
+PapyrWM keeps it simple pure Go (kind of small project) and X11 works everywhere via XWayland.
 
 ## License
 
