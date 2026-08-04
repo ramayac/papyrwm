@@ -32,6 +32,9 @@ section.
 | `cycle_width` | `Mod4-w` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
 | `toggle_wider` | `Mod4-f` | Same as `cycle_width` (deprecated alias) |
 | `save_session` | `Mod4-Shift-s` | Save current workspace to `session.json` |
+| `quit` | `Mod4-Shift-q` | Quit PapyrWM (saves session first) |
+| `clear_session` | `Mod4-Shift-Delete` | Clear session (close all windows + delete session file) |
+| `close_window` | `Mod4-Shift-c` | Close focused window |
 
 ### Keybinding syntax
 
@@ -52,17 +55,16 @@ Modifiers are joined with `-`: `Mod4-Shift-s`, `Mod4-Return`, `Control-Mod1-t`.
 Key names follow [X11 keysym names](https://www.cl.cam.ac.uk/~mgk25/ucs/keysyms.txt)
 (lowercase).
 
-### Unconfigurable keys
+### Hardcoded fallbacks
 
-These are hardcoded in `main.go` and cannot be changed in `config.json`:
+Some bindings have hardcoded fallback logic that cannot be changed in `config.json`:
 
-| Shortcut | Action | Why hardcoded |
-|---|---|---|
-| `Super + Return` | Launch terminal | Falls back to a built-in terminal search list |
+| Behaviour | Details |
+|---|---|
+| **Terminal fallback list** | If the configured terminal isn't found, tries `konsole` → `st` → `alacritty` → `xterm` |
+| **Runner fallback list** | Tries `dmenu_run` → `rofi -show run` → `wofi --show drun` |
 
-The terminal keybinding is technically configurable via the `terminal` key,
-but the fallback logic (trying `konsole` → `st` → `alacritty` → `xterm` in
-order) and the runner fallback (`dmenu_run` → `rofi` → `wofi`) are hardcoded.
+The keybinding itself is configurable, but the list of fallback binaries is not.
 
 ---
 

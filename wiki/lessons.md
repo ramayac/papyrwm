@@ -490,15 +490,9 @@ to fill in missing fields.
 | 15 | Animation lag | Blocked on synchronous X11 roundtrips | Async error handler + removed `windowExists` |
 | 16 | No focus on IDEs/Wine | ICCCM Globally Active client requirement | Support sending `WM_TAKE_FOCUS` |
 | 17 | Dialogs tiled | Tiled dialogs as full strip columns | Float dialogs utilizing `WM_TRANSIENT_FOR` |
-| 18 | Blind integration tests | Integration suite did not check coordinates | Added physical `Geometry()` assertions |
-| 19 | Windows stacked at (0, 0) | ClientMessage tick sent with `EventMaskNoEvent` | Use `SubstructureRedirect` + synchronous relayout |
-| 20 | Pointer freezing | `sync=true` used on passive mouse bindings | `sync=false` on scroll/drag + `AllowReplayPointer` on click |
-| 21 | All windows resized on `Super+W` | Global `WinWidth` scalar applied to all windows | `winWidthRatioIdx` map + per-window ribbon offset math |
-| 12 | Test execution leak | Session restore executed live binaries | Mockable `Spawn` function hook |
-| 13 | Animation lockups | Re-entrant self-deadlock on `wm.animMu` | Splitting locked vs unlocked `cameraX` |
-| 14 | Animation data races | Concurrently running `Relayout` on thread | Posting X11 `PAPYRWM_ANIM_TICK` messages |
-| 15 | Animation lag | Blocked on synchronous X11 roundtrips | Async error handler + removed `windowExists` |
-| 16 | No focus on IDEs/Wine | ICCCM Globally Active client requirement | Support sending `WM_TAKE_FOCUS` |
-| 17 | Dialogs tiled | Tiled dialogs as full strip columns | Float dialogs utilizing `WM_TRANSIENT_FOR` |
-| 18 | Blind integration tests | Integration suite did not check coordinates | Added physical `Geometry()` assertions |
+| 18 | Windows stacked at (0, 0) | ClientMessage tick sent with `EventMaskNoEvent` | Use `SubstructureRedirect` + synchronous relayout |
+| 19 | Pointer freezing | `sync=true` used on passive mouse bindings | `sync=false` on scroll/drag + `AllowReplayPointer` on click |
+| 20 | All windows resized on `Super+W` | Global `WinWidth` scalar applied to all windows | `winWidthRatioIdx` map + per-window ribbon offset math |
+| 21 | Empty ghost spaces on close | UnmapNotify/DestroyNotify hooked to root, not child windows | Per-window event hooks + `SubstructureNotify` mask + animate on remove |
+| 22 | Session loses width ratios | `SavedWindow` only serialized Class+Exec | `WidthRatioIdx` field + `pendingRestoredWindows` queue + WM_CLASS matching |
 
