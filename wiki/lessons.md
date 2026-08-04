@@ -433,6 +433,42 @@ to fill in missing fields.
 
 ---
 
+## 8. Closing Windows Leaves Empty Spaces (2026-08-04)
+
+**Symptom:** When a window (e.g. kcalc) is closed, the window manager does not immediately pan the camera to center the newly focused window, leaving a large "empty ghost space" where the old window was. Furthermore, the terminal gets spammed with `BadWindow` errors.
+
+**Root cause:** `xgbutil`'s `UnmapNotify` and `DestroyNotify` callbacks are dispatched strictly based on the ID of the window that was unmapped/destroyed (`e.Window`). The window manager originally attached these hooks to the root window (`root.Id`), which meant the window manager was *never* actually notified when a client window like kcalc closed. Because the window manager was unaware, the window remained in `wm.Windows`, leading to blank gaps on the screen and thousands of `BadWindow` errors as the layout loop tried to configure the dead window.
+
+**Fix:**
+1. Bound `EventMaskSubstructureNotify` to the root window so the window manager listens to child removals at the X server level.
+2. Attached `UnmapNotifyFun` and `DestroyNotifyFun` directly to the client windows (`e.Window`) when they are first mapped instead of `root.Id`.
+3. Tracked `wm.eventHooksAttached` to guarantee teardown events are only bound exactly once per window (to avoid duplicated bindings if an app toggles mapping multiple times).
+4. Ensured that when a window is removed successfully, the layout correctly triggers `animateTo(wm.FocusIdx)` to scroll gracefully.
+
+**Lesson:** In X11/xgbutil, `UnmapNotify` and `DestroyNotify` callbacks must be attached to the specific child window generating the event, not the root window, even if the root window is listening to substructure events.
+
+**Files:** `main.go`
+
+---
+
+## 9. Session Save Loses Custom Window Widths (2026-08-04)
+
+**Symptom:** When cycling through different window widths (e.g. 50% -> 75% -> 25%) and then saving the session, restoring the session resets all windows to the default 50% width.
+
+**Root cause:** The `SavedWindow` struct used for JSON serialization only captured the window `Class` and `Exec` properties. The `WidthRatioIdx` (which tracks the custom width state for each window in `wm.winWidthRatioIdx`) was completely ignored. 
+
+**Fix:**
+- Added a `WidthRatioIdx` pointer field to `SavedWindow` (using `omitempty`).
+- During `SaveSession`, we now pull each window's current width ratio index and save it in the JSON file.
+- During `LoadSession`, the loaded windows are cached into a `pendingRestoredWindows` queue. 
+- As windows issue `MapRequest` events, we use `icccm.WmClassGet` to match the incoming window class against the pending restored windows list, popping it from the queue and correctly re-applying the custom `WidthRatioIdx`.
+
+**Lesson:** Window state consists of more than just the binary executed. Ephemeral window-manager state (like custom tiled widths or ratios) must be properly serialized and then asynchronously re-associated using X11 window properties (like `WM_CLASS`) when the apps re-map themselves.
+
+**Files:** `session.go`, `main.go`, `main_test.go`
+
+---
+
 ## Summary
 
 | # | Bug / Issue | Root Cause | Fix |
