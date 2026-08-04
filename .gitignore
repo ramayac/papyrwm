@@ -1,1 +1,3 @@
 bin/papyrwm
+coverage.out
+coverage_integration.out

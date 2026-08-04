@@ -397,6 +397,22 @@ func TestRemoveWindow(t *testing.T) {
 			wantWin:   []xproto.Window{1, 2, 3},
 			wantFocus: 2,
 		},
+		{
+			name:      "remove window to the left of focus",
+			initial:   []xproto.Window{10, 20, 30},
+			remove:    10,
+			focusIdx:  1, // focusing 20
+			wantWin:   []xproto.Window{20, 30},
+			wantFocus: 0, // still focusing 20
+		},
+		{
+			name:      "remove window to the right of focus",
+			initial:   []xproto.Window{10, 20, 30},
+			remove:    30,
+			focusIdx:  1, // focusing 20
+			wantWin:   []xproto.Window{10, 20},
+			wantFocus: 1, // still focusing 20
+		},
 	}
 
 	for _, tt := range tests {

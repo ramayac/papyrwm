@@ -203,7 +203,7 @@ func TestIntegration_RelayoutWithWindows(t *testing.T) {
 		}
 		expectedX := wm.windowScreenX(i)
 		expectedY := wm.windowScreenY()
-		expectedW := wm.WinWidth
+		expectedW := wm.windowWidth(i)
 		expectedH := wm.windowHeight()
 
 		if geom.X() != expectedX {
