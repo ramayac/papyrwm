@@ -81,6 +81,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 {
   "gap": 16,
   "border_width": 3,
+  "width_ratios": [0.25, 0.333, 0.50, 0.75],
   "colors": {
     "background": "000000",
     "border_active": "FFD700",
@@ -101,6 +102,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
   "terminals": ["konsole", "st", "alacritty", "xterm"]
 }
 ```
+
 
 ### Color format
 

@@ -37,6 +37,7 @@ type ConfigKeys struct {
 type Config struct {
 	Gap         int          `json:"gap"`
 	BorderWidth int          `json:"border_width"`
+	WidthRatios []float64    `json:"width_ratios"`
 	Colors      ConfigColors `json:"colors"`
 	Keys        ConfigKeys   `json:"keys"`
 	Terminals   []string     `json:"terminals"`
@@ -47,6 +48,7 @@ func DefaultConfig() Config {
 	return Config{
 		Gap:         16,
 		BorderWidth: 3,
+		WidthRatios: []float64{0.25, 0.333, 0.50, 0.75},
 		Colors: ConfigColors{
 			Background:     "000000",
 			BorderActive:   "FFD700",
@@ -72,30 +74,39 @@ func DefaultConfig() Config {
 // Config loading
 // ---------------------------------------------------------------------------
 
-// configDir returns ~/.config/papyrwm, creating it if needed.
+// configDir returns ~/.config/papyrwm, creating it with user-only permissions (0700) if needed.
 func configDir() string {
 	home, _ := os.UserHomeDir()
 	d := filepath.Join(home, ".config", "papyrwm")
-	_ = os.MkdirAll(d, 0755)
+	_ = os.MkdirAll(d, 0700)
 	return d
 }
 
-// loadConfig reads config.json from the config directory, falling back to
-// DefaultConfig if the file is missing or invalid.
+// loadConfig reads config.json from the config directory, creating a default
+// config.json with user-only permissions (0600) if missing, or falling back to DefaultConfig if invalid.
 func loadConfig() Config {
 	cfg := DefaultConfig()
-	data, err := os.ReadFile(filepath.Join(configDir(), "config.json"))
+	configPath := filepath.Join(configDir(), "config.json")
+	data, err := os.ReadFile(configPath)
 	if err != nil {
-		log.Println("No config.json found — using defaults.")
+		log.Println("No config.json found — creating default configuration.")
+		if defaultData, err := json.MarshalIndent(cfg, "", "  "); err == nil {
+			_ = os.WriteFile(configPath, defaultData, 0600)
+		}
 		return cfg
 	}
+
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		log.Printf("Invalid config.json: %v — using defaults.", err)
 		return DefaultConfig()
 	}
+	if len(cfg.WidthRatios) == 0 {
+		cfg.WidthRatios = []float64{0.25, 0.333, 0.50, 0.75}
+	}
 	log.Println("Loaded config.json")
 	return cfg
 }
+
 
 // parseHexColour converts a hex string like "1a1a2e" or "00AFFF" to a uint32.
 func parseHexColour(s string) (uint32, error) {

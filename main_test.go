@@ -65,7 +65,11 @@ func TestDefaultConfig(t *testing.T) {
 	if len(cfg.Terminals) != 4 {
 		t.Errorf("expected 4 terminals, got %d", len(cfg.Terminals))
 	}
+	if len(cfg.WidthRatios) != 4 {
+		t.Errorf("expected 4 width ratios, got %d", len(cfg.WidthRatios))
+	}
 }
+
 
 func TestParseHexColour(t *testing.T) {
 	tests := []struct {
@@ -1244,6 +1248,25 @@ func TestPerWindowCycleWidth(t *testing.T) {
 		t.Errorf("ribbonX(2) expected %d, got %d", sw0+sw1, rx2)
 	}
 }
+
+func TestConfigurableWidthRatios(t *testing.T) {
+	wm := newTestWM([]xproto.Window{101}, 0)
+	wm.ScreenWidth = 1000
+	wm.Cfg.Gap = 0
+	wm.Cfg.BorderWidth = 0
+	wm.Cfg.WidthRatios = []float64{0.20, 0.40, 0.60, 0.80}
+
+	wm.winWidthRatioIdx[101] = 0
+	if w := wm.windowWidth(0); w != 200 {
+		t.Errorf("expected width 200 for 0.20 ratio, got %d", w)
+	}
+
+	wm.CycleWidth() // index 0 -> index 1 (0.40)
+	if w := wm.windowWidth(0); w != 400 {
+		t.Errorf("expected width 400 for 0.40 ratio, got %d", w)
+	}
+}
+
 
 // ---------------------------------------------------------------------------
 // Animation / focus tests

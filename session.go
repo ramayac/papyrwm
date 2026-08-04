@@ -48,7 +48,7 @@ func (wm *PapyrWM) SaveSession() {
 	}
 	data, _ := json.MarshalIndent(session, "", "  ")
 	sessionPath := filepath.Join(configDir(), "session.json")
-	_ = os.WriteFile(sessionPath, data, 0644)
+	_ = os.WriteFile(sessionPath, data, 0600)
 	wm.debugf("SaveSession: wrote %s (%d bytes)", sessionPath, len(data))
 	log.Printf("Session saved → %s", sessionPath)
 }

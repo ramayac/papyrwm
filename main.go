@@ -156,7 +156,7 @@ func main() {
 	// Open debug log if --debug was passed.
 	if *debugFlag {
 		debugPath := filepath.Join(configDir(), "debug.log")
-		f, err := os.OpenFile(debugPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		f, err := os.OpenFile(debugPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 		if err != nil {
 			log.Printf("WARNING: Cannot open debug log %s: %v", debugPath, err)
 		} else {
