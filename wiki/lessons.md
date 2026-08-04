@@ -417,6 +417,22 @@ to fill in missing fields.
 
 ---
 
+## 20. Synchronous Pointer Freezing on Mouse Bindings (2026-08-03)
+
+**Symptom:** After clicking complex Qt/KDE applications (such as Dolphin) or scrolling, windows get stuck, mouse clicks stop working, and input appears completely frozen.
+
+**Root cause:** Mouse wheel bindings (`Mod4-5`, `Mod4-4`, `bare-5`, `bare-4`) and drag bindings (`Mod4-1`) were registered with `sync=true` in `mousebind.Connect(..., sync=true, grab=true)`. When `sync=true` is used without explicitly calling `xproto.AllowEvents(..., AllowAsyncPointer)`, X11 freezes the pointer queue on the X server waiting for event acknowledgment. For passive click-to-focus on child client windows, `sync=true` with `grab=true` requires calling `xproto.AllowEvents(..., AllowReplayPointer)` to thaw the pointer queue and pass the click event through to the underlying application window (e.g., Dolphin).
+
+**Fix:**
+- Updated mouse scroll and drag handlers to use `sync=false` (`mousebind.Connect(..., sync=false, grab=true)`), allowing pointer events to process asynchronously without freezing the server queue.
+- Updated the click-to-focus handler to use a passive synchronous grab (`sync=true`, `grab=true`) paired with `xproto.AllowEvents(X.Conn(), xproto.AllowReplayPointer, 0)`. This guarantees focus updates while immediately thawing the server queue and replaying the click to client application windows like Dolphin.
+
+**Lesson:** Never use `sync=true` on passive mouse handlers unless you explicitly call `xproto.AllowEvents(AllowReplayPointer)` or `xproto.AllowEvents(AllowAsyncPointer)` inside the handler. Otherwise, the X server pointer queue remains frozen, causing windows to lock up.
+
+**Files:** `main.go`
+
+---
+
 ## Summary
 
 | # | Bug / Issue | Root Cause | Fix |

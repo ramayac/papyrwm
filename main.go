@@ -335,12 +335,12 @@ func main() {
 	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 		wm.debugf("Mouse: ScrollRight (Mod4-5)")
 		wm.ScrollRight()
-	}).Connect(X, root.Id, "Mod4-5", true, true)
+	}).Connect(X, root.Id, "Mod4-5", false, true)
 
 	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 		wm.debugf("Mouse: ScrollLeft (Mod4-4)")
 		wm.ScrollLeft()
-	}).Connect(X, root.Id, "Mod4-4", true, true)
+	}).Connect(X, root.Id, "Mod4-4", false, true)
 
 	// -------------------------------------------------------------------
 	// 4. Drag-to-Reorder
@@ -356,7 +356,7 @@ func main() {
 			wm.FocusIdx = clickIdx
 			wm.Relayout()
 		}
-	}).Connect(X, root.Id, "Mod4-1", true, true)
+	}).Connect(X, root.Id, "Mod4-1", false, true)
 
 	xevent.MotionNotifyFun(func(X *xgbutil.XUtil, e xevent.MotionNotifyEvent) {
 		if !wm.IsDragging || len(wm.Windows) <= 1 {
@@ -386,7 +386,7 @@ func main() {
 			wm.debugf("Mouse: DragEnd (Mod4-1) — drag complete")
 		}
 		wm.IsDragging = false
-	}).Connect(X, root.Id, "Mod4-1", true, true)
+	}).Connect(X, root.Id, "Mod4-1", false, true)
 
 	// Safety net: clear drag state on ANY button-1 release, even if Super
 	// was released first (prevents stuck pointer grab / X cursor).
@@ -401,7 +401,7 @@ func main() {
 	// -------------------------------------------------------------------
 	// 4b. Click-to-focus
 	// -------------------------------------------------------------------
-	// sync=false: don't freeze the pointer — the app still receives the click.
+	// sync=true: grab synchronously and replay to ensure the app receives the click.
 
 	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 		clickIdx := wm.findWindowIndexAt(e.RootX)
@@ -409,7 +409,8 @@ func main() {
 			wm.debugf("Mouse: ClickToFocus rootX=%d  %d→%d", e.RootX, wm.FocusIdx, clickIdx)
 			wm.focusAndAnimate(clickIdx)
 		}
-	}).Connect(X, root.Id, "1", false, false)
+		xproto.AllowEvents(X.Conn(), xproto.AllowReplayPointer, 0)
+	}).Connect(X, root.Id, "1", true, true)
 
 	// -------------------------------------------------------------------
 	// 4b. Background scroll
@@ -418,12 +419,12 @@ func main() {
 	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 		wm.debugf("Mouse: ScrollRight (bare-5)")
 		wm.ScrollRight()
-	}).Connect(X, root.Id, "5", true, true)
+	}).Connect(X, root.Id, "5", false, true)
 
 	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 		wm.debugf("Mouse: ScrollLeft (bare-4)")
 		wm.ScrollLeft()
-	}).Connect(X, root.Id, "4", true, true)
+	}).Connect(X, root.Id, "4", false, true)
 
 	// -------------------------------------------------------------------
 	// 5. Startup
