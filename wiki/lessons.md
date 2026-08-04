@@ -319,9 +319,91 @@ to fill in missing fields.
 
 ---
 
+## 13. Re-entrant Mutex Deadlock (2026-08-03)
+
+**Symptom:** Integration tests and animations hang permanently.
+
+**Root cause:** `animateTo` locks `wm.animMu` and then invokes `wm.cameraX()`. However, `wm.cameraX()` was *also* locking `wm.animMu`. Since Go's `sync.Mutex` is non-reentrant, this immediately led to a permanent self-deadlock.
+
+**Fix:** Separated `cameraX()` into an exported lock-wrapping method and an internal unexported helper `cameraXLocked()`. The caller `animateTo` now calls `cameraXLocked()` directly while holding the lock.
+
+**Lesson:** Never call a lock-acquiring method from a block of code where that same lock is already held. Implement a `Locked` or unexported helper suffix pattern for internal locking safety.
+
+**Files:** `layout.go`, `main.go`
+
+---
+
+## 14. Background State Mutation Data Race (2026-08-03)
+
+**Symptom:** Random crashes and memory corruption errors during scroll animations when windows are opened or closed.
+
+**Root cause:** Scroll animations were driven by a background goroutine from the `anim` package. This goroutine was directly calling `Relayout()` on a separate thread, which read, pruned, and modified the `wm.Windows` slice concurrently with the main X11 event thread (which processes mapping and unmapping events).
+
+**Fix:** Animation ticks are no longer processed on background threads. The animation goroutine updates only the camera coordinates inside a protected block, then issues a custom `PAPYRWM_ANIM_TICK` ClientMessage back to the main thread via the X server. The main loop intercepts this event and invokes `Relayout()` strictly sequentially.
+
+**Lesson:** Keep layout state mutations and X11 interactions bound sequentially to a single main thread. Use ClientMessages to signal background events safely.
+
+**Files:** `main.go`
+
+---
+
+## 15. Synchronous X11 Roundtrips during Animations (2026-08-03)
+
+**Symptom:** Stuttering, low framerates, and heavy input lag during scroll animations.
+
+**Root cause:** To prevent `BadWindow` errors on fast-dying windows, `Relayout` was calling `windowExists()`, which made a synchronous `GetWindowAttributes().Reply()` roundtrip call for *every* window on *every* single frame (60fps). This completely blocked the rendering thread.
+
+**Fix:** Removed the `windowExists()` check entirely from the hot layout loop. Unmaps and destroys are cleanly tracked via `UnmapNotify`/`DestroyNotify` events, and trailing `BadWindow` error events are handled asynchronously without thread blocking by registering an asynchronous `xevent.ErrorHandlerSet()` handler.
+
+**Lesson:** Never make synchronous blocking X11 roundtrips (like `.Reply()`) inside high-frequency animation tick loops. Rely on event notifications for tracking, and let errors fall through to asynchronous handlers.
+
+**Files:** `layout.go`, `main.go`
+
+---
+
+## 16. ICCCM Globally Active Focus Compliance (2026-08-03)
+
+**Symptom:** Globally active applications like Java IDEs (IntelliJ, PyCharm) or certain Wine/Proton games would ignore keyboard input or lose focus immediately.
+
+**Root cause:** PapyrWM used only `SetInputFocus` to force keyboard focus. Under ICCCM specifications, globally active apps expect the Window Manager to send a `WM_TAKE_FOCUS` ClientMessage when focused, and will otherwise fail to receive inputs.
+
+**Fix:** Added interning of `WM_TAKE_FOCUS` at startup, and updated `focusWindow` to send a `WM_TAKE_FOCUS` client message to the target window in addition to calling `Focus()`.
+
+**Lesson:** Strict protocol compliance (ICCCM/EWMH) is required for interoperability with multi-platform desktop runtimes (Java/Wine).
+
+**Files:** `main.go`, `layout.go`
+
+---
+
+## 17. Floating Dialogs and Popups (2026-08-03)
+
+**Symptom:** Settings popups, "Save As" file dialogs, and secondary dialog windows were stretched and tiled as full-height columns inside the horizontal ribbon.
+
+**Root cause:** PapyrWM tiled any mapping window that was not explicit `override_redirect`.
+
+**Fix:** Implemented `isTransient()` check using `icccm.WmTransientForGet`. Windows possessing transient parents (standard dialog boxes) are now mapped as floating dialogs centered on screen instead of being tiled in the ribbon.
+
+**Lesson:** Modern apps utilize standard transient hints to designate secondary dialogs. Tile only top-level primary workspace clients.
+
+**Files:** `main.go`
+
+---
+
+## 18. Mocking Process Spawning in Isolation Tests (2026-08-03)
+
+**Symptom:** Combined unit and integration tests attempted to spawn real binaries (like `konsole` or `firefox`) on the developer's local machine during workspace restoration tests.
+
+**Fix:** Decoupled executable launching by adding a `Spawn` function hook variable onto the main `PapyrWM` struct. Spawning falls back to the real process executer unless overridden in tests by a dummy mock function.
+
+**Lesson:** Never let tests invoke external host environment binaries unless testing actual launch integration. Always mock side-effect operations like file executions.
+
+**Files:** `main.go`, `session.go`, `main_integration_test.go`
+
+---
+
 ## Summary
 
-| # | Bug | Root Cause | Fix |
+| # | Bug / Issue | Root Cause | Fix |
 |---|---|---|---|
 | 1 | Can't click buttons/menus | `sync=true` freezes pointer permanently | `sync=false` on non-grabbing handlers |
 | 2 | Input freeze | Minimap timer goroutine data race on `wm.Windows` | Removed minimap |
@@ -334,3 +416,11 @@ to fill in missing fields.
 | 9 | EOF spam on X death | No connection-dead guard | `xDead atomic.Bool` |
 | 10 | Build fails | Atoms not interned | `internAtom()` at startup |
 | 11 | Config compat | New keys missing defaults | Additive config design |
+| 12 | Test execution leak | Session restore executed live binaries | Mockable `Spawn` function hook |
+| 13 | Animation lockups | Re-entrant self-deadlock on `wm.animMu` | Splitting locked vs unlocked `cameraX` |
+| 14 | Animation data races | Concurrently running `Relayout` on thread | Posting X11 `PAPYRWM_ANIM_TICK` messages |
+| 15 | Animation lag | Blocked on synchronous X11 roundtrips | Async error handler + removed `windowExists` |
+| 16 | No focus on IDEs/Wine | ICCCM Globally Active client requirement | Support sending `WM_TAKE_FOCUS` |
+| 17 | Dialogs tiled | Tiled dialogs as full strip columns | Float dialogs utilizing `WM_TRANSIENT_FOR` |
+| 18 | Blind integration tests | Integration suite did not check coordinates | Added physical `Geometry()` assertions |
+

@@ -51,7 +51,7 @@ func TestIntegration_WMStartsAndStops(t *testing.T) {
 	// Spawn a dummy window and verify the WM can manage it.
 	// (We can't run the full main() loop in a test, but we can test
 	//  individual components with a live X connection.)
-	win, err := xwindow.Generate(X)
+	win, err := xwindow.Create(X, X.RootWin())
 	if err != nil {
 		t.Fatalf("failed to create window: %v", err)
 	}
@@ -110,6 +110,10 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 		Cfg:          DefaultConfig(),
 		ScreenWidth:  1280,
 		ScreenHeight: 720,
+		Spawn: func(name string, args ...string) error {
+			// Mock spawning during tests to avoid executing real binaries.
+			return nil
+		},
 	}
 	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
 
@@ -122,8 +126,8 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 	}
 
 	// Directly create X windows.
-	win1, _ := xwindow.Generate(X)
-	win2, _ := xwindow.Generate(X)
+	win1, _ := xwindow.Create(X, X.RootWin())
+	win2, _ := xwindow.Create(X, X.RootWin())
 	defer win1.Destroy()
 	defer win2.Destroy()
 
@@ -139,11 +143,15 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 		t.Error("session.json was not created")
 	}
 
-	// Test LoadSession (won't re-launch since spawn would try to exec).
+	// Test LoadSession (won't re-launch since spawn is mocked).
 	// But we can verify the file is readable.
 	wm2 := &PapyrWM{
 		X:   X,
 		Cfg: DefaultConfig(),
+		Spawn: func(name string, args ...string) error {
+			// Mock spawning during tests to avoid executing real binaries.
+			return nil
+		},
 	}
 	wm2.LoadSession()
 	// LoadSession updates FocusIdx from the saved session.
@@ -175,7 +183,7 @@ func TestIntegration_RelayoutWithWindows(t *testing.T) {
 	// Create 5 windows.
 	var wins []*xwindow.Window
 	for i := 0; i < 5; i++ {
-		win, err := xwindow.Generate(X)
+		win, err := xwindow.Create(X, X.RootWin())
 		if err != nil {
 			t.Fatalf("failed to create window %d: %v", i, err)
 		}
@@ -186,6 +194,31 @@ func TestIntegration_RelayoutWithWindows(t *testing.T) {
 
 	// Relayout — should position all 5 windows without panic.
 	wm.Relayout()
+
+	// Assert geometries are correct!
+	for i, winID := range wm.Windows {
+		geom, err := xwindow.New(X, winID).Geometry()
+		if err != nil {
+			t.Fatalf("failed to get geometry for window %d: %v", i, err)
+		}
+		expectedX := wm.windowScreenX(i)
+		expectedY := wm.windowScreenY()
+		expectedW := wm.WinWidth
+		expectedH := wm.windowHeight()
+
+		if geom.X() != expectedX {
+			t.Errorf("window %d: expected X=%d, got %d", i, expectedX, geom.X())
+		}
+		if geom.Y() != expectedY {
+			t.Errorf("window %d: expected Y=%d, got %d", i, expectedY, geom.Y())
+		}
+		if geom.Width() != expectedW {
+			t.Errorf("window %d: expected Width=%d, got %d", i, expectedW, geom.Width())
+		}
+		if geom.Height() != expectedH {
+			t.Errorf("window %d: expected Height=%d, got %d", i, expectedH, geom.Height())
+		}
+	}
 
 	// Scroll through all windows.
 	for i := 0; i < 5; i++ {
@@ -228,7 +261,7 @@ func TestIntegration_MultiWindowPanning(t *testing.T) {
 
 	// Create 10 windows.
 	for i := 0; i < 10; i++ {
-		win, err := xwindow.Generate(X)
+		win, err := xwindow.Create(X, X.RootWin())
 		if err != nil {
 			t.Fatalf("failed to create window %d: %v", i, err)
 		}

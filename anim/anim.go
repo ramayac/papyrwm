@@ -4,6 +4,7 @@ package anim
 
 import (
 	"math"
+	"sync"
 	"time"
 )
 
@@ -40,8 +41,10 @@ type Tween struct {
 	Duration time.Duration
 	Easing   Easing
 
-	C        <-chan struct{} // ticks once per frame (~16ms)
-	done     chan struct{}
+	C    <-chan struct{} // ticks once per frame (~16ms)
+	done chan struct{}
+
+	mu       sync.Mutex
 	elapsed  time.Duration
 	finished bool
 }
@@ -74,10 +77,13 @@ func (t *Tween) run(ch chan struct{}) {
 	for {
 		select {
 		case <-ticker.C:
-			t.elapsed = time.Since(started)
+			durSince := time.Since(started)
+			t.mu.Lock()
+			t.elapsed = durSince
 			if t.elapsed >= t.Duration {
 				t.elapsed = t.Duration
 				t.finished = true
+				t.mu.Unlock()
 				// Send one final tick.
 				select {
 				case ch <- struct{}{}:
@@ -85,6 +91,7 @@ func (t *Tween) run(ch chan struct{}) {
 				}
 				return
 			}
+			t.mu.Unlock()
 			select {
 			case ch <- struct{}{}:
 			default:
@@ -96,10 +103,15 @@ func (t *Tween) run(ch chan struct{}) {
 
 // Value returns the current interpolated value.
 func (t *Tween) Value() float64 {
-	if t.elapsed >= t.Duration {
+	t.mu.Lock()
+	el := t.elapsed
+	fin := t.finished
+	t.mu.Unlock()
+
+	if el >= t.Duration || fin {
 		return t.End
 	}
-	progress := float64(t.elapsed) / float64(t.Duration)
+	progress := float64(el) / float64(t.Duration)
 	if t.Easing != nil {
 		progress = t.Easing(progress)
 	}
@@ -113,5 +125,7 @@ func (t *Tween) Done() <-chan struct{} {
 
 // Finished reports whether the tween has run to completion.
 func (t *Tween) Finished() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	return t.finished
 }
