@@ -484,7 +484,7 @@ func (wm *PapyrWM) postAnimTick() {
 	}
 	cm, err := xevent.NewClientMessage(32, wm.X.RootWin(), wm.animTickAtom, 0)
 	if err == nil {
-		_ = xproto.SendEvent(wm.X.Conn(), false, wm.X.RootWin(), xproto.EventMaskNoEvent, string(cm.Bytes()))
+		_ = xproto.SendEvent(wm.X.Conn(), false, wm.X.RootWin(), xproto.EventMaskSubstructureRedirect, string(cm.Bytes()))
 	}
 }
 
@@ -509,6 +509,11 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 	wm.animating = true
 	wm.animCameraX = currentCam
 	wm.animMu.Unlock()
+
+	// Perform a synchronous relayout immediately on the main event thread
+	// to ensure newly mapped or focused windows are placed correctly in space
+	// right from the start of the camera pan sequence.
+	wm.Relayout()
 
 	go func(gen int) {
 		tw := anim.New(currentCam, targetCam, 180*time.Millisecond, anim.EaseOutCubic)

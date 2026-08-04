@@ -401,6 +401,22 @@ to fill in missing fields.
 
 ---
 
+## 19. ClientMessage Delivery and Stacking Bug (2026-08-03)
+
+**Symptom:** Windows mapped by the window manager are stacked directly on top of each other at coordinates (0, 0), instead of being arranged side-by-side in a horizontal ribbon.
+
+**Root cause:** To resolve a concurrent data race, the animation loop was moved to post an asynchronous X11 `PAPYRWM_ANIM_TICK` ClientMessage back to the main thread. However, the message was sent to the root window using an event mask of `xproto.EventMaskNoEvent`. According to the X11 protocol specification, sending a ClientMessage to the root window with `EventMaskNoEvent` sends it to the client that created the root window (the X server itself), not to our window manager client. Because of this, the `PAPYRWM_ANIM_TICK` was never delivered, `Relayout()` was never called during animations or mapping, and windows never received their calculated horizontal coordinates, causing them to stack on top of each other at 0, 0.
+
+**Fix:**
+- Updated the ClientMessage dispatch in `postAnimTick()` to send events with the `xproto.EventMaskSubstructureRedirect` mask, which our window manager listens to on the root window.
+- Added a synchronous `wm.Relayout()` call inside `animateTo()` immediately on the main thread so that windows are positioned at their target coordinates instantly at the start of any mapping or transition event.
+
+**Lesson:** In X11, sending an event to the root window with `EventMaskNoEvent` will not deliver it to listeners. Always specify an event mask that your target client (in this case, our window manager) has explicitly selected on that window.
+
+**Files:** `main.go`
+
+---
+
 ## Summary
 
 | # | Bug / Issue | Root Cause | Fix |
@@ -408,6 +424,22 @@ to fill in missing fields.
 | 1 | Can't click buttons/menus | `sync=true` freezes pointer permanently | `sync=false` on non-grabbing handlers |
 | 2 | Input freeze | Minimap timer goroutine data race on `wm.Windows` | Removed minimap |
 | 3 | Scroll breaks WM | GC leak: N GCs/frame, never freed | Cached GCs (then removed) |
+| 4 | Steam locks WM | `Relayout` configures destroyed windows | `windowExists()` guard |
+| 5 | X cursor + no clicks | Stuck grab: Super released before mouse | Bare `1` release handler |
+| 6 | dmenu broken | Tiling override-redirect windows | `isOverrideRedirect()` check |
+| 7 | No way to exit | Missing quit/clear/close keybindings | 3 new keybindings |
+| 8 | Can't click to focus | No click handler | Bare `1` press handler |
+| 9 | EOF spam on X death | No connection-dead guard | `xDead atomic.Bool` |
+| 10 | Build fails | Atoms not interned | `internAtom()` at startup |
+| 11 | Config compat | New keys missing defaults | Additive config design |
+| 12 | Test execution leak | Session restore executed live binaries | Mockable `Spawn` function hook |
+| 13 | Animation lockups | Re-entrant self-deadlock on `wm.animMu` | Splitting locked vs unlocked `cameraX` |
+| 14 | Animation data races | Concurrently running `Relayout` on thread | Posting X11 `PAPYRWM_ANIM_TICK` messages |
+| 15 | Animation lag | Blocked on synchronous X11 roundtrips | Async error handler + removed `windowExists` |
+| 16 | No focus on IDEs/Wine | ICCCM Globally Active client requirement | Support sending `WM_TAKE_FOCUS` |
+| 17 | Dialogs tiled | Tiled dialogs as full strip columns | Float dialogs utilizing `WM_TRANSIENT_FOR` |
+| 18 | Blind integration tests | Integration suite did not check coordinates | Added physical `Geometry()` assertions |
+| 19 | Windows stacked at (0, 0) | ClientMessage tick sent with `EventMaskNoEvent` | Use `SubstructureRedirect` + synchronous relayout |
 | 4 | Steam locks WM | `Relayout` configures destroyed windows | `windowExists()` guard |
 | 5 | X cursor + no clicks | Stuck grab: Super released before mouse | Bare `1` release handler |
 | 6 | dmenu broken | Tiling override-redirect windows | `isOverrideRedirect()` check |
