@@ -33,15 +33,15 @@ import (
 
 // PapyrWM is the core window manager state.
 type PapyrWM struct {
-	X             *xgbutil.XUtil
-	Cfg           Config
-	Windows       []xproto.Window
-	FocusIdx      int
-	ScreenWidth   int
-	ScreenHeight  int
-	WinWidth          int
-	widthRatioIdx     int // default index into widthRatios (0=25%, 1=33%, 2=50%, 3=75%)
-	winWidthRatioIdx  map[xproto.Window]int
+	X                *xgbutil.XUtil
+	Cfg              Config
+	Windows          []xproto.Window
+	FocusIdx         int
+	ScreenWidth      int
+	ScreenHeight     int
+	WinWidth         int
+	widthRatioIdx    int // default index into widthRatios (0=25%, 1=33%, 2=50%, 3=75%)
+	winWidthRatioIdx map[xproto.Window]int
 
 	// Parsed colours (populated from Cfg on startup).
 	BgColor        uint32
@@ -141,13 +141,13 @@ func main() {
 	}
 
 	wm = &PapyrWM{
-		X:              X,
-		Cfg:            cfg,
-		ScreenWidth:    int(X.Setup().Roots[0].WidthInPixels),
-		ScreenHeight:   int(X.Setup().Roots[0].HeightInPixels),
-		BgColor:        bg,
-		BorderActive:   ba,
-		BorderInactive: bi,
+		X:                X,
+		Cfg:              cfg,
+		ScreenWidth:      int(X.Setup().Roots[0].WidthInPixels),
+		ScreenHeight:     int(X.Setup().Roots[0].HeightInPixels),
+		BgColor:          bg,
+		BorderActive:     ba,
+		BorderInactive:   bi,
 		widthRatioIdx:    defaultWidthRatioIdx, // start at 50%
 		winWidthRatioIdx: make(map[xproto.Window]int),
 	}
@@ -782,7 +782,9 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) {
 		if w == id {
 			wm.debugf("removeWindow: 0x%x at index=%d (of %d)", id, i, len(wm.Windows))
 			wm.Windows = append(wm.Windows[:i], wm.Windows[i+1:]...)
-			if wm.FocusIdx >= len(wm.Windows) && wm.FocusIdx > 0 {
+			if i < wm.FocusIdx {
+				wm.FocusIdx--
+			} else if wm.FocusIdx >= len(wm.Windows) && wm.FocusIdx > 0 {
 				wm.FocusIdx--
 			}
 			break
