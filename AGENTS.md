@@ -13,6 +13,9 @@ through sheets of paper.
 - **Lines of code:** ~600 (main) + ~120 (anim) + ~550 (tests)
 - **Test coverage:** 54% (unit + integration), 100% on pure logic
 
+## Wiki/Documentation
+There is a `wiki/` folder with design notes, evaluation of Wayland, and other documentation, basically all documentation lives there, feel free to add insights after big blunders or work. YOU keep the wiki up to date, not me. I will only update the wiki if I make a big change that breaks something.
+
 ## Architecture
 
 ```
@@ -67,7 +70,7 @@ anim/
 ## File structure
 
 ```
-GophyrWM/
+PapyrWM/
 ├── main.go                       # Core WM (~400 lines)
 ├── config.go                     # Config types & loading (~96 lines)
 ├── layout.go                     # Layout math & Relayout (~118 lines)

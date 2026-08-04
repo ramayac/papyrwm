@@ -352,76 +352,94 @@ func TestSwapWindows(t *testing.T) {
 
 func TestRemoveWindow(t *testing.T) {
 	tests := []struct {
-		name      string
-		initial   []xproto.Window
-		remove    xproto.Window
-		focusIdx  int
-		wantWin   []xproto.Window
-		wantFocus int
+		name        string
+		initial     []xproto.Window
+		remove      xproto.Window
+		focusIdx    int
+		wantWin     []xproto.Window
+		wantFocus   int
+		wantRemoved bool
 	}{
 		{
-			name:      "remove middle",
-			initial:   []xproto.Window{1, 2, 3},
-			remove:    2,
-			focusIdx:  1,
-			wantWin:   []xproto.Window{1, 3},
-			wantFocus: 1,
+			name:        "remove middle",
+			initial:     []xproto.Window{1, 2, 3},
+			remove:      2,
+			focusIdx:    1,
+			wantWin:     []xproto.Window{1, 3},
+			wantFocus:   1,
+			wantRemoved: true,
 		},
 		{
-			name:      "remove first",
-			initial:   []xproto.Window{1, 2, 3},
-			remove:    1,
-			focusIdx:  0,
-			wantWin:   []xproto.Window{2, 3},
-			wantFocus: 0,
+			name:        "remove first",
+			initial:     []xproto.Window{1, 2, 3},
+			remove:      1,
+			focusIdx:    0,
+			wantWin:     []xproto.Window{2, 3},
+			wantFocus:   0,
+			wantRemoved: true,
 		},
 		{
-			name:      "remove last",
-			initial:   []xproto.Window{1, 2, 3},
-			remove:    3,
-			focusIdx:  2,
-			wantWin:   []xproto.Window{1, 2},
-			wantFocus: 1, // clamp down
+			name:        "remove last",
+			initial:     []xproto.Window{1, 2, 3},
+			remove:      3,
+			focusIdx:    2,
+			wantWin:     []xproto.Window{1, 2},
+			wantFocus:   1, // clamp down
+			wantRemoved: true,
 		},
 		{
-			name:      "remove only",
-			initial:   []xproto.Window{1},
-			remove:    1,
-			focusIdx:  0,
-			wantWin:   nil,
-			wantFocus: 0,
+			name:        "remove only",
+			initial:     []xproto.Window{1},
+			remove:      1,
+			focusIdx:    0,
+			wantWin:     nil,
+			wantFocus:   0,
+			wantRemoved: true,
 		},
 		{
-			name:      "remove not found",
-			initial:   []xproto.Window{1, 2},
-			remove:    99,
-			focusIdx:  0,
-			wantWin:   []xproto.Window{1, 2},
-			wantFocus: 0,
+			name:        "remove not found",
+			initial:     []xproto.Window{1, 2},
+			remove:      99,
+			focusIdx:    0,
+			wantWin:     []xproto.Window{1, 2},
+			wantFocus:   0,
+			wantRemoved: false,
 		},
 		{
-			name:      "focus past end clamps",
-			initial:   []xproto.Window{1, 2, 3, 4},
-			remove:    4,
-			focusIdx:  3,
-			wantWin:   []xproto.Window{1, 2, 3},
-			wantFocus: 2,
+			name:        "focus past end clamps",
+			initial:     []xproto.Window{1, 2, 3, 4},
+			remove:      4,
+			focusIdx:    3,
+			wantWin:     []xproto.Window{1, 2, 3},
+			wantFocus:   2,
+			wantRemoved: true,
 		},
 		{
-			name:      "remove window to the left of focus",
-			initial:   []xproto.Window{10, 20, 30},
-			remove:    10,
-			focusIdx:  1, // focusing 20
-			wantWin:   []xproto.Window{20, 30},
-			wantFocus: 0, // still focusing 20
+			name:        "remove window to the left of focus",
+			initial:     []xproto.Window{10, 20, 30},
+			remove:      10,
+			focusIdx:    1, // focusing 20
+			wantWin:     []xproto.Window{20, 30},
+			wantFocus:   0, // still focusing 20
+			wantRemoved: true,
 		},
 		{
-			name:      "remove window to the right of focus",
-			initial:   []xproto.Window{10, 20, 30},
-			remove:    30,
-			focusIdx:  1, // focusing 20
-			wantWin:   []xproto.Window{10, 20},
-			wantFocus: 1, // still focusing 20
+			name:        "remove window to the right of focus",
+			initial:     []xproto.Window{10, 20, 30},
+			remove:      30,
+			focusIdx:    1, // focusing 20
+			wantWin:     []xproto.Window{10, 20},
+			wantFocus:   1, // still focusing 20
+			wantRemoved: true,
+		},
+		{
+			name:        "remove nonexistent from empty list",
+			initial:     nil,
+			remove:      1,
+			focusIdx:    0,
+			wantWin:     nil,
+			wantFocus:   0,
+			wantRemoved: false,
 		},
 	}
 
@@ -431,8 +449,11 @@ func TestRemoveWindow(t *testing.T) {
 			windows := make([]xproto.Window, len(tt.initial))
 			copy(windows, tt.initial)
 			wm := newTestWM(windows, tt.focusIdx)
-			wm.removeWindow(tt.remove)
+			removed := wm.removeWindow(tt.remove)
 
+			if removed != tt.wantRemoved {
+				t.Errorf("return value: got %v, want %v", removed, tt.wantRemoved)
+			}
 			if len(wm.Windows) != len(tt.wantWin) {
 				t.Errorf("window count: got %d, want %d", len(wm.Windows), len(tt.wantWin))
 				return
@@ -1461,5 +1482,216 @@ func TestAllExportedTypesExist(t *testing.T) {
 func TestStringsUsage(t *testing.T) {
 	if !strings.Contains("papyrwm", "papyr") {
 		t.Error("strings package should work")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Tests for recent changes (2026-08-04): removeWindow return value,
+// winWidthRatioIdx cleanup, session WidthRatioIdx persistence
+// ---------------------------------------------------------------------------
+
+func TestRemoveWindowClearsWidthRatio(t *testing.T) {
+	// Positive: removing a window that has a width ratio entry clears it.
+	winIDs := []xproto.Window{10, 20, 30}
+	wm := newTestWM(winIDs, 0)
+
+	// Set custom ratios for all windows.
+	wm.winWidthRatioIdx[10] = 0
+	wm.winWidthRatioIdx[20] = 3
+	wm.winWidthRatioIdx[30] = 1
+
+	removed := wm.removeWindow(20)
+	if !removed {
+		t.Error("expected removeWindow(20) to return true")
+	}
+	if _, ok := wm.winWidthRatioIdx[20]; ok {
+		t.Error("expected winWidthRatioIdx[20] to be deleted")
+	}
+	if wm.winWidthRatioIdx[10] != 0 {
+		t.Error("expected winWidthRatioIdx[10] to remain 0")
+	}
+	if wm.winWidthRatioIdx[30] != 1 {
+		t.Error("expected winWidthRatioIdx[30] to remain 1")
+	}
+
+	// Negative: removing a window not in the list should not affect the map.
+	removed2 := wm.removeWindow(99)
+	if removed2 {
+		t.Error("expected removeWindow(99) to return false")
+	}
+	if _, ok := wm.winWidthRatioIdx[99]; ok {
+		t.Error("expected winWidthRatioIdx[99] to not exist")
+	}
+	// Existing entries unchanged.
+	if wm.winWidthRatioIdx[10] != 0 {
+		t.Error("expected winWidthRatioIdx[10] to remain 0 after failed removal")
+	}
+	if wm.winWidthRatioIdx[30] != 1 {
+		t.Error("expected winWidthRatioIdx[30] to remain 1 after failed removal")
+	}
+}
+
+func TestRemoveWindowWinWidthRatioIdxNilMap(t *testing.T) {
+	// Negative: removeWindow should not panic when winWidthRatioIdx is nil.
+	wm := &PapyrWM{
+		Cfg:              DefaultConfig(),
+		Windows:          []xproto.Window{1},
+		FocusIdx:         0,
+		widthRatioIdx:    defaultWidthRatioIdx,
+		winWidthRatioIdx: nil, // nil map
+	}
+	wm.WinWidth = wm.computeWinWidth()
+
+	removed := wm.removeWindow(1)
+	if !removed {
+		t.Error("expected removeWindow(1) to return true")
+	}
+	if len(wm.Windows) != 0 {
+		t.Errorf("expected 0 windows, got %d", len(wm.Windows))
+	}
+}
+
+func TestLoadSessionPendingRestoredWidthRatios(t *testing.T) {
+	// Positive: WidthRatioIdx values are correctly loaded into pendingRestoredWindows.
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+
+	ratio1 := 0
+	ratio2 := 3
+	session := SessionState{
+		FocusedIdx: 0,
+		Windows: []SavedWindow{
+			{Class: "Konsole", Exec: "konsole", WidthRatioIdx: &ratio1},
+			{Class: "Dolphin", Exec: "dolphin", WidthRatioIdx: &ratio2},
+		},
+	}
+	data, _ := json.MarshalIndent(session, "", "  ")
+	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
+
+	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm.LoadSession()
+
+	if len(wm.pendingRestoredWindows) != 2 {
+		t.Fatalf("expected 2 pending, got %d", len(wm.pendingRestoredWindows))
+	}
+	if wm.pendingRestoredWindows[0].Class != "Konsole" {
+		t.Errorf("expected first=Konsole, got %s", wm.pendingRestoredWindows[0].Class)
+	}
+	if wm.pendingRestoredWindows[0].WidthRatioIdx == nil || *wm.pendingRestoredWindows[0].WidthRatioIdx != 0 {
+		t.Errorf("expected Konsole ratio=0, got %v", wm.pendingRestoredWindows[0].WidthRatioIdx)
+	}
+	if wm.pendingRestoredWindows[1].Class != "Dolphin" {
+		t.Errorf("expected second=Dolphin, got %s", wm.pendingRestoredWindows[1].Class)
+	}
+	if wm.pendingRestoredWindows[1].WidthRatioIdx == nil || *wm.pendingRestoredWindows[1].WidthRatioIdx != 3 {
+		t.Errorf("expected Dolphin ratio=3, got %v", wm.pendingRestoredWindows[1].WidthRatioIdx)
+	}
+}
+
+func TestLoadSessionPendingNoWidthRatios(t *testing.T) {
+	// Negative: LoadSession with windows that have nil WidthRatioIdx.
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+
+	session := SessionState{
+		FocusedIdx: 0,
+		Windows: []SavedWindow{
+			{Class: "Gedit", Exec: "gedit"},
+			{Class: "KCalc", Exec: "kcalc"},
+		},
+	}
+	data, _ := json.MarshalIndent(session, "", "  ")
+	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
+
+	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm.LoadSession()
+
+	if len(wm.pendingRestoredWindows) != 2 {
+		t.Fatalf("expected 2 pending, got %d", len(wm.pendingRestoredWindows))
+	}
+	if wm.pendingRestoredWindows[0].WidthRatioIdx != nil {
+		t.Errorf("expected Gedit ratio=nil, got %v", *wm.pendingRestoredWindows[0].WidthRatioIdx)
+	}
+	if wm.pendingRestoredWindows[1].WidthRatioIdx != nil {
+		t.Errorf("expected KCalc ratio=nil, got %v", *wm.pendingRestoredWindows[1].WidthRatioIdx)
+	}
+}
+
+func TestLoadSessionPendingOrderPreserved(t *testing.T) {
+	// Positive: pendingRestoredWindows preserves insertion order from session file.
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+
+	r0, r1, r2 := 0, 1, 2
+	session := SessionState{
+		FocusedIdx: 1,
+		Windows: []SavedWindow{
+			{Class: "A", Exec: "a", WidthRatioIdx: &r0},
+			{Class: "B", Exec: "b", WidthRatioIdx: &r1},
+			{Class: "C", Exec: "c", WidthRatioIdx: &r2},
+		},
+	}
+	data, _ := json.MarshalIndent(session, "", "  ")
+	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
+
+	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm.LoadSession()
+
+	if wm.FocusIdx != 1 {
+		t.Errorf("expected FocusIdx=1, got %d", wm.FocusIdx)
+	}
+	if len(wm.pendingRestoredWindows) != 3 {
+		t.Fatalf("expected 3 pending, got %d", len(wm.pendingRestoredWindows))
+	}
+	for i, want := range []string{"A", "B", "C"} {
+		if wm.pendingRestoredWindows[i].Class != want {
+			t.Errorf("pending[%d]: got %s, want %s", i, wm.pendingRestoredWindows[i].Class, want)
+		}
+	}
+}
+
+func TestSessionStateJSONOmitWidthRatio(t *testing.T) {
+	// Negative: WidthRatioIdx with nil value should be omitted from JSON output.
+	session := SessionState{
+		FocusedIdx: 0,
+		Windows: []SavedWindow{
+			{Class: "NoRatio", Exec: "noratio", WidthRatioIdx: nil},
+		},
+	}
+	data, err := json.Marshal(session)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	if strings.Contains(string(data), "width_ratio_idx") {
+		t.Error("expected width_ratio_idx to be omitted when nil")
+	}
+	// But round-trip should still work.
+	var restored SessionState
+	if err := json.Unmarshal(data, &restored); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if len(restored.Windows) != 1 {
+		t.Fatalf("expected 1 window, got %d", len(restored.Windows))
+	}
+	if restored.Windows[0].WidthRatioIdx != nil {
+		t.Error("expected nil WidthRatioIdx after round-trip")
 	}
 }
