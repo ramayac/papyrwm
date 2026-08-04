@@ -78,7 +78,7 @@ func (wm *PapyrWM) LoadSession() {
 			continue
 		}
 		wm.debugf("LoadSession: spawning '%s'", win.Exec)
-		if err := spawn(win.Exec); err != nil {
+		if err := wm.spawn(win.Exec); err != nil {
 			wm.debugf("LoadSession: FAILED '%s': %v", win.Exec, err)
 			log.Printf("Failed to restore app '%s': %v", win.Exec, err)
 		}

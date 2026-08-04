@@ -8,13 +8,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
+	"github.com/jezek/xgbutil/ewmh"
+	"github.com/jezek/xgbutil/icccm"
 	"github.com/jezek/xgbutil/keybind"
 	"github.com/jezek/xgbutil/mousebind"
 	"github.com/jezek/xgbutil/xevent"
@@ -48,15 +52,20 @@ type PapyrWM struct {
 	DragStartX int
 	DragWinIdx int
 
+	// Spawn function hook for testing/mocking.
+	Spawn func(name string, args ...string) error
+
 	// Camera animation
 	animating   bool
 	animCameraX float64
 	animMu      sync.Mutex
 	animGen     int
 
-	// Cached atoms for WM_DELETE_WINDOW protocol.
+	// Cached atoms for WM_DELETE_WINDOW and ICCCM/EWMH protocols.
 	wmProtocolsAtom    xproto.Atom
 	wmDeleteWindowAtom xproto.Atom
+	wmTakeFocusAtom    xproto.Atom
+	animTickAtom       xproto.Atom
 
 	// Connection health — set atomically when the X server disconnects.
 	// All X-dependent functions check this before making protocol calls.
@@ -83,6 +92,16 @@ func (wm *PapyrWM) debugf(format string, args ...interface{}) {
 }
 
 func main() {
+	var wm *PapyrWM
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("FATAL PANIC: %v\n%s", r, debug.Stack())
+			if wm != nil {
+				wm.debugf("FATAL PANIC: %v\n%s", r, debug.Stack())
+			}
+		}
+	}()
+
 	debugFlag := flag.Bool("debug", false, "Log all WM actions to ~/.config/papyrwm/debug.log")
 	flag.Parse()
 
@@ -91,6 +110,16 @@ func main() {
 		log.Fatal(err)
 	}
 	defer X.Conn().Close()
+
+	// Asynchronous X11 error handler — intercepts X errors without crashing or logging to stderr.
+	xevent.ErrorHandlerSet(X, func(err xgb.Error) {
+		if err == nil {
+			return
+		}
+		if wm != nil {
+			wm.debugf("X11 Error (asynchronous): %v", err)
+		}
+	})
 
 	keybind.Initialize(X)
 	mousebind.Initialize(X)
@@ -110,7 +139,7 @@ func main() {
 		log.Fatalf("Invalid config colours.border_inactive: %s", cfg.Colors.BorderInactive)
 	}
 
-	wm := &PapyrWM{
+	wm = &PapyrWM{
 		X:              X,
 		Cfg:            cfg,
 		ScreenWidth:    int(X.Setup().Roots[0].WidthInPixels),
@@ -141,9 +170,20 @@ func main() {
 		}
 	}
 
-	// Intern standard ICCCM atoms.
+	// Intern standard ICCCM/EWMH atoms.
 	wm.wmProtocolsAtom = internAtom(X, "WM_PROTOCOLS")
 	wm.wmDeleteWindowAtom = internAtom(X, "WM_DELETE_WINDOW")
+	wm.wmTakeFocusAtom = internAtom(X, "WM_TAKE_FOCUS")
+	wm.animTickAtom = internAtom(X, "PAPYRWM_ANIM_TICK")
+
+	// Set EWMH supported atoms and window manager name.
+	_ = ewmh.SupportedSet(X, []string{
+		"_NET_SUPPORTED",
+		"_NET_ACTIVE_WINDOW",
+		"_NET_CLIENT_LIST",
+		"_NET_WM_NAME",
+	})
+	_ = ewmh.WmNameSet(X, X.RootWin(), "PapyrWM")
 
 	root := xwindow.New(X, X.RootWin())
 
@@ -157,6 +197,13 @@ func main() {
 		log.Fatalf("Another WM is running: %v", err)
 	}
 
+	// Listen for custom animation tick client messages on root window.
+	xevent.ClientMessageFun(func(X *xgbutil.XUtil, e xevent.ClientMessageEvent) {
+		if e.Type == wm.animTickAtom {
+			wm.Relayout()
+		}
+	}).Connect(X, root.Id)
+
 	// -------------------------------------------------------------------
 	// 1. Window Mapping / Unmapping
 	// -------------------------------------------------------------------
@@ -165,6 +212,11 @@ func main() {
 		wm.debugf("MapRequest: window=0x%x", e.Window)
 		if wm.isOverrideRedirect(e.Window) {
 			wm.debugf("MapRequest: window=0x%x is override-redirect — mapping untitled", e.Window)
+			xwindow.New(X, e.Window).Map()
+			return
+		}
+		if wm.isTransient(e.Window) {
+			wm.debugf("MapRequest: window=0x%x is transient/dialog — mapping floating", e.Window)
 			xwindow.New(X, e.Window).Map()
 			return
 		}
@@ -206,7 +258,7 @@ func main() {
 			terms = []string{"konsole", "st", "alacritty", "xterm"}
 		}
 		for _, term := range terms {
-			if err := spawn(term); err == nil {
+			if err := wm.spawn(term); err == nil {
 				log.Printf("Launched terminal: %s", term)
 				return
 			}
@@ -220,7 +272,7 @@ func main() {
 		wm.debugf("Key: Runner (%s)", cfg.Keys.Runner)
 		for _, r := range []string{"dmenu_run", "rofi -show run", "wofi --show drun"} {
 			parts := strings.Fields(r)
-			if err := spawn(parts[0], parts[1:]...); err == nil {
+			if err := wm.spawn(parts[0], parts[1:]...); err == nil {
 				log.Printf("Launched runner: %s", r)
 				return
 			}
@@ -426,10 +478,24 @@ func (wm *PapyrWM) focusAndAnimate(idx int) {
 	wm.animateTo(idx)
 }
 
+func (wm *PapyrWM) postAnimTick() {
+	if wm.xDead.Load() || wm.X == nil {
+		return
+	}
+	cm, err := xevent.NewClientMessage(32, wm.X.RootWin(), wm.animTickAtom, 0)
+	if err == nil {
+		_ = xproto.SendEvent(wm.X.Conn(), false, wm.X.RootWin(), xproto.EventMaskNoEvent, string(cm.Bytes()))
+	}
+}
+
 func (wm *PapyrWM) animateTo(targetIdx int) {
 	wm.debugf("animateTo: target=%d  windows=%d  xDead=%v", targetIdx, len(wm.Windows), wm.xDead.Load())
-	if wm.xDead.Load() || wm.X == nil || len(wm.Windows) == 0 {
+	if wm.xDead.Load() || len(wm.Windows) == 0 {
 		wm.debugf("animateTo: skipping (xDead or no windows)")
+		wm.Relayout()
+		return
+	}
+	if wm.X == nil {
 		wm.Relayout()
 		return
 	}
@@ -437,7 +503,7 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 	targetCam := float64((targetIdx * wm.stripWidth()) - (wm.ScreenWidth/2 - wm.stripWidth()/2))
 
 	wm.animMu.Lock()
-	currentCam := float64(wm.cameraX())
+	currentCam := float64(wm.cameraXLocked())
 	gen := wm.animGen + 1
 	wm.animGen = gen
 	wm.animating = true
@@ -457,7 +523,7 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 			}
 			wm.animCameraX = tw.Value()
 			wm.animMu.Unlock()
-			wm.Relayout()
+			wm.postAnimTick()
 		}
 		if wm.xDead.Load() {
 			return
@@ -467,7 +533,7 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 			wm.animating = false
 		}
 		wm.animMu.Unlock()
-		wm.Relayout()
+		wm.postAnimTick()
 	}(gen)
 }
 
@@ -478,6 +544,16 @@ func (wm *PapyrWM) swapWindows(i, j int) {
 // ---------------------------------------------------------------------------
 // Window lifecycle helpers
 // ---------------------------------------------------------------------------
+
+// isTransient returns true if the window has a WM_TRANSIENT_FOR property
+// set, indicating it is a dialog or popup window that should float.
+func (wm *PapyrWM) isTransient(winID xproto.Window) bool {
+	if wm.X == nil {
+		return false
+	}
+	prop, err := icccm.WmTransientForGet(wm.X, winID)
+	return err == nil && prop != 0
+}
 
 // isOverrideRedirect returns true if the window has the override-redirect
 // flag set (used by dmenu, rofi, tooltips, and other floating/popup windows
@@ -612,7 +688,7 @@ func (wm *PapyrWM) runAutostart() {
 		if len(parts) == 0 {
 			continue
 		}
-		if err := spawn(parts[0], parts[1:]...); err != nil {
+		if err := wm.spawn(parts[0], parts[1:]...); err != nil {
 			wm.debugf("Autostart: FAILED '%s': %v", line, err)
 			log.Printf("autostart: failed to launch '%s': %v", line, err)
 		} else {
@@ -656,6 +732,13 @@ func buildSpawnEnv(parentEnv []string, targetDisplay string) []string {
 	env = append(env, "MOZ_NO_REMOTE=1")
 	env = append(env, "ELECTRON_NO_ATTACH=1")
 	return env
+}
+
+func (wm *PapyrWM) spawn(name string, args ...string) error {
+	if wm.Spawn != nil {
+		return wm.Spawn(name, args...)
+	}
+	return spawn(name, args...)
 }
 
 func spawn(name string, args ...string) error {

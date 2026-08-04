@@ -2,6 +2,8 @@ package main
 
 import (
 	"github.com/jezek/xgb/xproto"
+	"github.com/jezek/xgbutil/ewmh"
+	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
 )
 
@@ -56,6 +58,13 @@ func (wm *PapyrWM) stripWidth() int {
 // window is centered on screen. During animation, the interpolated value
 // is returned instead.
 func (wm *PapyrWM) cameraX() int {
+	wm.animMu.Lock()
+	defer wm.animMu.Unlock()
+	return wm.cameraXLocked()
+}
+
+// cameraXLocked is the internal locked implementation of cameraX.
+func (wm *PapyrWM) cameraXLocked() int {
 	if wm.animating {
 		return int(wm.animCameraX)
 	}
@@ -97,60 +106,56 @@ func (wm *PapyrWM) findWindowIndexAt(rootX int16) int {
 // Layout (X-dependent)
 // ---------------------------------------------------------------------------
 
-// windowExists returns true if the given window ID is still valid on the
-// X server. This prevents BadWindow errors when apps destroy windows
-// between MapRequest and Relayout (e.g. Steam splash screens).
-func (wm *PapyrWM) windowExists(winID xproto.Window) bool {
-	_, err := xproto.GetWindowAttributes(wm.X.Conn(), winID).Reply()
-	return err == nil
+// focusWindow sets input focus to winID, sending WM_TAKE_FOCUS if supported.
+func (wm *PapyrWM) focusWindow(winID xproto.Window) {
+	if wm.X == nil {
+		return
+	}
+	win := xwindow.New(wm.X, winID)
+	win.Focus()
+
+	if wm.wmTakeFocusAtom != 0 {
+		cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmTakeFocusAtom), int(xproto.TimeCurrentTime))
+		if err == nil {
+			_ = xproto.SendEvent(wm.X.Conn(), false, winID, xproto.EventMaskNoEvent, string(cm.Bytes()))
+		}
+	}
 }
 
 // Relayout recalculates and applies positions, sizes, and borders for all
-// windows. Windows that have been destroyed since the last layout pass are
-// silently skipped and removed from the managed list.
+// windows asynchronously without blocking network roundtrips.
 func (wm *PapyrWM) Relayout() {
 	if wm.xDead.Load() || len(wm.Windows) == 0 || wm.X == nil {
 		return
 	}
 
 	bw := wm.Cfg.BorderWidth
-	cleaned := wm.Windows[:0]
-	prunedCount := 0
 
 	for i, winID := range wm.Windows {
-		if !wm.windowExists(winID) {
-			wm.debugf("Relayout: pruning dead window=0x%x idx=%d", winID, i)
-			prunedCount++
-			continue
-		}
-		cleaned = append(cleaned, winID)
-
 		screenX := wm.windowScreenX(i)
 		screenY := wm.windowScreenY()
 		availHeight := wm.windowHeight()
 
 		win := xwindow.New(wm.X, winID)
 		win.MoveResize(screenX, screenY, wm.WinWidth, availHeight)
-		xproto.ConfigureWindow(wm.X.Conn(), winID,
+		_ = xproto.ConfigureWindow(wm.X.Conn(), winID,
 			xproto.ConfigWindowBorderWidth,
 			[]uint32{uint32(bw)})
 
 		if i == wm.FocusIdx {
-			xproto.ChangeWindowAttributes(wm.X.Conn(), winID,
+			_ = xproto.ChangeWindowAttributes(wm.X.Conn(), winID,
 				xproto.CwBorderPixel, []uint32{wm.BorderActive})
-			win.Focus()
+			wm.focusWindow(winID)
 		} else {
-			xproto.ChangeWindowAttributes(wm.X.Conn(), winID,
+			_ = xproto.ChangeWindowAttributes(wm.X.Conn(), winID,
 				xproto.CwBorderPixel, []uint32{wm.BorderInactive})
 		}
 	}
 
-	if len(cleaned) != len(wm.Windows) {
-		wm.debugf("Relayout: pruned %d dead windows (was %d, now %d)",
-			prunedCount, len(wm.Windows), len(cleaned))
-		wm.Windows = cleaned
-		if wm.FocusIdx >= len(wm.Windows) && wm.FocusIdx > 0 {
-			wm.FocusIdx = len(wm.Windows) - 1
-		}
+	_ = ewmh.ClientListSet(wm.X, wm.Windows)
+	if wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) {
+		_ = ewmh.ActiveWindowSet(wm.X, wm.Windows[wm.FocusIdx])
+	} else {
+		_ = ewmh.ActiveWindowSet(wm.X, 0)
 	}
 }
