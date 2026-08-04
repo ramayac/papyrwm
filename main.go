@@ -43,6 +43,7 @@ type PapyrWM struct {
 	widthRatioIdx          int // default index into widthRatios (0=25%, 1=33%, 2=50%, 3=75%)
 	winWidthRatioIdx       map[xproto.Window]int
 	pendingRestoredWindows []SavedWindow
+	eventHooksAttached     map[xproto.Window]bool
 
 	// Parsed colours (populated from Cfg on startup).
 	BgColor        uint32
@@ -192,6 +193,7 @@ func main() {
 
 	err = root.Listen(
 		xproto.EventMaskSubstructureRedirect |
+			xproto.EventMaskSubstructureNotify |
 			xproto.EventMaskPointerMotion |
 			xproto.EventMaskButtonPress |
 			xproto.EventMaskButtonRelease,
@@ -258,29 +260,38 @@ func main() {
 		idx := len(wm.Windows) - 1
 		wm.debugf("MapRequest: window=0x%x tiled at index=%d (total=%d)",
 			e.Window, idx, len(wm.Windows))
+
+		if wm.eventHooksAttached == nil {
+			wm.eventHooksAttached = make(map[xproto.Window]bool)
+		}
+		if !wm.eventHooksAttached[e.Window] {
+			wm.eventHooksAttached[e.Window] = true
+
+			xevent.UnmapNotifyFun(func(X *xgbutil.XUtil, ev xevent.UnmapNotifyEvent) {
+				wm.debugf("UnmapNotify: window=0x%x", ev.Window)
+				if wm.removeWindow(ev.Window) {
+					if len(wm.Windows) > 0 {
+						wm.animateTo(wm.FocusIdx)
+					} else {
+						wm.Relayout()
+					}
+				}
+			}).Connect(X, e.Window)
+
+			xevent.DestroyNotifyFun(func(X *xgbutil.XUtil, ev xevent.DestroyNotifyEvent) {
+				wm.debugf("DestroyNotify: window=0x%x", ev.Window)
+				if wm.removeWindow(ev.Window) {
+					if len(wm.Windows) > 0 {
+						wm.animateTo(wm.FocusIdx)
+					} else {
+						wm.Relayout()
+					}
+				}
+				delete(wm.eventHooksAttached, ev.Window)
+			}).Connect(X, e.Window)
+		}
+
 		wm.focusAndAnimate(idx)
-	}).Connect(X, root.Id)
-
-	xevent.UnmapNotifyFun(func(X *xgbutil.XUtil, e xevent.UnmapNotifyEvent) {
-		wm.debugf("UnmapNotify: window=0x%x", e.Window)
-		if wm.removeWindow(e.Window) {
-			if len(wm.Windows) > 0 {
-				wm.animateTo(wm.FocusIdx)
-			} else {
-				wm.Relayout()
-			}
-		}
-	}).Connect(X, root.Id)
-
-	xevent.DestroyNotifyFun(func(X *xgbutil.XUtil, e xevent.DestroyNotifyEvent) {
-		wm.debugf("DestroyNotify: window=0x%x", e.Window)
-		if wm.removeWindow(e.Window) {
-			if len(wm.Windows) > 0 {
-				wm.animateTo(wm.FocusIdx)
-			} else {
-				wm.Relayout()
-			}
-		}
 	}).Connect(X, root.Id)
 
 	// -------------------------------------------------------------------
