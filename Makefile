@@ -3,7 +3,7 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run run-debug test-xephyr dev dev-debug clean install uninstall test coverage cover-html test-integration cover-integration
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration cover-integration
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
@@ -117,8 +117,18 @@ install: build
 		$(INSTALL_DIR) > $(XSESSION_DIR)/papyrwm.desktop
 	@echo "==> Installation complete."
 
+install-dev: build
+	@echo "==> Installing $(BINARY) to $(INSTALL_DIR) (debug mode)..."
+	install -m 755 $(BINARY) $(INSTALL_DIR)/papyrwm
+	@echo "==> Creating XSession desktop entry (--debug)..."
+	@install -d $(XSESSION_DIR)
+	@printf '[Desktop Entry]\nName=PapyrWM (debug)\nComment=Minimalist X11 paper-style window manager [debug mode]\nExec=%s/papyrwm --debug\nType=XSession\n' \
+		$(INSTALL_DIR) > $(XSESSION_DIR)/papyrwm-debug.desktop
+	@echo "==> Dev installation complete. Debug log → ~/.config/papyrwm/debug.log"
+
 uninstall:
 	@echo "==> Uninstalling PapyrWM..."
 	@rm -f $(INSTALL_DIR)/papyrwm
 	@rm -f $(XSESSION_DIR)/papyrwm.desktop
+	@rm -f $(XSESSION_DIR)/papyrwm-debug.desktop
 	@echo "==> Uninstall complete."
