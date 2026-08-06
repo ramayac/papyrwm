@@ -39,7 +39,7 @@ section.
 ### Frame button actions
 
 Each window frame has four clickable corner buttons (see
-`wiki/frame-decorations.md`). These are **hardcoded** and cannot be
+[`implementation_plan.md`](implementation_plan.md)). These are **hardcoded** and cannot be
 reconfigured in `config.json`:
 
 | Button | Position | Action |
@@ -151,7 +151,13 @@ Common combinations:
   fluid, input-agnostic navigation. You can pan with just the scroll wheel
   on empty desktop space.
 - **No touchpad gesture support** — requires XInput2 extension (see
-  `wiki/paperwm-concepts.md`, section 4). Deferred indefinitely.
+  [`paperwm-concepts.md`](paperwm-concepts.md), section 4). Deferred indefinitely.
 - **No remapping of modifier keys** — `Mod4` is always Super. If your
   keyboard layout uses a different modifier, you'd need to change it at
   the X11 level (`xmodmap`/`setxkbmap`), not in PapyrWM config.
+
+## See also
+
+- [`cyclic-width.md`](cyclic-width.md) — cycle width keybinding details
+- [`cursor.md`](cursor.md) — mouse cursor configuration
+- [`implementation_plan.md`](implementation_plan.md) — frame button design

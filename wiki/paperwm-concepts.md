@@ -151,6 +151,15 @@ since minimap is transient and wallpaper setters redraw on expose.
 **Verdict:** ❌ Defer to follow-up PR. Most "nice-to-have" of the five.
 Implement after cyclic widths and minimap stabilize.
 
+## See also
+
+- [`cyclic-width.md`](cyclic-width.md) — implemented width ratio feature (Phase A)
+- [`minimap.md`](minimap.md) — minimap feature (implemented then removed)
+- [`implementation_plan.md`](implementation_plan.md) — frame decoration implementation
+- [`keyboard-mappings.md`](keyboard-mappings.md) — keybinding reference
+- [`fixplan.md`](fixplan.md) — EWMH/ICCCM compliance fixes
+- [`wontdo.md`](wontdo.md) — compositing and Wayland rationale
+
 ---
 
 ## Deferred Indefinitely
@@ -159,7 +168,7 @@ Implement after cyclic widths and minimap stabilize.
 |---|---|
 | Touchpad gestures (3-finger swipe) | Requires XInput2 extension — entire input subsystem, ~200+ lines. Against PapyrWM's minimalist ethos (~600 lines). |
 | Per-window width memory | Windows share column width by design. Per-window memory conflicts with the column model. |
-| GNOME-style compositing (transparency, shadows) | Needs XRender or GLX compositing — 10x code increase. See `wiki/wontdo.md`. |
+| GNOME-style compositing (transparency, shadows) | Needs XRender or GLX compositing — 10x code increase. See [`wontdo.md`](wontdo.md). |
 
 ---
 

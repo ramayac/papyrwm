@@ -6,6 +6,8 @@
 
 PapyrWM will remain an X11 window manager. A port to Wayland is not planned.
 
+> **Related:** [`paperwm-concepts.md`](paperwm-concepts.md) — concept evaluation · [`dependencies.md`](dependencies.md) — current dependency stack
+
 ## Evaluation
 
 | Factor | X11 (current) | Wayland |
