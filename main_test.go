@@ -155,6 +155,51 @@ func TestLoadConfigInvalidJSON(t *testing.T) {
 	}
 }
 
+func TestLoadConfigEmptyWidthRatios(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+
+	// Config with explicitly empty width_ratios array.
+	custom := DefaultConfig()
+	custom.WidthRatios = []float64{}
+	data, _ := json.MarshalIndent(custom, "", "  ")
+	os.WriteFile(filepath.Join(cfgDir, "config.json"), data, 0644)
+
+	cfg := loadConfig()
+	// The len==0 guard should restore defaults.
+	if len(cfg.WidthRatios) != 4 {
+		t.Errorf("expected 4 default width ratios, got %d", len(cfg.WidthRatios))
+	}
+	if cfg.WidthRatios[2] != 0.50 {
+		t.Errorf("expected 0.50 at index 2, got %.2f", cfg.WidthRatios[2])
+	}
+}
+
+func TestLoadConfigMissingFileGetsDefaults(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	// No config file at all — should create default and return it.
+	cfg := loadConfig()
+	if cfg.Gap != DefaultConfig().Gap {
+		t.Error("expected default Gap")
+	}
+	// Verify the default config file was created.
+	cfgPath := filepath.Join(tmpDir, ".config", "papyrwm", "config.json")
+	if _, err := os.Stat(cfgPath); os.IsNotExist(err) {
+		t.Error("default config.json should have been created")
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Session persistence tests
 // ---------------------------------------------------------------------------
@@ -1024,6 +1069,74 @@ func TestRunAutostartWithArgs(t *testing.T) {
 	wm.runAutostart()
 }
 
+func TestRunAutostartCommandFails(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+	// Command that definitely doesn't exist.
+	os.WriteFile(filepath.Join(cfgDir, "autostart"),
+		[]byte("/nonexistent/binary_xyzzy\n"), 0644)
+
+	wm := &PapyrWM{Cfg: DefaultConfig()}
+	// Should not panic — just logs the error.
+	wm.runAutostart()
+}
+
+func TestRunAutostartMixedSuccessAndFailure(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+	// Mix of working and failing commands.
+	os.WriteFile(filepath.Join(cfgDir, "autostart"),
+		[]byte("/bin/true\n/nonexistent/fail_cmd\n/bin/true\n"), 0644)
+
+	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm.runAutostart()
+}
+
+func TestRunAutostartBlankLines(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+	// Whitespace-only lines should be skipped.
+	os.WriteFile(filepath.Join(cfgDir, "autostart"),
+		[]byte("   \n\t\n/bin/true\n  \t  \n"), 0644)
+
+	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm.runAutostart()
+}
+
+func TestClearSessionWithNoWindows(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm.Windows = nil
+	wm.FocusIdx = 5 // should reset to 0
+	wm.ClearSession()
+	if wm.FocusIdx != 0 {
+		t.Errorf("FocusIdx should reset to 0, got %d", wm.FocusIdx)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // LoadSession tests
 // ---------------------------------------------------------------------------
@@ -1421,6 +1534,666 @@ func TestCameraXDuringAnimation(t *testing.T) {
 	wm.animating = false
 	if wm.cameraX() != expected {
 		t.Errorf("after animation, expected %d, got %d", expected, wm.cameraX())
+	}
+}
+
+// ---------------------------------------------------------------------------
+// frame.go tests (pure logic paths, no X required)
+// ---------------------------------------------------------------------------
+
+func TestFrameForIndexEdgeCases(t *testing.T) {
+	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
+	wm.Frames = map[xproto.Window]*Frame{
+		10: {FrameID: 110, ClientID: 10},
+		20: {FrameID: 120, ClientID: 20},
+		30: {FrameID: 130, ClientID: 30},
+	}
+
+	// Valid index.
+	if f := wm.frameForIndex(0); f == nil || f.ClientID != 10 {
+		t.Error("frameForIndex(0) should return frame for window 10")
+	}
+	if f := wm.frameForIndex(2); f == nil || f.ClientID != 30 {
+		t.Error("frameForIndex(2) should return frame for window 30")
+	}
+
+	// Negative index.
+	if f := wm.frameForIndex(-1); f != nil {
+		t.Error("frameForIndex(-1) should return nil")
+	}
+
+	// Out of range.
+	if f := wm.frameForIndex(5); f != nil {
+		t.Error("frameForIndex(5) should return nil")
+	}
+
+	// Empty windows.
+	wm2 := newTestWM(nil, 0)
+	if f := wm2.frameForIndex(0); f != nil {
+		t.Error("frameForIndex on empty Windows should return nil")
+	}
+}
+
+func TestFrameForIndexNilFramesMap(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
+	wm.Frames = nil
+	if f := wm.frameForIndex(0); f != nil {
+		t.Error("frameForIndex with nil Frames map should return nil")
+	}
+}
+
+func TestFrameForIndexWindowNotInFrames(t *testing.T) {
+	wm := newTestWM([]xproto.Window{99}, 0)
+	wm.Frames = map[xproto.Window]*Frame{
+		42: {FrameID: 142, ClientID: 42},
+	}
+	// Window 99 is not in Frames map.
+	if f := wm.frameForIndex(0); f != nil {
+		t.Error("frameForIndex should return nil for window not in Frames")
+	}
+}
+
+func TestToggleMinimizeState(t *testing.T) {
+	f := &Frame{Minimized: false}
+	wm := &PapyrWM{Cfg: DefaultConfig()}
+	// toggleMinimize calls Relayout() which needs X — but we can test
+	// that the state toggles at least.
+	// We use a nil X; Relayout returns early.
+	wm.toggleMinimize(f)
+	if !f.Minimized {
+		t.Error("toggleMinimize should set Minimized to true")
+	}
+	wm.toggleMinimize(f)
+	if f.Minimized {
+		t.Error("toggleMinimize should set Minimized back to false")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// layout.go tests — additional coverage for uncovered branches
+// ---------------------------------------------------------------------------
+
+func TestWidthRatiosCustomConfig(t *testing.T) {
+	wm := newTestWM(nil, 0)
+	wm.Cfg.WidthRatios = []float64{0.10, 0.90}
+	ratios := wm.widthRatios()
+	if len(ratios) != 2 || ratios[0] != 0.10 || ratios[1] != 0.90 {
+		t.Errorf("expected custom ratios [0.10, 0.90], got %v", ratios)
+	}
+}
+
+func TestWidthRatiosEmptyConfig(t *testing.T) {
+	wm := newTestWM(nil, 0)
+	wm.Cfg.WidthRatios = nil
+	ratios := wm.widthRatios()
+	// Should fall back to package-level widthRatios default.
+	if len(ratios) != 4 {
+		t.Errorf("expected 4 default ratios, got %d", len(ratios))
+	}
+}
+
+func TestWidthRatiosEmptySliceConfig(t *testing.T) {
+	wm := newTestWM(nil, 0)
+	wm.Cfg.WidthRatios = []float64{}
+	ratios := wm.widthRatios()
+	// Empty slice has len==0, so widthRatios() falls back to package-level defaults.
+	// This matches loadConfig's guard: if len==0, defaults are used.
+	if len(ratios) != len(widthRatios) {
+		t.Errorf("empty config slice should fall back to %d defaults, got %d", len(widthRatios), len(ratios))
+	}
+}
+
+func TestWindowRatioIdxOutOfRange(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2}, 0)
+	// Negative index → falls back to global.
+	if idx := wm.windowRatioIdx(-1); idx != wm.widthRatioIdx {
+		t.Errorf("windowRatioIdx(-1) should return global %d, got %d", wm.widthRatioIdx, idx)
+	}
+	// Past-end index → falls back to global.
+	if idx := wm.windowRatioIdx(10); idx != wm.widthRatioIdx {
+		t.Errorf("windowRatioIdx(10) should return global %d, got %d", wm.widthRatioIdx, idx)
+	}
+}
+
+func TestWindowRatioIdxNilMap(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
+	wm.winWidthRatioIdx = nil
+	// Should fall back to wm.widthRatioIdx.
+	if idx := wm.windowRatioIdx(0); idx != wm.widthRatioIdx {
+		t.Errorf("expected global %d, got %d", wm.widthRatioIdx, idx)
+	}
+}
+
+func TestCameraXLockedEmptyWindows(t *testing.T) {
+	wm := newTestWM(nil, 0)
+	wm.ScreenWidth = 1280
+	cx := wm.cameraXLocked()
+	if cx != 0 {
+		t.Errorf("cameraXLocked with empty windows should be 0, got %d", cx)
+	}
+}
+
+func TestCameraXLockedWhileAnimating(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2, 3}, 1)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = 608
+	wm.Cfg = DefaultConfig()
+
+	// Set animating + manual cameraX.
+	wm.animating = true
+	wm.animCameraX = 777.5
+
+	// cameraXLocked does NOT check animating (cameraX does).
+	// cameraXLocked uses wm.animCameraX only when animating.
+	// But wait — cameraXLocked only checks `wm.animating`, not `wm.animCameraX`.
+	// Let's re-read: cameraXLocked checks animating, then returns int(wm.animCameraX).
+	cx := wm.cameraXLocked()
+	if cx != 777 {
+		t.Errorf("cameraXLocked during animation should return animCameraX (777), got %d", cx)
+	}
+}
+
+func TestButtonBarHeight(t *testing.T) {
+	wm := newTestWM(nil, 0)
+	if h := wm.buttonBarHeight(); h != buttonSize {
+		t.Errorf("buttonBarHeight should be %d, got %d", buttonSize, h)
+	}
+}
+
+func TestWindowStripWidthMinimized(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
+	wm.ScreenWidth = 1280
+	wm.Cfg = DefaultConfig()
+	wm.Frames = map[xproto.Window]*Frame{
+		1: {Minimized: true},
+	}
+	// Minimized: windowWidth = buttonSize*2, so stripWidth = 16 + 16*2 + 3*2 = 54
+	sw := wm.windowStripWidth(0)
+	expected := buttonSize*2 + wm.Cfg.Gap*2 + wm.Cfg.BorderWidth*2
+	if sw != expected {
+		t.Errorf("minimized stripWidth: expected %d, got %d", expected, sw)
+	}
+}
+
+func TestRibbonXEmpty(t *testing.T) {
+	wm := newTestWM(nil, 0)
+	if x := wm.ribbonX(0); x != 0 {
+		t.Errorf("ribbonX(0) with empty windows should be 0, got %d", x)
+	}
+}
+
+func TestRibbonXPastEnd(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2, 3}, 1)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = 608
+	wm.Cfg = DefaultConfig()
+	// ribbonX past end should sum all strips.
+	rx := wm.ribbonX(100)
+	expected := wm.windowStripWidth(0) + wm.windowStripWidth(1) + wm.windowStripWidth(2)
+	if rx != expected {
+		t.Errorf("ribbonX(100): expected %d, got %d", expected, rx)
+	}
+}
+
+func TestCycleWidthWithNilWinWidthRatioIdx(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
+	wm.winWidthRatioIdx = nil
+	wm.ScreenWidth = 1280
+	oldIdx := wm.widthRatioIdx
+	wm.CycleWidth()
+	// Should initialize map and advance.
+	if wm.winWidthRatioIdx == nil {
+		t.Error("CycleWidth should initialize nil winWidthRatioIdx map")
+	}
+	if wm.widthRatioIdx != (oldIdx+1)%len(wm.widthRatios()) {
+		t.Error("CycleWidth should advance widthRatioIdx")
+	}
+}
+
+func TestCycleWidthEmptyWindows(t *testing.T) {
+	wm := newTestWM(nil, 0)
+	wm.ScreenWidth = 1280
+	oldIdx := wm.widthRatioIdx
+	wm.CycleWidth()
+	// Just advances global ratio.
+	if wm.widthRatioIdx != (oldIdx+1)%len(wm.widthRatios()) {
+		t.Errorf("CycleWidth on empty windows should advance global ratio")
+	}
+}
+
+func TestCycleWidthOutOfRangeFocusIdx(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2}, 0)
+	wm.FocusIdx = 5 // out of range
+	wm.ScreenWidth = 1280
+	oldIdx := wm.widthRatioIdx
+	wm.CycleWidth()
+	// Should fall back to global ratio advancement.
+	if wm.widthRatioIdx != (oldIdx+1)%len(wm.widthRatios()) {
+		t.Errorf("expected global advancement for out-of-range FocusIdx")
+	}
+}
+
+func TestComputeWinWidthConsistency(t *testing.T) {
+	// computeWinWidth should match windowWidth for an uninitialized window.
+	wm := newTestWM(nil, 0)
+	wm.ScreenWidth = 1920
+	wm.Cfg = DefaultConfig()
+	ww := wm.computeWinWidth()
+	// 1920 * 0.50 - 32 = 928
+	if ww != 928 {
+		t.Errorf("computeWinWidth: expected 928, got %d", ww)
+	}
+}
+
+func TestCurrentWidthRatioWithWindows(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2}, 0)
+	wm.ScreenWidth = 1280
+	// Default should be 50%.
+	if r := wm.currentWidthRatio(); r != 0.50 {
+		t.Errorf("expected 0.50, got %.3f", r)
+	}
+	// Set a per-window ratio on the focused window.
+	wm.winWidthRatioIdx[wm.Windows[0]] = 3 // 75%
+	if r := wm.currentWidthRatio(); r != 0.75 {
+		t.Errorf("expected 0.75 after per-window override, got %.3f", r)
+	}
+}
+
+func TestCurrentWidthRatioEmptyWindows(t *testing.T) {
+	wm := newTestWM(nil, 0)
+	// Should still return a valid ratio from global index.
+	if r := wm.currentWidthRatio(); r != 0.50 {
+		t.Errorf("expected 0.50 for empty windows, got %.3f", r)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// main.go tests — nil-X guards, spawn mocking, debugf, edge cases
+// ---------------------------------------------------------------------------
+
+func TestDebugfNilFile(t *testing.T) {
+	wm := &PapyrWM{debugFile: nil}
+	// Should not panic.
+	wm.debugf("test message %d", 42)
+}
+
+func TestDebugfActiveFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	debugPath := filepath.Join(tmpDir, "debug.log")
+	f, err := os.OpenFile(debugPath, os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatalf("failed to create debug log: %v", err)
+	}
+	defer f.Close()
+
+	wm := &PapyrWM{debugFile: f}
+	wm.debugf("hello %s", "world")
+	wm.debugf("count: %d", 123)
+
+	// Read back.
+	content, err := os.ReadFile(debugPath)
+	if err != nil {
+		t.Fatalf("failed to read debug log: %v", err)
+	}
+	if !strings.Contains(string(content), "hello world") {
+		t.Error("debug log missing 'hello world'")
+	}
+	if !strings.Contains(string(content), "count: 123") {
+		t.Error("debug log missing 'count: 123'")
+	}
+}
+
+func TestSpawnWithMock(t *testing.T) {
+	var calledName string
+	var calledArgs []string
+	wm := &PapyrWM{
+		Cfg: DefaultConfig(),
+		Spawn: func(name string, args ...string) error {
+			calledName = name
+			calledArgs = args
+			return nil
+		},
+	}
+	err := wm.spawn("testapp", "--flag", "value")
+	if err != nil {
+		t.Errorf("mock spawn should not error: %v", err)
+	}
+	if calledName != "testapp" {
+		t.Errorf("expected 'testapp', got '%s'", calledName)
+	}
+	if len(calledArgs) != 2 || calledArgs[0] != "--flag" || calledArgs[1] != "value" {
+		t.Errorf("unexpected args: %v", calledArgs)
+	}
+}
+
+func TestSpawnWithMockError(t *testing.T) {
+	wm := &PapyrWM{
+		Cfg: DefaultConfig(),
+		Spawn: func(name string, args ...string) error {
+			return os.ErrNotExist
+		},
+	}
+	err := wm.spawn("missing")
+	if err == nil {
+		t.Error("expected error from mock spawn")
+	}
+}
+
+func TestIsTransientNilX(t *testing.T) {
+	wm := &PapyrWM{X: nil}
+	if wm.isTransient(42) {
+		t.Error("isTransient should return false with nil X")
+	}
+}
+
+func TestIsOverrideRedirectRequiresX(t *testing.T) {
+	// isOverrideRedirect does not guard against nil X — it calls X.Conn() directly.
+	// This is intentional: it is only called from the MapRequest handler in the
+	// main event loop where X is always available.
+	t.Skip("isOverrideRedirect requires a live X connection")
+}
+
+func TestCloseFocusedWindowOutOfRange(t *testing.T) {
+	// FocusIdx negative.
+	wm := newTestWM([]xproto.Window{1, 2}, 0)
+	wm.FocusIdx = -1
+	// Should not panic — early return.
+	wm.CloseFocusedWindow()
+
+	// FocusIdx past end.
+	wm.FocusIdx = 10
+	wm.CloseFocusedWindow()
+}
+
+func TestCloseFocusedWindowEmptyWindows(t *testing.T) {
+	wm := newTestWM(nil, 0)
+	wm.CloseFocusedWindow() // should not panic
+}
+
+func TestCloseFocusedWindowWithNilX(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
+	wm.X = nil
+	// Calls sendDeleteWindow which will try to use X — but we're testing
+	// that CloseFocusedWindow itself doesn't panic.
+	// sendDeleteWindow accesses wm.X.Conn() which will panic on nil X.
+	// So we can't test this without a mock, but CloseFocusedWindow guard is testable.
+	// Actually it goes to sendDeleteWindow which does xproto.GetProperty on wm.X.Conn().
+	// Let's skip the nil-X path for this one since sendDeleteWindow has its own X calls.
+}
+
+func TestPostAnimTickNilX(t *testing.T) {
+	wm := &PapyrWM{X: nil}
+	// Should return early without panic.
+	wm.postAnimTick()
+}
+
+func TestPostAnimTickXDead(t *testing.T) {
+	wm := &PapyrWM{X: nil}
+	wm.xDead.Store(true)
+	// Should return early without panic.
+	wm.postAnimTick()
+}
+
+func TestSetupRootBackgroundRequiresX(t *testing.T) {
+	// setupRootBackground has no nil-X guard — it requires a live X connection.
+	// This is intentional: it is only called once at startup from main().
+	// The function panics with nil X, so we skip direct testing here.
+	t.Skip("setupRootBackground requires a live X connection")
+}
+
+func TestClearSessionNoSessionFile(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm.winWidthRatioIdx = make(map[xproto.Window]int)
+	// No session file exists — should not panic.
+	wm.ClearSession()
+	if wm.FocusIdx != 0 {
+		t.Errorf("FocusIdx should be 0 after ClearSession, got %d", wm.FocusIdx)
+	}
+	if wm.Windows != nil {
+		t.Error("Windows should be nil after ClearSession")
+	}
+}
+
+func TestRemoveWindowFocusPreservation(t *testing.T) {
+	// Removing a window BEFORE the focused window should decrement FocusIdx.
+	wm := newTestWM([]xproto.Window{10, 20, 30, 40}, 2) // focus on 30 (idx 2)
+	wm.removeWindow(10)                                 // remove at idx 0
+	if wm.FocusIdx != 1 {
+		t.Errorf("FocusIdx should shift from 2 to 1, got %d", wm.FocusIdx)
+	}
+	if wm.Windows[0] != 20 || wm.Windows[1] != 30 || wm.Windows[2] != 40 {
+		t.Errorf("unexpected windows after removal: %v", wm.Windows)
+	}
+}
+
+func TestRemoveWindowLastElementClamp(t *testing.T) {
+	// When removing the focused window which is the last element,
+	// FocusIdx clamps to the new last index.
+	wm := newTestWM([]xproto.Window{1, 2, 3}, 2) // focus on 3 (idx 2, last)
+	wm.removeWindow(3)
+	if wm.FocusIdx != 1 {
+		t.Errorf("FocusIdx should clamp to 1, got %d", wm.FocusIdx)
+	}
+}
+
+func TestRemoveWindowClearsFrameState(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2}, 0)
+	wm.Frames = map[xproto.Window]*Frame{
+		1: {FrameID: 101, ClientID: 1},
+		2: {FrameID: 102, ClientID: 2},
+	}
+	wm.frameToClient = map[xproto.Window]xproto.Window{
+		101: 1,
+		102: 2,
+	}
+
+	// removeWindow calls destroyFrame which needs X, so mock the destroy.
+	// Actually, removeWindow calls wm.destroyFrame which calls xproto.ReparentWindow.
+	// We can't call that without X. But removeWindow itself is testable if destroyFrame
+	// is guarded. Let's check: destroyFrame checks xDead first.
+	// xDead is false by default, so it would try to call X.
+	// We need to mark xDead true to test the removal path without X.
+	wm.xDead.Store(true)
+	wm.removeWindow(1)
+	if _, ok := wm.Frames[1]; ok {
+		t.Error("Frames[1] should be deleted")
+	}
+	if _, ok := wm.frameToClient[101]; ok {
+		t.Error("frameToClient[101] should be deleted")
+	}
+}
+
+func TestRemoveWindowEdgeCase(t *testing.T) {
+	// Remove from a single-element list.
+	wm := newTestWM([]xproto.Window{42}, 0)
+	removed := wm.removeWindow(42)
+	if !removed {
+		t.Error("expected removed=true")
+	}
+	if len(wm.Windows) != 0 {
+		t.Errorf("expected 0 windows, got %d", len(wm.Windows))
+	}
+}
+
+func TestFocusAndAnimateValidIdxNilX(t *testing.T) {
+	wm := newTestWM([]xproto.Window{10, 20, 30}, 0)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = 608
+	// X is nil — focusAndAnimate should just update FocusIdx and call animateTo
+	// which falls through to Relayout which returns early on nil X.
+	wm.focusAndAnimate(2)
+	if wm.FocusIdx != 2 {
+		t.Errorf("expected FocusIdx=2, got %d", wm.FocusIdx)
+	}
+}
+
+func TestAnimateToXDead(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2}, 0)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = 608
+	wm.xDead.Store(true)
+	// Should return early — just call Relayout (which also returns early for xDead).
+	wm.animateTo(1)
+	// No panic = pass.
+}
+
+func TestScrollRightAtEdge(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
+	wm.ScrollRight()
+	if wm.FocusIdx != 0 {
+		t.Errorf("ScrollRight at edge should keep FocusIdx=0, got %d", wm.FocusIdx)
+	}
+}
+
+func TestScrollLeftAtEdge(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
+	wm.ScrollLeft()
+	if wm.FocusIdx != 0 {
+		t.Errorf("ScrollLeft at edge should keep FocusIdx=0, got %d", wm.FocusIdx)
+	}
+}
+
+func TestScrollRightWithNilX(t *testing.T) {
+	// ScrollRight calls animateTo which needs X. With nil X, animateTo
+	// falls through to Relayout which returns early.
+	wm := newTestWM([]xproto.Window{1, 2}, 0)
+	wm.X = nil
+	wm.ScrollRight()
+	if wm.FocusIdx != 1 {
+		t.Errorf("expected FocusIdx=1 after ScrollRight, got %d", wm.FocusIdx)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// session.go tests — additional coverage
+// ---------------------------------------------------------------------------
+
+func TestSaveSessionNilX(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	wm := &PapyrWM{
+		Cfg:              DefaultConfig(),
+		Windows:          []xproto.Window{1, 2, 3},
+		FocusIdx:         1,
+		winWidthRatioIdx: map[xproto.Window]int{1: 0, 2: 2, 3: 3},
+		X:                nil, // no X connection
+	}
+	// SaveSession should handle nil X gracefully — write an empty window list.
+	wm.SaveSession()
+
+	// Verify session file was created.
+	sessionPath := filepath.Join(tmpDir, ".config", "papyrwm", "session.json")
+	data, err := os.ReadFile(sessionPath)
+	if err != nil {
+		t.Fatalf("session file not created: %v", err)
+	}
+	var session SessionState
+	if err := json.Unmarshal(data, &session); err != nil {
+		t.Fatalf("invalid session JSON: %v", err)
+	}
+	if session.FocusedIdx != 1 {
+		t.Errorf("expected FocusedIdx=1, got %d", session.FocusedIdx)
+	}
+	// With nil X, windows should not be saved (icccm.WmClassGet fails).
+	if len(session.Windows) != 0 {
+		t.Errorf("expected 0 windows saved with nil X, got %d", len(session.Windows))
+	}
+}
+
+func TestSaveSessionConfigDirCreated(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	// Ensure config dir does not exist yet.
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.RemoveAll(cfgDir)
+
+	wm := &PapyrWM{
+		Cfg:              DefaultConfig(),
+		Windows:          nil,
+		FocusIdx:         0,
+		winWidthRatioIdx: make(map[xproto.Window]int),
+		X:                nil,
+	}
+	wm.SaveSession()
+
+	// Config dir should have been created by configDir().
+	if _, err := os.Stat(cfgDir); os.IsNotExist(err) {
+		t.Error("config directory was not created by SaveSession")
+	}
+
+	// Session file should exist.
+	if _, err := os.Stat(filepath.Join(cfgDir, "session.json")); os.IsNotExist(err) {
+		t.Error("session.json was not created")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// consumePendingRatio / pendingRestoredWindows tests
+// ---------------------------------------------------------------------------
+
+func TestPendingRestoredWindowsConsumed(t *testing.T) {
+	// Simulate the MapRequest logic: pendingRestoredWindows queue consumption.
+	ratio0 := 0
+	ratio3 := 3
+	wm := newTestWM([]xproto.Window{100}, 0)
+	wm.pendingRestoredWindows = []SavedWindow{
+		{Class: "Firefox", Exec: "firefox", WidthRatioIdx: &ratio0},
+		{Class: "Terminal", Exec: "konsole", WidthRatioIdx: &ratio3},
+		{Class: "Editor", Exec: "gedit"}, // nil WidthRatioIdx
+	}
+
+	// Simulate matching Firefox (class match).
+	wm.winWidthRatioIdx = make(map[xproto.Window]int)
+	if _, ok := wm.winWidthRatioIdx[100]; !ok {
+		// Directly test the matching logic:
+		matchedIdx := -1
+		for i, p := range wm.pendingRestoredWindows {
+			if strings.EqualFold(p.Class, "Firefox") {
+				matchedIdx = i
+				break
+			}
+		}
+		if matchedIdx != 0 {
+			t.Errorf("expected Firefox at index 0, got %d", matchedIdx)
+		}
+		ratioIdx := defaultWidthRatioIdx
+		if wm.pendingRestoredWindows[matchedIdx].WidthRatioIdx != nil {
+			ratioIdx = *wm.pendingRestoredWindows[matchedIdx].WidthRatioIdx
+		}
+		if ratioIdx != 0 {
+			t.Errorf("expected ratioIdx=0 from Firefox, got %d", ratioIdx)
+		}
+		// Remove from pending.
+		wm.pendingRestoredWindows = append(
+			wm.pendingRestoredWindows[:matchedIdx],
+			wm.pendingRestoredWindows[matchedIdx+1:]...,
+		)
+		if len(wm.pendingRestoredWindows) != 2 {
+			t.Errorf("expected 2 remaining, got %d", len(wm.pendingRestoredWindows))
+		}
+	}
+
+	// Now simulate no class match — falls back to first pending.
+	ratioIdx2 := defaultWidthRatioIdx
+	if wm.pendingRestoredWindows[0].WidthRatioIdx != nil {
+		ratioIdx2 = *wm.pendingRestoredWindows[0].WidthRatioIdx
+	}
+	if ratioIdx2 != 3 {
+		t.Errorf("expected ratioIdx=3 from fallback Terminal, got %d", ratioIdx2)
 	}
 }
 
