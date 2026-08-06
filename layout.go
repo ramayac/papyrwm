@@ -43,6 +43,9 @@ func (wm *PapyrWM) windowRatioIdx(idx int) int {
 
 // windowWidth returns the calculated pixel width for the window at the given ribbon index.
 func (wm *PapyrWM) windowWidth(idx int) int {
+	if f := wm.frameForIndex(idx); f != nil && f.Minimized {
+		return buttonSize * 2 // collapsed: just two buttons wide
+	}
 	ratios := wm.widthRatios()
 	ratioIdx := wm.windowRatioIdx(idx) % len(ratios)
 	return int(float64(wm.ScreenWidth)*ratios[ratioIdx]) - (wm.Cfg.Gap * 2)
@@ -106,7 +109,6 @@ func (wm *PapyrWM) currentWidthRatio() float64 {
 	return ratios[ratioIdx]
 }
 
-
 // ---------------------------------------------------------------------------
 // Layout (pure math helpers)
 // ---------------------------------------------------------------------------
@@ -150,10 +152,15 @@ func (wm *PapyrWM) windowScreenY() int {
 	return wm.Cfg.Gap
 }
 
+// buttonBarHeight returns the height of one button row (top or bottom).
+func (wm *PapyrWM) buttonBarHeight() int {
+	return buttonSize
+}
+
 // windowHeight returns the available height for windows (screen minus
-// vertical gaps and border).
+// vertical gaps, borders, and button bars).
 func (wm *PapyrWM) windowHeight() int {
-	return wm.ScreenHeight - (wm.Cfg.Gap * 2) - (wm.Cfg.BorderWidth * 2)
+	return wm.ScreenHeight - (wm.Cfg.Gap * 2) - (wm.Cfg.BorderWidth * 2) - (wm.buttonBarHeight() * 2)
 }
 
 // findWindowIndexAt returns the ribbon index of the window at rootX, or -1.
@@ -198,27 +205,52 @@ func (wm *PapyrWM) Relayout() {
 		return
 	}
 
-	bw := wm.Cfg.BorderWidth
+	bbh := wm.buttonBarHeight()
 
-	for i, winID := range wm.Windows {
+	for i, clientID := range wm.Windows {
 		screenX := wm.windowScreenX(i)
 		screenY := wm.windowScreenY()
 		winW := wm.windowWidth(i)
-		availHeight := wm.windowHeight()
+		clientH := wm.windowHeight()
 
-		win := xwindow.New(wm.X, winID)
-		win.MoveResize(screenX, screenY, winW, availHeight)
-		_ = xproto.ConfigureWindow(wm.X.Conn(), winID,
-			xproto.ConfigWindowBorderWidth,
-			[]uint32{uint32(bw)})
+		frame, hasFrame := wm.Frames[clientID]
+		if hasFrame {
+			// Frame wraps 2×buttonSize on each axis (full surround).
+			frameW := winW + bbh*2
+			frameH := clientH + bbh*2
+			wm.resizeFrame(frame, screenX, screenY, frameW, frameH)
 
-		if i == wm.FocusIdx {
-			_ = xproto.ChangeWindowAttributes(wm.X.Conn(), winID,
-				xproto.CwBorderPixel, []uint32{wm.BorderActive})
-			wm.focusWindow(winID)
+			active := i == wm.FocusIdx
+			if active {
+				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
+					xproto.CwBackPixel, []uint32{wm.BorderActive})
+				wm.focusWindow(clientID)
+			} else {
+				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
+					xproto.CwBackPixel, []uint32{wm.BorderInactive})
+			}
+			wm.redrawFrame(frame, active, frameW, frameH)
+
+			if frame.Minimized {
+				_ = xproto.UnmapWindow(wm.X.Conn(), clientID)
+			} else {
+				_ = xproto.MapWindow(wm.X.Conn(), clientID)
+			}
 		} else {
-			_ = xproto.ChangeWindowAttributes(wm.X.Conn(), winID,
-				xproto.CwBorderPixel, []uint32{wm.BorderInactive})
+			// Fallback (no frame) — use classic X11 border.
+			bw := wm.Cfg.BorderWidth
+			win := xwindow.New(wm.X, clientID)
+			win.MoveResize(screenX, screenY, winW, clientH)
+			_ = xproto.ConfigureWindow(wm.X.Conn(), clientID,
+				xproto.ConfigWindowBorderWidth, []uint32{uint32(bw)})
+			if i == wm.FocusIdx {
+				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), clientID,
+					xproto.CwBorderPixel, []uint32{wm.BorderActive})
+				wm.focusWindow(clientID)
+			} else {
+				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), clientID,
+					xproto.CwBorderPixel, []uint32{wm.BorderInactive})
+			}
 		}
 	}
 

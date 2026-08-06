@@ -44,6 +44,8 @@ type PapyrWM struct {
 	winWidthRatioIdx       map[xproto.Window]int
 	pendingRestoredWindows []SavedWindow
 	eventHooksAttached     map[xproto.Window]bool
+	Frames                 map[xproto.Window]*Frame        // clientID -> Frame
+	frameToClient          map[xproto.Window]xproto.Window // frameID -> clientID
 
 	// Parsed colours (populated from Cfg on startup).
 	BgColor        uint32
@@ -152,6 +154,8 @@ func main() {
 		BorderInactive:   bi,
 		widthRatioIdx:    defaultWidthRatioIdx, // start at 50%
 		winWidthRatioIdx: make(map[xproto.Window]int),
+		Frames:           make(map[xproto.Window]*Frame),
+		frameToClient:    make(map[xproto.Window]xproto.Window),
 	}
 	wm.WinWidth = wm.computeWinWidth()
 
@@ -256,8 +260,15 @@ func main() {
 			}
 			wm.winWidthRatioIdx[e.Window] = ratioIdx
 		}
-		xwindow.New(X, e.Window).Map()
 		idx := len(wm.Windows) - 1
+		frame, err := wm.createFrame(e.Window, 0, 0, wm.windowWidth(idx), wm.windowHeight())
+		if err != nil {
+			wm.debugf("MapRequest: createFrame failed for 0x%x, falling back: %v", e.Window, err)
+			xwindow.New(X, e.Window).Map()
+		} else {
+			wm.Frames[e.Window] = frame
+			wm.frameToClient[frame.FrameID] = e.Window
+		}
 		wm.debugf("MapRequest: window=0x%x tiled at index=%d (total=%d)",
 			e.Window, idx, len(wm.Windows))
 
@@ -269,6 +280,11 @@ func main() {
 
 			xevent.UnmapNotifyFun(func(X *xgbutil.XUtil, ev xevent.UnmapNotifyEvent) {
 				wm.debugf("UnmapNotify: window=0x%x", ev.Window)
+				if f, ok := wm.Frames[ev.Window]; ok {
+					wm.destroyFrame(f)
+					delete(wm.Frames, ev.Window)
+					delete(wm.frameToClient, f.FrameID)
+				}
 				if wm.removeWindow(ev.Window) {
 					if len(wm.Windows) > 0 {
 						wm.animateTo(wm.FocusIdx)
@@ -280,6 +296,11 @@ func main() {
 
 			xevent.DestroyNotifyFun(func(X *xgbutil.XUtil, ev xevent.DestroyNotifyEvent) {
 				wm.debugf("DestroyNotify: window=0x%x", ev.Window)
+				if f, ok := wm.Frames[ev.Window]; ok {
+					wm.destroyFrame(f)
+					delete(wm.Frames, ev.Window)
+					delete(wm.frameToClient, f.FrameID)
+				}
 				if wm.removeWindow(ev.Window) {
 					if len(wm.Windows) > 0 {
 						wm.animateTo(wm.FocusIdx)
@@ -823,6 +844,11 @@ func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
 func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 	if wm.winWidthRatioIdx != nil {
 		delete(wm.winWidthRatioIdx, id)
+	}
+	if f, ok := wm.Frames[id]; ok {
+		wm.destroyFrame(f)
+		delete(wm.Frames, id)
+		delete(wm.frameToClient, f.FrameID)
 	}
 	for i, w := range wm.Windows {
 		if w == id {
