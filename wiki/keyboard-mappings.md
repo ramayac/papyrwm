@@ -46,8 +46,8 @@ reconfigured in `config.json`:
 |---|---|---|
 | Minimize | Top-left | Collapse window to narrow strip |
 | Close | Top-right | Send `WM_DELETE_WINDOW` |
-| Slide left | Bottom-left | `ScrollLeft()` |
-| Slide right | Bottom-right | `ScrollRight()` |
+| Slide left | Bottom-left | Swap window one position left in the ribbon |
+| Slide right | Bottom-right | Swap window one position right in the ribbon |
 
 ### Keybinding syntax
 

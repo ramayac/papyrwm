@@ -622,6 +622,32 @@ func (wm *PapyrWM) swapWindows(i, j int) {
 	wm.Windows[i], wm.Windows[j] = wm.Windows[j], wm.Windows[i]
 }
 
+// slideWindowLeft moves the window with the given client ID one position
+// to the left in the ribbon (swaps with the previous window).
+func (wm *PapyrWM) slideWindowLeft(clientID xproto.Window) {
+	for i, w := range wm.Windows {
+		if w == clientID && i > 0 {
+			wm.swapWindows(i, i-1)
+			wm.FocusIdx = i - 1
+			wm.animateTo(wm.FocusIdx)
+			return
+		}
+	}
+}
+
+// slideWindowRight moves the window with the given client ID one position
+// to the right in the ribbon (swaps with the next window).
+func (wm *PapyrWM) slideWindowRight(clientID xproto.Window) {
+	for i, w := range wm.Windows {
+		if w == clientID && i < len(wm.Windows)-1 {
+			wm.swapWindows(i, i+1)
+			wm.FocusIdx = i + 1
+			wm.animateTo(wm.FocusIdx)
+			return
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Window lifecycle helpers
 // ---------------------------------------------------------------------------

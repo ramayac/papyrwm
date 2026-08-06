@@ -168,9 +168,19 @@ func (wm *PapyrWM) findWindowIndexAt(rootX int16) int {
 	if len(wm.Windows) == 0 {
 		return -1
 	}
+	// Capture the camera position once so all windows are tested against
+	// a consistent coordinate system. Otherwise an animation goroutine
+	// could shift cameraX between windowScreenX calls, causing the wrong
+	// window to be matched.
+	wmx := wm.cameraX()
 	for i := range wm.Windows {
-		screenX := wm.windowScreenX(i)
+		screenX := wm.Cfg.Gap + wm.ribbonX(i) - wmx
 		w := wm.windowWidth(i)
+		// Account for the frame border on both sides when a frame exists.
+		// The frame extends buttonSize pixels beyond the client on each side.
+		if f := wm.frameForIndex(i); f != nil && !f.Minimized {
+			w += buttonSize * 2
+		}
 		if int(rootX) >= screenX && int(rootX) <= screenX+w {
 			return i
 		}
