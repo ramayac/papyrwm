@@ -36,6 +36,19 @@ section.
 | `clear_session` | `Mod4-Shift-Delete` | Clear session (close all windows + delete session file) |
 | `close_window` | `Mod4-Shift-c` | Close focused window |
 
+### Frame button actions
+
+Each window frame has four clickable corner buttons (see
+`wiki/frame-decorations.md`). These are **hardcoded** and cannot be
+reconfigured in `config.json`:
+
+| Button | Position | Action |
+|---|---|---|
+| Minimize | Top-left | Collapse window to narrow strip |
+| Close | Top-right | Send `WM_DELETE_WINDOW` |
+| Slide left | Bottom-left | `ScrollLeft()` |
+| Slide right | Bottom-right | `ScrollRight()` |
+
 ### Keybinding syntax
 
 xgbutil modifier syntax, using X11 keysym names:

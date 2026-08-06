@@ -26,13 +26,27 @@ main.go                       (~400 lines)
 ├── removeWindow              (slice management)
 └── consumePendingRatio       (session width-ratio matching)
 
-config.go                     (~96 lines)
+config.go                     (~100 lines)
 ├── Config / ConfigColors / ConfigKeys types
 ├── DefaultConfig()
 ├── loadConfig() / configDir()
-└── parseHexColour()
+└── parseHexColour()             (prepends 0xFF alpha for 32-bit visuals)
 
-layout.go                     (~215 lines)
+frame.go                      (~275 lines)
+├── Frame struct                 (FrameID, ClientID, Minimized)
+├── framePattern [8]byte         (checkerboard texture — edit to customise)
+├── createFrame()                (create frame window, reparent client, wire events)
+├── destroyFrame()               (reparent client to root, destroy frame)
+├── resizeFrame()                (move/resize frame + reposition client)
+├── redrawFrame()                (draw checkerboard + 4 button icons)
+├── drawCheckerboard()           (tile framePattern via PolyFillRectangle)
+├── drawMinimizeIcon()           (dash via PolyFillRectangle)
+├── drawCloseIcon()              (X via PolySegment)
+├── drawLeftIcon/RightIcon()     (arrows via PolySegment)
+├── gcSolid()                    (helper: GC with foreground colour)
+└── toggleMinimize() / frameForIndex()
+
+layout.go                     (~225 lines)
 ├── computeWinWidth / CycleWidth  (cyclic width ratios: 25%→33%→50%→75%)
 ├── ToggleWider                   (deprecated alias for CycleWidth)
 ├── windowWidth / windowStripWidth / ribbonX (per-window dynamic ribbon geometry)
@@ -61,6 +75,8 @@ anim/
 | Paper-strip layout | Each window = configurable screen width (cyclic: 25%→33%→50%→75%), horizontal ribbon |
 | Camera model | `cameraX()` centers focused window; animation interpolates between positions |
 | Animation engine | Internal `anim/` package — 0 deps, testable, reusable for zoom/flip/pan |
+| Reparenting WM | Each client wrapped in a frame window with 8px border, checkerboard texture, corner buttons |
+| Native X11 drawing | `PolyFillRectangle`/`PolySegment` for icons — avoids `CopyPlane` depth mismatch |
 | Config as JSON | `~/.config/papyrwm/config.json` — gap, borders, colors, keybindings, terminals |
 | Session persistence | `~/.config/papyrwm/session.json` — WM_CLASS + exec + width ratios, restored on startup |
 | Autostart | `~/.config/papyrwm/autostart` — one command per line, `#` comments |
@@ -71,12 +87,13 @@ anim/
 
 ```
 PapyrWM/
-├── main.go                       # Core WM (~400 lines)
-├── config.go                     # Config types & loading (~96 lines)
-├── layout.go                     # Layout math & Relayout (~118 lines)
+├── main.go                       # Core WM (~450 lines)
+├── config.go                     # Config types & loading (~100 lines)
+├── layout.go                     # Layout math & Relayout (~225 lines)
+├── frame.go                      # Frame decorations (~275 lines)
 ├── session.go                    # Session persistence (~79 lines)
 ├── main_test.go                  # Unit tests
-├── main_integration_test.go      # Xvfb integration tests (4 tests)
+├── main_integration_test.go      # Xvfb integration tests (6 tests)
 ├── anim/
 │   ├── anim.go                   # Tween engine (~117 lines)
 │   └── anim_test.go              # Tween tests (9 tests)
@@ -88,6 +105,7 @@ PapyrWM/
 │   ├── cyclic-width.md           # Cyclic width ratios feature doc
 │   ├── dependencies.md           # Dependency reference
 │   ├── fixplan.md                # Enhancement & fix plan
+│   ├── frame-decorations.md      # Frame system: reparenting, buttons, checkerboard
 │   ├── keyboard-mappings.md      # Keybinding & mouse reference
 │   ├── lessons.md                # Bugs discovered, root causes, fixes
 │   ├── margins.md                # Gap & border documentation
@@ -158,7 +176,13 @@ for range tw.C {
 2. These are pure math — add tests in `main_test.go` first
 3. Update `Relayout()` if window geometry changes
 
-### Adding a config option
+### Changing the frame checkerboard pattern
+
+1. Edit the `framePattern` array in `frame.go`
+2. Each byte is one row of 8 pixels (MSB left, 1 = foreground colour)
+3. The pattern tiles across all 4 frame border strips
+
+### Adding a new config option
 
 1. Add field to `Config` struct
 2. Set default in `DefaultConfig()`
@@ -196,3 +220,4 @@ See `README.md` for the full config.json schema with defaults.
 3. **No compositing** — no transparency, shadows, or vsync
 4. **Complex apps in Xephyr** — Firefox/VSCode may need `--new-instance` flags
 5. **Event loop is blocking** — `xevent.Main()` runs synchronously
+6. **Frame decorations eat into client area** — 16px total (8px top + 8px bottom) subtracted from `windowHeight()`
