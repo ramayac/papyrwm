@@ -2071,6 +2071,158 @@ func TestScrollRightWithNilX(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// slideWindowLeft / slideWindowRight tests
+// ---------------------------------------------------------------------------
+
+func TestSlideWindowLeft(t *testing.T) {
+	winIDs := []xproto.Window{10, 20, 30, 40}
+	wm := newTestWM(winIDs, 2) // focus on 30 (idx 2)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = 608
+
+	// Slide window 30 left — should swap with 20 (idx 1).
+	wm.slideWindowLeft(30)
+	if wm.Windows[0] != 10 || wm.Windows[1] != 30 || wm.Windows[2] != 20 || wm.Windows[3] != 40 {
+		t.Errorf("slideWindowLeft(30): unexpected order: %v", wm.Windows)
+	}
+	if wm.FocusIdx != 1 {
+		t.Errorf("slideWindowLeft should move FocusIdx from 2 to 1, got %d", wm.FocusIdx)
+	}
+
+	// Slide again — should swap 30 with 10 (idx 0).
+	wm.slideWindowLeft(30)
+	if wm.Windows[0] != 30 || wm.Windows[1] != 10 || wm.Windows[2] != 20 || wm.Windows[3] != 40 {
+		t.Errorf("slideWindowLeft(30) second: unexpected order: %v", wm.Windows)
+	}
+	if wm.FocusIdx != 0 {
+		t.Errorf("slideWindowLeft should move FocusIdx to 0, got %d", wm.FocusIdx)
+	}
+
+	// Already at left edge — should be no-op.
+	wm.slideWindowLeft(30)
+	if wm.Windows[0] != 30 {
+		t.Errorf("slideWindowLeft at left edge should be no-op")
+	}
+	if wm.FocusIdx != 0 {
+		t.Errorf("FocusIdx should remain 0, got %d", wm.FocusIdx)
+	}
+}
+
+func TestSlideWindowRight(t *testing.T) {
+	winIDs := []xproto.Window{10, 20, 30, 40}
+	wm := newTestWM(winIDs, 1) // focus on 20 (idx 1)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = 608
+
+	// Slide window 20 right — should swap with 30 (idx 2).
+	wm.slideWindowRight(20)
+	if wm.Windows[0] != 10 || wm.Windows[1] != 30 || wm.Windows[2] != 20 || wm.Windows[3] != 40 {
+		t.Errorf("slideWindowRight(20): unexpected order: %v", wm.Windows)
+	}
+	if wm.FocusIdx != 2 {
+		t.Errorf("slideWindowRight should move FocusIdx from 1 to 2, got %d", wm.FocusIdx)
+	}
+
+	// Slide again — should swap with 40 (idx 3).
+	wm.slideWindowRight(20)
+	if wm.Windows[0] != 10 || wm.Windows[1] != 30 || wm.Windows[2] != 40 || wm.Windows[3] != 20 {
+		t.Errorf("slideWindowRight(20) second: unexpected order: %v", wm.Windows)
+	}
+	if wm.FocusIdx != 3 {
+		t.Errorf("slideWindowRight should move FocusIdx to 3, got %d", wm.FocusIdx)
+	}
+
+	// Already at right edge — should be no-op.
+	wm.slideWindowRight(20)
+	if wm.Windows[3] != 20 {
+		t.Errorf("slideWindowRight at right edge should be no-op")
+	}
+	if wm.FocusIdx != 3 {
+		t.Errorf("FocusIdx should remain 3, got %d", wm.FocusIdx)
+	}
+}
+
+func TestSlideWindowNotFound(t *testing.T) {
+	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = 608
+
+	// Client ID not in the list — should be no-op.
+	wm.slideWindowLeft(999)
+	if wm.FocusIdx != 1 {
+		t.Errorf("FocusIdx should not change for unknown window")
+	}
+	wm.slideWindowRight(999)
+	if wm.FocusIdx != 1 {
+		t.Errorf("FocusIdx should not change for unknown window")
+	}
+}
+
+func TestFindWindowIndexAtWithFrame(t *testing.T) {
+	// Create a WM with windows that have frames.
+	winIDs := []xproto.Window{10, 20, 30}
+	wm := newTestWM(winIDs, 1)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = 608
+	wm.Cfg = DefaultConfig()
+	wm.Frames = map[xproto.Window]*Frame{
+		10: {FrameID: 110, ClientID: 10},
+		20: {FrameID: 120, ClientID: 20},
+		30: {FrameID: 130, ClientID: 30},
+	}
+
+	// frame width = windowWidth + buttonSize*2 = 608 + 16 = 624
+	// stripWidth = 608 + 32 + 6 = 646
+	// cameraX for focus=1: 1*646 - (640 - 323) = 329
+	// win0 screenX (frame): 16 + 0 - 329 = -313, frame spans -313..311
+	// win1 screenX (frame): 16 + 646 - 329 = 333, frame spans 333..957
+	// win2 screenX (frame): 16 + 1292 - 329 = 979, frame spans 979..1603
+
+	// Click on the right side of win1's frame (inside frame border, past client edge).
+	// Client edge ends at 333+608=941. Frame edge ends at 333+624=957.
+	idx := wm.findWindowIndexAt(950)
+	if idx != 1 {
+		t.Errorf("click at x=950 (frame right border): expected win 1, got %d", idx)
+	}
+
+	// Click on left side of win2's frame border.
+	// Frame starts at 979, client starts at 979+8=987.
+	idx = wm.findWindowIndexAt(983)
+	if idx != 2 {
+		t.Errorf("click at x=983 (frame left border): expected win 2, got %d", idx)
+	}
+
+	// Click in the gap between frames should fall back to FocusIdx.
+	// Gap between win1 right frame edge (957) and win2 left frame edge (979) = 22px.
+	idx = wm.findWindowIndexAt(968)
+	if idx != wm.FocusIdx {
+		t.Errorf("click in gap at x=968: should fall back to FocusIdx=%d, got %d", wm.FocusIdx, idx)
+	}
+}
+
+func TestFindWindowIndexAtMinimizedFrame(t *testing.T) {
+	winIDs := []xproto.Window{10, 20}
+	wm := newTestWM(winIDs, 0)
+	wm.ScreenWidth = 1280
+	wm.WinWidth = 608
+	wm.Cfg = DefaultConfig()
+	wm.Frames = map[xproto.Window]*Frame{
+		10: {FrameID: 110, ClientID: 10, Minimized: true},
+		20: {FrameID: 120, ClientID: 20},
+	}
+
+	// Minimized window: width should be just buttonSize*2 (16px), NOT +16 frame.
+	// windowWidth for minimized is already 16. With frame, we DON'T add buttonSize*2.
+	// cameraX for focus=0: 0*646 - (640-323) = -317
+	// win0 screenX: 16 + 0 - (-317) = 333, client spans 333..349 (16px minimized)
+	//              frame spans 333..349 (no extra since minimized check prevents it)
+	idx := wm.findWindowIndexAt(340)
+	if idx != 0 {
+		t.Errorf("click on minimized window: expected 0, got %d", idx)
+	}
+}
+
+// ---------------------------------------------------------------------------
 // session.go tests — additional coverage
 // ---------------------------------------------------------------------------
 

@@ -89,11 +89,11 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 			// Top-right: close
 			wm.sendDeleteWindow(f.ClientID)
 		case bx < bs16 && by >= fh-bs16:
-			// Bottom-left: slide left
-			wm.ScrollLeft()
+			// Bottom-left: slide window one position left in the ribbon.
+			wm.slideWindowLeft(f.ClientID)
 		case bx >= fw-bs16 && by >= fh-bs16:
-			// Bottom-right: slide right
-			wm.ScrollRight()
+			// Bottom-right: slide window one position right in the ribbon.
+			wm.slideWindowRight(f.ClientID)
 		}
 	}).Connect(wm.X, frameID)
 
@@ -206,9 +206,18 @@ var framePattern = [8]byte{
 }
 
 // drawCheckerboard fills a region by tiling the framePattern bitmap.
-// 'col' pixels are drawn where the pattern bit is 1; 'bg' shows through where 0.
+// The region is first filled with 'bg', then 'col' pixels are drawn
+// where the pattern bit is 1. This makes the checkerboard self-contained
+// and independent of the window's BackPixel attribute.
 func (wm *PapyrWM) drawCheckerboard(drawable xproto.Window, x, y int16, w, h uint16, col, bg uint32) {
-	// Build a rect for each set bit in the pattern, tiled across the region.
+	// Fill the entire region with the background colour first.
+	gcBg := wm.gcSolid(drawable, bg)
+	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(drawable), gcBg, []xproto.Rectangle{
+		{X: x, Y: y, Width: w, Height: h},
+	})
+	xproto.FreeGC(wm.X.Conn(), gcBg)
+
+	// Now draw the set-bit squares in the foreground colour on top.
 	var rects []xproto.Rectangle
 	pw := 8 // pattern width in pixels
 	ph := len(framePattern)

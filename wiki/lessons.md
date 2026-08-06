@@ -7,7 +7,82 @@ Most recent first.
 
 ---
 
-## 1. CopyPlane Depth Mismatch: BadMatch on Frame Drawing (2026-08-06)
+## 1. Slide Buttons Panned Instead of Reordering (2026-08-06)
+
+**Symptom:** Clicking the bottom-left (◄) or bottom-right (►) frame button
+panned the camera left/right instead of actually moving the window in the
+ribbon.
+
+**Root cause:** The button handlers called `ScrollLeft()` / `ScrollRight()`,
+which only change `FocusIdx` and animate the camera. They don't modify the
+window order in `wm.Windows`.
+
+**Fix:** Added `slideWindowLeft(clientID)` and `slideWindowRight(clientID)`
+methods that find the window's index, swap it with its neighbor, update
+`FocusIdx`, and animate to the new position.
+
+**Lesson:** Frame buttons that say "slide" should actually slide the window,
+not just pan the view. Semantics matter — the button icons (arrows) suggest
+movement of the window itself, not the camera.
+
+**Files:** `frame.go`, `main.go`
+
+---
+
+## 2. Click-to-Focus Hit Wrong Window During Animation (2026-08-06)
+
+**Symptom:** Clicking on a window (e.g. Konsole) sometimes focused the wrong
+window (e.g. KCalc). The hit test in `findWindowIndexAt` returned an
+incorrect index.
+
+**Root cause:** `findWindowIndexAt` called `windowScreenX(i)` for each window,
+and each call independently invoked `cameraX()`. The animation goroutine
+could update `animCameraX` between two `windowScreenX` calls, making the hit
+test use inconsistent camera positions for different windows.
+
+**Fix:** Capture `cameraX()` once at the top of `findWindowIndexAt` and reuse
+the same value for all windows. Also expanded the hit area to include the
+frame border width (`buttonSize × 2`) when a frame exists, so clicks on the
+visible frame border correctly register as hits on that window.
+
+**Lesson:** When computing screen positions for multiple items in a loop,
+snapshot any mutable state (camera offset, animation values) once before the
+loop. Don't re-query it per-item — the answer may change mid-loop from a
+concurrent goroutine.
+
+**Files:** `layout.go`
+
+---
+
+## 3. Checkerboard Pattern Fragile — Relied on Window BackPixel (2026-08-06)
+
+**Symptom:** The checkerboard pattern on unfocused window frames appeared
+inconsistently dimmed or showed the wrong colours, especially during expose
+events and rapid focus changes.
+
+**Root cause:** `drawCheckerboard()` received a `bg` (background colour)
+parameter but completely ignored it. The function only drew the "set" bits
+of the checkerboard pattern with `col`. The "unset" bits relied on the
+frame window's `BackPixel` attribute showing through. But `BackPixel` is set
+separately in `Relayout()` via `ChangeWindowAttributes`, which could race
+with expose-driven redraws — the checkerboard would briefly show with a
+stale or default background colour.
+
+**Fix:** `drawCheckerboard()` now fills the entire region with `bg` first
+(via `PolyFillRectangle`), then draws the set-bit squares with `col` on top.
+The checkerboard is now self-contained — it doesn't depend on the window's
+`BackPixel` at all.
+
+**Lesson:** Never rely on a window's `BackPixel` for drawing that must be
+consistent. Always explicitly fill the background you want. Implicit
+dependencies on X11 window attributes create fragile, timing-sensitive
+visuals.
+
+**Files:** `frame.go`
+
+---
+
+## 4. CopyPlane Depth Mismatch: BadMatch on Frame Drawing (2026-08-06)
 
 **Symptom:** Frame decorations showed as solid colour with no buttons or
 checkerboard pattern. Debug log showed `BadMatch` errors at `MajorOpcode: 42`
@@ -34,7 +109,7 @@ No pixmaps, no GC manipulation, no depth worries.
 
 ---
 
-## 2. 32-bit Visuals: Transparent Borders with 24-bit Colours (2026-08-06)
+## 5. 32-bit Visuals: Transparent Borders with 24-bit Colours (2026-08-06)
 
 **Symptom:** Window borders/frames appeared black (invisible) on applications
 using 32-bit (ARGB) visuals, even though the config specified gold
@@ -61,7 +136,7 @@ visuals if the alpha byte isn't explicitly set.
 
 ---
 
-## 3. Frame Sub-windows vs Direct Drawing (2026-08-06)
+## 6. Frame Sub-windows vs Direct Drawing (2026-08-06)
 
 **Symptom:** Button sub-windows (separate X11 child windows for each corner
 button) created visual seams — buttons appeared "pasted on top" of the
@@ -96,7 +171,7 @@ per frame is the right architecture.
 
 ---
 
-## 4. Frozen Pointer: Can't Click Buttons/Menus (2026-08-02)
+## 7. Frozen Pointer: Can't Click Buttons/Menus (2026-08-02)
 
 **Symptom:** Clicking on a window focused it, but clicking on buttons, menus,
 or calculator keys (kcal) had no effect. The buttons *highlighted* on hover
@@ -142,7 +217,7 @@ release), always use `sync=false`. The xgbutil docs don't make this clear.
 
 ---
 
-## 3. Minimap Data Race → Input Freeze (2026-08-02)
+## 8. Minimap Data Race → Input Freeze (2026-08-02)
 
 **Symptom:** With minimap enabled, after interacting with windows (opening/closing
 while minimap visible), the mouse cursor turns into an X and all input stops
@@ -169,7 +244,7 @@ event loop could exhaust X server resources or generate unexpected events.
 
 ---
 
-## 4. Minimap GC Leak (2026-08-02)
+## 9. Minimap GC Leak (2026-08-02)
 
 **Symptom:** After a few scrolls with multiple windows open, all X operations
 fail — windows can't be moved, keybindings stop working.
@@ -190,7 +265,7 @@ loops will exhaust the server.
 
 ---
 
-## 5. BadWindow Storm (2026-08-02)
+## 10. BadWindow Storm (2026-08-02)
 
 **Symptom:** Opening Steam (or any complex app with splash screens) floods
 stderr with repeating BadWindow errors and locks up the WM:
