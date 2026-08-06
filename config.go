@@ -107,9 +107,13 @@ func loadConfig() Config {
 	return cfg
 }
 
-
 // parseHexColour converts a hex string like "1a1a2e" or "00AFFF" to a uint32.
+// The high byte is set to 0xFF (fully opaque) so colours display correctly
+// on both 24-bit and 32-bit (ARGB) visuals.
 func parseHexColour(s string) (uint32, error) {
 	v, err := strconv.ParseUint(s, 16, 32)
-	return uint32(v), err
+	if err != nil {
+		return 0, err
+	}
+	return 0xFF000000 | uint32(v), nil
 }

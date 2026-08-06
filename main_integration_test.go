@@ -31,7 +31,11 @@ func startXvfb(t *testing.T, display string) func() {
 	// Wait for Xvfb to be ready.
 	time.Sleep(500 * time.Millisecond)
 
+	origDisplay := os.Getenv("DISPLAY")
+	os.Setenv("DISPLAY", display)
+
 	return func() {
+		os.Setenv("DISPLAY", origDisplay)
 		cmd.Process.Kill()
 		cmd.Wait()
 	}
@@ -295,4 +299,142 @@ func TestIntegration_MultiWindowPanning(t *testing.T) {
 	if cx >= 0 {
 		t.Errorf("cameraX should be negative when focused on first window, got %d", cx)
 	}
+}
+
+func TestIntegration_FrameCreation(t *testing.T) {
+	display := ":95"
+	cleanup := startXvfb(t, display)
+	defer cleanup()
+
+	X, err := xgbutil.NewConn()
+	if err != nil {
+		t.Fatalf("failed to connect to Xvfb: %v", err)
+	}
+	defer X.Conn().Close()
+
+	wm := &PapyrWM{
+		X:              X,
+		Cfg:            DefaultConfig(),
+		ScreenWidth:    1280,
+		ScreenHeight:   720,
+		BgColor:        0x000000,
+		BorderActive:   0xFFD700,
+		BorderInactive: 0x996515,
+		Frames:         make(map[xproto.Window]*Frame),
+		frameToClient:  make(map[xproto.Window]xproto.Window),
+	}
+	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+
+	clientWin, err := xwindow.Create(X, X.RootWin())
+	if err != nil {
+		t.Fatalf("failed to create client window: %v", err)
+	}
+	defer clientWin.Destroy()
+
+	wm.Windows = append(wm.Windows, clientWin.Id)
+
+	frame, err := wm.createFrame(clientWin.Id, 10, 20, 400, 300)
+	if err != nil {
+		t.Fatalf("failed to create frame: %v", err)
+	}
+	wm.Frames[clientWin.Id] = frame
+	wm.frameToClient[frame.FrameID] = clientWin.Id
+
+	if frame.ClientID != clientWin.Id {
+		t.Errorf("expected ClientID %d, got %d", clientWin.Id, frame.ClientID)
+	}
+
+	// Verify the client's parent is now the frame ID
+	tree, err := xproto.QueryTree(X.Conn(), clientWin.Id).Reply()
+	if err != nil {
+		t.Fatalf("failed to query tree: %v", err)
+	}
+	if tree.Parent != frame.FrameID {
+		t.Errorf("expected parent to be frame ID %d, got %d", frame.FrameID, tree.Parent)
+	}
+
+	// Clean up frame
+	wm.destroyFrame(frame)
+	delete(wm.Frames, clientWin.Id)
+	delete(wm.frameToClient, frame.FrameID)
+
+	// Verify the client is reparented back to root
+	tree2, err := xproto.QueryTree(X.Conn(), clientWin.Id).Reply()
+	if err != nil {
+		t.Fatalf("failed to query tree after destruction: %v", err)
+	}
+	if tree2.Parent != X.RootWin() {
+		t.Errorf("expected parent to be root %d, got %d", X.RootWin(), tree2.Parent)
+	}
+}
+
+func TestIntegration_FrameResize(t *testing.T) {
+	display := ":94"
+	cleanup := startXvfb(t, display)
+	defer cleanup()
+
+	X, err := xgbutil.NewConn()
+	if err != nil {
+		t.Fatalf("failed to connect to Xvfb: %v", err)
+	}
+	defer X.Conn().Close()
+
+	wm := &PapyrWM{
+		X:              X,
+		Cfg:            DefaultConfig(),
+		ScreenWidth:    1280,
+		ScreenHeight:   720,
+		BgColor:        0x000000,
+		BorderActive:   0xFFD700,
+		BorderInactive: 0x996515,
+		Frames:         make(map[xproto.Window]*Frame),
+		frameToClient:  make(map[xproto.Window]xproto.Window),
+	}
+	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+
+	clientWin, err := xwindow.Create(X, X.RootWin())
+	if err != nil {
+		t.Fatalf("failed to create client window: %v", err)
+	}
+	defer clientWin.Destroy()
+
+	wm.Windows = append(wm.Windows, clientWin.Id)
+
+	frame, err := wm.createFrame(clientWin.Id, 10, 20, 400, 300)
+	if err != nil {
+		t.Fatalf("failed to create frame: %v", err)
+	}
+	wm.Frames[clientWin.Id] = frame
+	wm.frameToClient[frame.FrameID] = clientWin.Id
+
+	// Resize frame: 500x400 -> client area is 500-16=484 x 400-16=384.
+	bs := buttonSize
+	wm.resizeFrame(frame, 50, 60, 500, 400)
+
+	// Verify frame geometry.
+	fGeom, err := xwindow.New(X, frame.FrameID).Geometry()
+	if err != nil {
+		t.Fatalf("failed to get frame geometry: %v", err)
+	}
+	if fGeom.X() != 50 || fGeom.Y() != 60 || fGeom.Width() != 500 || fGeom.Height() != 400 {
+		t.Errorf("unexpected frame geometry: x=%d, y=%d, w=%d, h=%d",
+			fGeom.X(), fGeom.Y(), fGeom.Width(), fGeom.Height())
+	}
+
+	// Verify client is positioned at (bs, bs) within frame.
+	cGeom, err := xwindow.New(X, frame.ClientID).Geometry()
+	if err != nil {
+		t.Fatalf("failed to get client geometry: %v", err)
+	}
+	expectedClientW := 500 - bs*2
+	expectedClientH := 400 - bs*2
+	if cGeom.X() != bs || cGeom.Y() != bs ||
+		cGeom.Width() != expectedClientW || cGeom.Height() != expectedClientH {
+		t.Errorf("unexpected client geometry: x=%d, y=%d, w=%d, h=%d (want x=%d, y=%d, w=%d, h=%d)",
+			cGeom.X(), cGeom.Y(), cGeom.Width(), cGeom.Height(),
+			bs, bs, expectedClientW, expectedClientH)
+	}
+
+	// Clean up
+	wm.destroyFrame(frame)
 }
