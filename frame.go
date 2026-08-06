@@ -195,14 +195,14 @@ func (wm *PapyrWM) drawRightIcon(drawable xproto.Window, cx, cy int16, col uint3
 // framePattern is the static checkerboard pattern: each byte is one row
 // of 8 pixels (MSB left). Edit this to change the frame texture.
 var framePattern = [8]byte{
-	0b10101010, // row 0: █ █ █ █
-	0b01010101, // row 1:  █ █ █ █
-	0b10101010, // row 2: █ █ █ █
-	0b01010101, // row 3:  █ █ █ █
-	0b10101010,
-	0b01010101,
-	0b10101010,
-	0b01010101,
+	0b01000100, // row 0:  █   █
+	0b00010001, // row 1:    █   █
+	0b01000100, // row 2:  █   █
+	0b00010001, // row 3:    █   █
+	0b01000100, // row 4:  █   █
+	0b00010001, // row 5:    █   █
+	0b01000100, // row 6:  █   █
+	0b00010001, // row 7:    █   █
 }
 
 // drawCheckerboard fills a region by tiling the framePattern bitmap.
