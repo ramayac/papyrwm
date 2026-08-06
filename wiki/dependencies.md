@@ -120,6 +120,10 @@ papyrwm
     └── (standard library only: math, time)
 ```
 
+## See also
+
+- [`wontdo.md`](wontdo.md) — why Wayland (and its C dependency stack) is deferred
+
 ## Verification
 
 Check that all runtime deps are available:

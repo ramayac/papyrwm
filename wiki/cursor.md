@@ -124,3 +124,8 @@ via `xsetroot` or X resources.
 - **No cursor warping** — PapyrWM does not move the mouse cursor to the
   focused window (unlike some tiling WMs). This is a deliberate choice:
   keyboard focus and mouse position are independent.
+
+## See also
+
+- [`keyboard-mappings.md`](keyboard-mappings.md) — keyboard and mouse bindings
+- [`paperwm-concepts.md`](paperwm-concepts.md) — fluid navigation concept

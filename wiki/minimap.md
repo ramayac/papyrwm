@@ -10,7 +10,7 @@ errors and complete input freezes.
 For historical reference, see the git history. This feature may be
 re-implemented in a future version with proper synchronization.
 
-**Related:** `wiki/paperwm-concepts.md` — section 4 (Fluid Navigation)
+**Related:** [`paperwm-concepts.md`](paperwm-concepts.md) — section 4 (Fluid Navigation) · [`lessons.md`](lessons.md) — data race and GC leak bugs that caused removal
 
 
 ## Visual design

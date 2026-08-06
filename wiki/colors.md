@@ -62,7 +62,7 @@ The window with input focus gets the `border_active` colour. This is your
 visual anchor — look for the gold (or your custom) border to know which
 window will receive keystrokes.
 
-With frame decorations (see `wiki/frame-decorations.md`), the entire
+With frame decorations (see [`implementation_plan.md`](implementation_plan.md)), the entire
 frame background is painted with the active colour, and the button
 icons/checkerboard texture are drawn on top in the `background` colour.
 
@@ -78,13 +78,20 @@ background.
 ## Design decisions
 
 - **No colour for scratch layer** — the scratch layer is deferred (see
-  `wiki/paperwm-concepts.md`). When implemented, it would get its own
+  [`paperwm-concepts.md`](paperwm-concepts.md)). When implemented, it would get its own
   colour config key.
 - **6-digit hex only** — no `#` prefix, no 3-digit shorthand (`FFF`),
   no named colours (`"gold"`). This keeps the parser trivial (no
   dependencies) and the config unambiguous.
 - **Solid colours only** — no gradients, no transparency, no RGBA. PapyrWM
-  doesn't do compositing. See `wiki/wontdo.md` for why.
+  doesn't do compositing. See [`wontdo.md`](wontdo.md) for why.
 - **Alpha prefix** — `parseHexColour()` prepends `0xFF` to every colour
   so it renders opaque on 32-bit (ARGB) visuals. This avoids invisible
-  borders/frames on transparency-capable X11 visuals.
+  borders/frames on transparency-capable X11 visuals. See
+  [`lessons.md`](lessons.md) (lesson 2) for the bug that motivated this.
+
+## See also
+
+- [`implementation_plan.md`](implementation_plan.md) — frame decoration design
+- [`margins.md`](margins.md) — border width and gap configuration
+- [`lessons.md`](lessons.md) — 32-bit visual transparency bug

@@ -118,3 +118,9 @@ contentWidth = (1920 × 0.50) - 32 = 928 px
   is part of the window's configured geometry, not a separate decoration.
 - **No per-window overrides** — all windows share the same gap and border.
   Per-window spacing would require a column model (deferred).
+
+## See also
+
+- [`colors.md`](colors.md) — border colour configuration
+- [`cyclic-width.md`](cyclic-width.md) — width ratio × gap interaction
+- [`implementation_plan.md`](implementation_plan.md) — frame button bars effect on height

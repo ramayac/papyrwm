@@ -2,6 +2,8 @@
 
 Add retro Windows 2.x / ratpoison-style window decorations with 1-bit depth bitmap corner buttons. The WM transitions from a simple border-only model to a **reparenting window manager** that wraps each client window in a frame with four corner buttons.
 
+> **Related:** [`colors.md`](colors.md) — colour theming · [`keyboard-mappings.md`](keyboard-mappings.md) — button actions · [`margins.md`](margins.md) — border & gap layout · [`lessons.md`](lessons.md) — CopyPlane depth bug, sub-windows vs direct drawing · [`fixplan.md`](fixplan.md) — reparenting integration plan
+
 ## Resolved Decisions
 
 - **No title bar** for now — placeholder structure only, title bar height = 0

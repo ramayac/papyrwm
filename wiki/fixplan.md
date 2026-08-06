@@ -106,3 +106,9 @@ This document outlines a detailed, step-by-step remediation plan to address conc
 4. ~~Step 4: Implement `WM_TRANSIENT_FOR` dialog floating.~~ ✅
 5. Step 5: Add process execution mocking and geometry assertions to `main_integration_test.go`. ✅ (mocking) / 🔲 (geometry assertions)
 6. Step 6: Update `README.md` and documentation with protocol and test updates. ✅
+
+## See also
+
+- [`lessons.md`](lessons.md) — bugs discovered, root causes, and fixes
+- [`implementation_plan.md`](implementation_plan.md) — frame decoration implementation
+- [`paperwm-concepts.md`](paperwm-concepts.md) — concept evaluation and deferred features

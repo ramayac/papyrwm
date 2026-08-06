@@ -3,6 +3,8 @@
 Bugs discovered, root causes, and fixes during PapyrWM development.
 Most recent first.
 
+> **Related:** [`fixplan.md`](fixplan.md) — planned fixes and enhancements · [`implementation_plan.md`](implementation_plan.md) — frame decoration design · [`colors.md`](colors.md) — colour parsing fix
+
 ---
 
 ## 1. CopyPlane Depth Mismatch: BadMatch on Frame Drawing (2026-08-06)

@@ -53,3 +53,9 @@ retained so existing configs don't break.
 
 - **Per-window ratio index.** Each window independently tracks its width ratio. Cycling width on one window does not resize adjacent windows.
 - **Camera re-centers on cycle.** Width changes shift the strip geometry, so the camera animates to keep the focused window centered on screen.
+
+## See also
+
+- [`keyboard-mappings.md`](keyboard-mappings.md) — keybinding reference
+- [`margins.md`](margins.md) — width × gap interaction
+- [`paperwm-concepts.md`](paperwm-concepts.md) — "Freedom of Width" design principle
