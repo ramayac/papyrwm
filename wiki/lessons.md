@@ -5,7 +5,96 @@ Most recent first.
 
 ---
 
-## 1. Frozen Pointer: Can't Click Buttons/Menus (2026-08-02)
+## 1. CopyPlane Depth Mismatch: BadMatch on Frame Drawing (2026-08-06)
+
+**Symptom:** Frame decorations showed as solid colour with no buttons or
+checkerboard pattern. Debug log showed `BadMatch` errors at `MajorOpcode: 42`
+(`CopyPlane`).
+
+**Root cause:** `CopyPlane` requires source and destination drawables to have
+the **same depth**. We were copying from a depth-1 pixmap (XBM bitmap) to a
+depth-24/32 frame window. The X11 protocol rejects this with `BadMatch`.
+
+**Fix:** Replaced the entire `CopyPlane`-based bitmap pipeline with native
+X11 drawing primitives that work at any depth:
+
+- Checkerboard → batch `PolyFillRectangle` with 1×1 cells
+- Minimize dash → `PolyFillRectangle`
+- Close X → `PolySegment` (two diagonal lines)
+- Left/Right arrows → `PolySegment`
+
+**Lesson:** `CopyPlane` is only safe when source and destination have
+matching depths. For cross-depth drawing, use X11 primitives
+(`PolyFillRectangle`, `PolySegment`, `PolyLine`) directly on the window.
+No pixmaps, no GC manipulation, no depth worries.
+
+**Files:** `frame.go`
+
+---
+
+## 2. 32-bit Visuals: Transparent Borders with 24-bit Colours (2026-08-06)
+
+**Symptom:** Window borders/frames appeared black (invisible) on applications
+using 32-bit (ARGB) visuals, even though the config specified gold
+(`FFD700`).
+
+**Root cause:** 32-bit X11 visuals use ARGB pixel format. A 24-bit colour
+like `0x00FFD700` has the alpha byte set to `0x00` — fully transparent.
+The X server rendered the borders as completely see-through.
+
+**Fix:** Modified `parseHexColour()` to always prepend `0xFF` (fully opaque)
+to the parsed value:
+
+```go
+return 0xFF000000 | uint32(v), nil
+```
+
+This ensures colours render opaque on both 24-bit and 32-bit visuals.
+
+**Lesson:** Always set alpha to `0xFF` when targeting X11 visuals with
+alpha channels. 24-bit hex colours silently become transparent on 32-bit
+visuals if the alpha byte isn't explicitly set.
+
+**Files:** `config.go`
+
+---
+
+## 3. Frame Sub-windows vs Direct Drawing (2026-08-06)
+
+**Symptom:** Button sub-windows (separate X11 child windows for each corner
+button) created visual seams — buttons appeared "pasted on top" of the
+frame rather than as part of it. Five windows per frame (frame + 4 buttons)
+created unnecessary X11 overhead and made the frame and button backgrounds
+visually disjoint.
+
+**Root cause:** Sub-windows have their own background pixels and stacking
+order, making them look like separate UI elements rather than integrated
+parts of the frame.
+
+**Fix:** Eliminated all button sub-windows. Buttons are now drawn directly
+on the frame window using X11 primitives. Hit detection uses coordinate
+checks on the frame's `ButtonPress` event:
+
+```go
+xevent.ButtonPressFun(func(...) {
+    switch {
+    case bx < bs16 && by < bs16:      wm.toggleMinimize(f)
+    case bx >= fw-bs16 && by < bs16:  wm.sendDeleteWindow(f.ClientID)
+    case bx < bs16 && by >= fh-bs16:  wm.ScrollLeft()
+    case bx >= fw-bs16 && by >= fh-bs16: wm.ScrollRight()
+    }
+}).Connect(wm.X, frameID)
+```
+
+**Lesson:** Direct drawing + coordinate hit detection is simpler, faster,
+and visually cleaner than sub-windows for small UI elements. One window
+per frame is the right architecture.
+
+**Files:** `frame.go`
+
+---
+
+## 4. Frozen Pointer: Can't Click Buttons/Menus (2026-08-02)
 
 **Symptom:** Clicking on a window focused it, but clicking on buttons, menus,
 or calculator keys (kcal) had no effect. The buttons *highlighted* on hover

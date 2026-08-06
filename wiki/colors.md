@@ -44,6 +44,8 @@ colour for all other windows. Colours are specified as 6-digit hex strings
 
 The `parseHexColour()` function in `config.go` parses these via
 `strconv.ParseUint(s, 16, 32)` — any valid 24-bit hex value works.
+The high byte is automatically set to `0xFF` (fully opaque) so colours
+display correctly on both 24-bit and 32-bit (ARGB) visuals.
 
 ## Visual behaviour
 
@@ -60,11 +62,18 @@ The window with input focus gets the `border_active` colour. This is your
 visual anchor — look for the gold (or your custom) border to know which
 window will receive keystrokes.
 
+With frame decorations (see `wiki/frame-decorations.md`), the entire
+frame background is painted with the active colour, and the button
+icons/checkerboard texture are drawn on top in the `background` colour.
+
 ### Unfocused windows
 
 All other tiled windows get the `border_inactive` colour. The default is a
 dimmer shade of gold (`996515` vs `FFD700`) so the active/inactive
 distinction is clear but not harsh.
+
+With frame decorations, unfocused frames use the inactive colour as their
+background.
 
 ## Design decisions
 
@@ -76,3 +85,6 @@ distinction is clear but not harsh.
   dependencies) and the config unambiguous.
 - **Solid colours only** — no gradients, no transparency, no RGBA. PapyrWM
   doesn't do compositing. See `wiki/wontdo.md` for why.
+- **Alpha prefix** — `parseHexColour()` prepends `0xFF` to every colour
+  so it renders opaque on 32-bit (ARGB) visuals. This avoids invisible
+  borders/frames on transparency-capable X11 visuals.

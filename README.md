@@ -23,6 +23,8 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Autostart** — launch apps on WM startup via `~/.config/papyrwm/autostart`
 - **Application runner** — Super+D opens `dmenu`/`rofi`/`wofi`
 - **Drag-to-reorder** — Super+Click+Drag to swap window positions
+- **Frame decorations** — 8px retro border with checkerboard texture and corner buttons (▼ ✕ ◄ ►)
+- **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
 - **0 C dependencies** — pure Go, only `jezek/xgb` + `jezek/xgbutil`
 
 ## Quick start
@@ -73,6 +75,17 @@ make build
 | `Super + Shift + C` | Close focused window |
 | `Super + Shift + Q` | Quit PapyrWM (saves session first) |
 | `Super + Shift + Delete` | Clear session (close all windows + delete session file) |
+
+### Frame buttons (clickable)
+
+| Button | Position | Action |
+|---|---|---|
+| ▼ | Top-left corner | Minimize (collapse to narrow strip) |
+| ✕ | Top-right corner | Close window |
+| ◄ | Bottom-left corner | Focus previous window (left) |
+| ► | Bottom-right corner | Focus next window (right) |
+
+See [`wiki/frame-decorations.md`](wiki/frame-decorations.md) for details.
 
 ## Configuration
 
@@ -175,6 +188,7 @@ PapyrWM/
 ├── main.go                       # Core WM
 ├── config.go                     # Config types & loading
 ├── layout.go                     # Layout math, cyclic widths, camera
+├── frame.go                      # Frame decorations (reparenting, buttons, checkerboard)
 ├── session.go                    # Session persistence
 ├── main_test.go                  # Unit tests
 ├── main_integration_test.go      # Xvfb integration tests

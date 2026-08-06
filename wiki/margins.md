@@ -48,11 +48,12 @@ space between the screen edges, the windows, and each other.
 ### Vertical space
 
 ```
-windowHeight = ScreenHeight - (gap × 2) - (border_width × 2)
+windowHeight = ScreenHeight - (gap × 2) - (border_width × 2) - (buttonBarHeight × 2)
 ```
 
 The available height for a window's **content area** is the full screen
-height minus top/bottom gaps and top/bottom borders. The gap sits between
+height minus top/bottom gaps, top/bottom borders, and the frame button
+bars (8px each). The gap sits between
 the screen edge and the border, giving each window breathing room.
 
 ### Horizontal space
