@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
@@ -23,8 +22,6 @@ import (
 	"github.com/jezek/xgbutil/mousebind"
 	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
-
-	"papyrwm/anim"
 )
 
 // Version information injected at build time via -ldflags.
@@ -70,8 +67,13 @@ type PapyrWM struct {
 	DragStartX int
 	DragWinIdx int
 
-	// Spawn function hook for testing/mocking.
-	Spawn func(name string, args ...string) error
+	// quitting is set true during graceful shutdown to suppress
+	// Relayout and animation while windows are closing.
+	quitting bool
+
+	// Exec is the command executor for launching child processes.
+	// Defaults to OSExecutor; replaced with mock in tests.
+	Exec Executor
 
 	// Camera animation
 	animating   bool
@@ -116,6 +118,14 @@ func (wm *PapyrWM) debugf(format string, args ...interface{}) {
 	now := time.Now().Format("15:04:05.000000")
 	fmt.Fprintf(wm.debugFile, "%s  %s\n", now, msg)
 	wm.debugFile.Sync() // ensure writes hit disk (debugging crashes)
+}
+
+// ensureWinWidthMap initializes the per-window width ratio map if nil.
+// Safe to call multiple times — only allocates once.
+func (wm *PapyrWM) ensureWinWidthMap() {
+	if wm.winWidthRatioIdx == nil {
+		wm.winWidthRatioIdx = make(map[xproto.Window]int)
+	}
 }
 
 func main() {
@@ -380,11 +390,7 @@ func main() {
 					delete(wm.frameToClient, f.FrameID)
 				}
 				if wm.removeWindow(ev.Window) {
-					if len(wm.Windows) > 0 {
-						wm.animateTo(wm.FocusIdx)
-					} else {
-						wm.Relayout()
-					}
+					// Animation handled inside removeWindow (respects quitting flag).
 				}
 			}).Connect(X, e.Window)
 
@@ -400,11 +406,7 @@ func main() {
 					delete(wm.frameToClient, f.FrameID)
 				}
 				if wm.removeWindow(ev.Window) {
-					if len(wm.Windows) > 0 {
-						wm.animateTo(wm.FocusIdx)
-					} else {
-						wm.Relayout()
-					}
+					// Animation handled inside removeWindow (respects quitting flag).
 				}
 				delete(wm.eventHooksAttached, ev.Window)
 			}).Connect(X, e.Window)
@@ -427,7 +429,7 @@ func main() {
 	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: Terminal (%s)", cfg.Keys.Terminal)
 		for _, term := range cfg.Terminals {
-			if err := wm.spawn(term); err == nil {
+			if err := wm.Exec.Exec(term); err == nil {
 				log.Printf("Launched terminal: %s", term)
 				return
 			}
@@ -441,7 +443,7 @@ func main() {
 		wm.debugf("Key: Runner (%s)", cfg.Keys.Runner)
 		for _, r := range cfg.Runners {
 			parts := strings.Fields(r)
-			if err := wm.spawn(parts[0], parts[1:]...); err == nil {
+			if err := wm.Exec.Exec(parts[0], parts[1:]...); err == nil {
 				log.Printf("Launched runner: %s", r)
 				return
 			}
@@ -582,7 +584,7 @@ func main() {
 	}).Connect(X, root.Id, cfg.Mouse.ClickToFocus, true, true)
 
 	// -------------------------------------------------------------------
-	// 4b. Background scroll
+	// 4c. Background scroll
 	// -------------------------------------------------------------------
 
 	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
@@ -649,104 +651,6 @@ func (wm *PapyrWM) focusAndAnimate(idx int) {
 	wm.animateTo(idx)
 }
 
-func (wm *PapyrWM) postAnimTick() {
-	if wm.xDead.Load() || wm.X == nil {
-		return
-	}
-	cm, err := xevent.NewClientMessage(32, wm.X.RootWin(), wm.animTickAtom, 0)
-	if err == nil {
-		_ = xproto.SendEvent(wm.X.Conn(), false, wm.X.RootWin(), xproto.EventMaskSubstructureRedirect, string(cm.Bytes()))
-	}
-}
-
-func (wm *PapyrWM) animateTo(targetIdx int) {
-	wm.debugf("animateTo: target=%d  windows=%d  xDead=%v", targetIdx, len(wm.Windows), wm.xDead.Load())
-	if wm.xDead.Load() || len(wm.Windows) == 0 {
-		wm.debugf("animateTo: skipping (xDead or no windows)")
-		wm.Relayout()
-		return
-	}
-	if wm.X == nil {
-		wm.Relayout()
-		return
-	}
-
-	targetCam := float64(wm.ribbonX(targetIdx) - (wm.ScreenWidth/2 - wm.windowStripWidth(targetIdx)/2))
-
-	wm.animMu.Lock()
-	currentCam := float64(wm.cameraXLocked())
-	gen := wm.animGen + 1
-	wm.animGen = gen
-	wm.animating = true
-	wm.animCameraX = currentCam
-	wm.animMu.Unlock()
-
-	// Perform a synchronous relayout immediately on the main event thread
-	// to ensure newly mapped or focused windows are placed correctly in space
-	// right from the start of the camera pan sequence.
-	wm.Relayout()
-
-	go func(gen int) {
-		animMs := wm.Cfg.AnimationDurationMs
-		if animMs < 0 {
-			animMs = 0
-		}
-		tw := anim.New(currentCam, targetCam, time.Duration(animMs)*time.Millisecond, anim.EaseOutCubic)
-		for range tw.C {
-			if wm.xDead.Load() {
-				return
-			}
-			wm.animMu.Lock()
-			if wm.animGen != gen {
-				wm.animMu.Unlock()
-				return
-			}
-			wm.animCameraX = tw.Value()
-			wm.animMu.Unlock()
-			wm.postAnimTick()
-		}
-		if wm.xDead.Load() {
-			return
-		}
-		wm.animMu.Lock()
-		if wm.animGen == gen {
-			wm.animating = false
-		}
-		wm.animMu.Unlock()
-		wm.postAnimTick()
-	}(gen)
-}
-
-func (wm *PapyrWM) swapWindows(i, j int) {
-	wm.Windows[i], wm.Windows[j] = wm.Windows[j], wm.Windows[i]
-}
-
-// slideWindowLeft moves the window with the given client ID one position
-// to the left in the ribbon (swaps with the previous window).
-func (wm *PapyrWM) slideWindowLeft(clientID xproto.Window) {
-	for i, w := range wm.Windows {
-		if w == clientID && i > 0 {
-			wm.swapWindows(i, i-1)
-			wm.FocusIdx = i - 1
-			wm.animateTo(wm.FocusIdx)
-			return
-		}
-	}
-}
-
-// slideWindowRight moves the window with the given client ID one position
-// to the right in the ribbon (swaps with the next window).
-func (wm *PapyrWM) slideWindowRight(clientID xproto.Window) {
-	for i, w := range wm.Windows {
-		if w == clientID && i < len(wm.Windows)-1 {
-			wm.swapWindows(i, i+1)
-			wm.FocusIdx = i + 1
-			wm.animateTo(wm.FocusIdx)
-			return
-		}
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Window lifecycle helpers
 // ---------------------------------------------------------------------------
@@ -774,195 +678,6 @@ func (wm *PapyrWM) isOverrideRedirect(winID xproto.Window) bool {
 		wm.debugf("isOverrideRedirect: 0x%x IS override-redirect (class=%d)", winID, attrs.Class)
 	}
 	return attrs.OverrideRedirect
-}
-
-// CloseFocusedWindow sends a WM_DELETE_WINDOW request to the currently
-// focused window, asking it to close gracefully.
-func (wm *PapyrWM) CloseFocusedWindow() {
-	if wm.FocusIdx < 0 || wm.FocusIdx >= len(wm.Windows) {
-		wm.debugf("CloseFocusedWindow: no window focused (idx=%d, total=%d)", wm.FocusIdx, len(wm.Windows))
-		return
-	}
-	winID := wm.Windows[wm.FocusIdx]
-	wm.debugf("CloseFocusedWindow: window=0x%x", winID)
-	wm.sendDeleteWindow(winID)
-}
-
-// sendDeleteWindow sends WM_DELETE_WINDOW to a single window.
-func (wm *PapyrWM) sendDeleteWindow(winID xproto.Window) {
-	wm.debugf("sendDeleteWindow: window=0x%x", winID)
-	// Check if the window supports WM_DELETE_WINDOW.
-	cookie := xproto.GetProperty(wm.X.Conn(), false, winID,
-		wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
-	reply, err := cookie.Reply()
-	if err == nil && reply != nil && reply.Format == 32 {
-		// Decode atoms from raw bytes (4 bytes per atom).
-		for i := 0; i+4 <= len(reply.Value); i += 4 {
-			atom := xproto.Atom(xgb.Get32(reply.Value[i:]))
-			if atom == wm.wmDeleteWindowAtom {
-				cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmDeleteWindowAtom))
-				if err == nil {
-					xproto.SendEvent(wm.X.Conn(), false, winID,
-						xproto.EventMaskNoEvent, string(cm.Bytes()))
-					wm.debugf("sendDeleteWindow: sent WM_DELETE_WINDOW to 0x%x", winID)
-					log.Printf("Sent WM_DELETE_WINDOW to window %d", winID)
-					return
-				}
-			}
-		}
-	}
-	// Fallback: kill the client forcefully.
-	wm.debugf("sendDeleteWindow: 0x%x lacks WM_DELETE_WINDOW — KillClient", winID)
-	log.Printf("Window %d does not support WM_DELETE_WINDOW — killing client", winID)
-	xproto.KillClient(wm.X.Conn(), uint32(winID))
-}
-
-// handleNetWMState processes _NET_WM_STATE client messages (e.g. fullscreen toggle).
-func (wm *PapyrWM) handleNetWMState(e xevent.ClientMessageEvent) {
-	action := int(e.Data.Data32[0])
-	atom1 := xproto.Atom(e.Data.Data32[1])
-	atom2 := xproto.Atom(e.Data.Data32[2])
-	// source := int(e.Data.Data32[3]) // unused — reserved for future use
-
-	if atom1 != wm.netWMStateFullscreenAtom && atom2 != wm.netWMStateFullscreenAtom {
-		return
-	}
-
-	toggleWin := e.Window
-
-	switch {
-	case action == 1: // _NET_WM_STATE_ADD
-		wm.setFullscreen(toggleWin, true)
-	case action == 0: // _NET_WM_STATE_REMOVE
-		wm.setFullscreen(toggleWin, false)
-	case action == 2: // _NET_WM_STATE_TOGGLE
-		wm.setFullscreen(toggleWin, toggleWin != wm.FullscreenWin)
-	}
-}
-
-// setFullscreen toggles fullscreen state for a window.
-func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
-	if enable && wm.FullscreenWin == 0 {
-		wm.debugf("Fullscreen: enabling on 0x%x", winID)
-		wm.FullscreenWin = winID
-		// Hide all other windows.
-		for _, w := range wm.Windows {
-			if w != winID {
-				if f, ok := wm.Frames[w]; ok {
-					xproto.UnmapWindow(wm.X.Conn(), f.FrameID)
-				} else {
-					xproto.UnmapWindow(wm.X.Conn(), w)
-				}
-			}
-		}
-		wm.Relayout()
-	} else if !enable && wm.FullscreenWin == winID {
-		wm.debugf("Fullscreen: disabling on 0x%x", winID)
-		wm.FullscreenWin = 0
-		// Remap all other windows.
-		for _, w := range wm.Windows {
-			if w != winID {
-				if f, ok := wm.Frames[w]; ok {
-					xproto.MapWindow(wm.X.Conn(), f.FrameID)
-				}
-			}
-		}
-		wm.Relayout()
-	}
-}
-
-// ensureWMDeleteWindow adds WM_DELETE_WINDOW to the window's WM_PROTOCOLS
-// if it isn't already present, so the WM can gracefully close the client.
-func (wm *PapyrWM) ensureWMDeleteWindow(winID xproto.Window) {
-	if wm.xDead.Load() || wm.X == nil {
-		return
-	}
-	cookie := xproto.GetProperty(wm.X.Conn(), false, winID,
-		wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
-	reply, err := cookie.Reply()
-	if err != nil || reply == nil || reply.Format != 32 {
-		// No protocols set — set WM_DELETE_WINDOW.
-		wm.debugf("ensureWMDeleteWindow: 0x%x has no WM_PROTOCOLS — adding WM_DELETE_WINDOW", winID)
-		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
-			wm.wmProtocolsAtom, xproto.AtomAtom, 32, 1,
-			[]byte{
-				byte(wm.wmDeleteWindowAtom), byte(wm.wmDeleteWindowAtom >> 8),
-				byte(wm.wmDeleteWindowAtom >> 16), byte(wm.wmDeleteWindowAtom >> 24),
-			})
-		return
-	}
-	// Check if WM_DELETE_WINDOW is already present.
-	for i := 0; i+4 <= len(reply.Value); i += 4 {
-		if xproto.Atom(xgb.Get32(reply.Value[i:])) == wm.wmDeleteWindowAtom {
-			return // already present
-		}
-	}
-	// Append WM_DELETE_WINDOW to existing protocols.
-	wm.debugf("ensureWMDeleteWindow: 0x%x missing WM_DELETE_WINDOW — appending", winID)
-	newData := append(reply.Value,
-		byte(wm.wmDeleteWindowAtom), byte(wm.wmDeleteWindowAtom>>8),
-		byte(wm.wmDeleteWindowAtom>>16), byte(wm.wmDeleteWindowAtom>>24))
-	_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
-		wm.wmProtocolsAtom, xproto.AtomAtom, 32, uint32(len(newData)/4), newData)
-}
-
-// Quit saves the current session, closes all managed windows gracefully
-// with a timeout, and exits PapyrWM cleanly.
-func (wm *PapyrWM) Quit() {
-	wm.debugf("Quit: saving session then shutting down")
-	// Clear fullscreen state first so all windows are remapped before close.
-	if wm.FullscreenWin != 0 {
-		wm.setFullscreen(wm.FullscreenWin, false)
-	}
-	wm.SaveSession()
-	log.Println("Quitting PapyrWM…")
-
-	// Close all managed windows gracefully first.
-	wm.debugf("Quit: closing %d windows", len(wm.Windows))
-	for _, winID := range wm.Windows {
-		wm.sendDeleteWindow(winID)
-	}
-
-	// Wait up to 2 seconds for windows to close gracefully.
-	wm.debugf("Quit: waiting for windows to close (2s timeout)")
-	time.Sleep(2 * time.Second)
-
-	wm.Windows = nil
-	wm.FocusIdx = 0
-
-	// Mark connection dead so all goroutines stop making X calls.
-	wm.xDead.Store(true)
-
-	// Attempt to kill the X server. This will destroy the Xephyr window
-	// (or end the X session) if the user is running inside one.
-	wm.debugf("Quit: killing X server connection")
-	xproto.KillClient(wm.X.Conn(), uint32(wm.X.RootWin()))
-	wm.X.Conn().Close()
-
-	wm.debugf("Quit: exiting")
-	os.Exit(0)
-}
-
-// ClearSession closes all managed windows, deletes the saved session file,
-// and resets to a blank slate. Does not exit PapyrWM.
-func (wm *PapyrWM) ClearSession() {
-	wm.debugf("ClearSession: closing %d windows", len(wm.Windows))
-	log.Println("Clearing session — closing all windows…")
-
-	for _, winID := range wm.Windows {
-		wm.sendDeleteWindow(winID)
-	}
-	wm.Windows = nil
-	wm.FocusIdx = 0
-	// Reset per-window ratio tracking so stale entries don't accumulate.
-	wm.winWidthRatioIdx = make(map[xproto.Window]int)
-
-	sessionPath := filepath.Join(configDir(), "session.json")
-	if err := os.Remove(sessionPath); err == nil {
-		wm.debugf("ClearSession: deleted %s", sessionPath)
-		log.Printf("Deleted session file: %s", sessionPath)
-	}
-	wm.Relayout()
 }
 
 // ---------------------------------------------------------------------------
@@ -994,7 +709,7 @@ func (wm *PapyrWM) runAutostart() {
 		if len(parts) == 0 {
 			continue
 		}
-		if err := wm.spawn(parts[0], parts[1:]...); err != nil {
+		if err := wm.Exec.Exec(parts[0], parts[1:]...); err != nil {
 			wm.debugf("Autostart: FAILED '%s': %v", line, err)
 			log.Printf("autostart: failed to launch '%s': %v", line, err)
 		} else {
@@ -1011,47 +726,6 @@ func (wm *PapyrWM) runAutostart() {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-var envVarStripped = []string{
-	"DISPLAY=",
-	"WAYLAND_DISPLAY=",
-	"WAYLAND_SOCKET=",
-	"XDG_SESSION_TYPE=",
-	"DBUS_SESSION_BUS_ADDRESS=",
-}
-
-func buildSpawnEnv(parentEnv []string, targetDisplay string) []string {
-	env := make([]string, 0, len(parentEnv))
-	for _, e := range parentEnv {
-		keep := true
-		for _, p := range envVarStripped {
-			if strings.HasPrefix(e, p) {
-				keep = false
-				break
-			}
-		}
-		if keep {
-			env = append(env, e)
-		}
-	}
-	env = append(env, "DISPLAY="+targetDisplay)
-	env = append(env, "MOZ_NO_REMOTE=1")
-	env = append(env, "ELECTRON_NO_ATTACH=1")
-	return env
-}
-
-func (wm *PapyrWM) spawn(name string, args ...string) error {
-	if wm.Spawn != nil {
-		return wm.Spawn(name, args...)
-	}
-	return spawn(name, args...)
-}
-
-func spawn(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
-	cmd.Env = buildSpawnEnv(os.Environ(), os.Getenv("DISPLAY"))
-	return cmd.Start()
-}
 
 // internAtom interns a single X atom by name and returns its identifier.
 func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
@@ -1080,6 +754,15 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 				wm.FocusIdx--
 			} else if wm.FocusIdx >= len(wm.Windows) && wm.FocusIdx > 0 {
 				wm.FocusIdx--
+			}
+			// During graceful shutdown, skip animation to avoid
+			// unnecessary X traffic while windows are closing.
+			if !wm.quitting {
+				if len(wm.Windows) > 0 {
+					wm.animateTo(wm.FocusIdx)
+				} else {
+					wm.Relayout()
+				}
 			}
 			return true
 		}

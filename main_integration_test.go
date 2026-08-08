@@ -20,6 +20,11 @@ import (
 // Run with: make test-integration
 // ---------------------------------------------------------------------------
 
+// mockExecutor is a test double that records commands without executing them.
+type mockExecutor struct{}
+
+func (mockExecutor) Exec(name string, args ...string) error { return nil }
+
 // startXvfb launches a virtual X server on the given display.
 func startXvfb(t *testing.T, display string) func() {
 	t.Helper()
@@ -114,10 +119,7 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 		Cfg:          DefaultConfig(),
 		ScreenWidth:  1280,
 		ScreenHeight: 720,
-		Spawn: func(name string, args ...string) error {
-			// Mock spawning during tests to avoid executing real binaries.
-			return nil
-		},
+		Exec:         mockExecutor{},
 	}
 	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
 
@@ -150,12 +152,9 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 	// Test LoadSession (won't re-launch since spawn is mocked).
 	// But we can verify the file is readable.
 	wm2 := &PapyrWM{
-		X:   X,
-		Cfg: DefaultConfig(),
-		Spawn: func(name string, args ...string) error {
-			// Mock spawning during tests to avoid executing real binaries.
-			return nil
-		},
+		X:    X,
+		Cfg:  DefaultConfig(),
+		Exec: mockExecutor{},
 	}
 	wm2.LoadSession()
 	// LoadSession updates FocusIdx from the saved session.

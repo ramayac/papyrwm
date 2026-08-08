@@ -190,6 +190,24 @@ func TestLoadConfigEmptyWidthRatios(t *testing.T) {
 	}
 }
 
+// mockExecutor is a simple test double for the Executor interface.
+type mockExecutor struct{}
+
+func (mockExecutor) Exec(name string, args ...string) error { return nil }
+
+// recordingExecutor records the last Exec call for assertions.
+type recordingExecutor struct {
+	calledName string
+	calledArgs []string
+	err        error
+}
+
+func (r *recordingExecutor) Exec(name string, args ...string) error {
+	r.calledName = name
+	r.calledArgs = args
+	return r.err
+}
+
 func TestLoadConfigMissingFileGetsDefaults(t *testing.T) {
 	origHome := os.Getenv("HOME")
 	defer os.Setenv("HOME", origHome)
@@ -909,13 +927,11 @@ func TestBuildSpawnEnv(t *testing.T) {
 
 	env := buildSpawnEnv(parentEnv, ":1")
 
-	// Should NOT contain leaky vars.
+	// Should NOT contain leaky vars (except DBUS_SESSION_BUS_ADDRESS,
+	// which is intentionally preserved for D-Bus-dependent apps).
 	for _, e := range env {
 		if strings.HasPrefix(e, "WAYLAND_DISPLAY=") {
 			t.Errorf("WAYLAND_DISPLAY should be stripped, got %s", e)
-		}
-		if strings.HasPrefix(e, "DBUS_SESSION_BUS_ADDRESS=") {
-			t.Errorf("DBUS_SESSION_BUS_ADDRESS should be stripped, got %s", e)
 		}
 		if strings.HasPrefix(e, "XDG_SESSION_TYPE=") {
 			t.Errorf("XDG_SESSION_TYPE should be stripped, got %s", e)
@@ -923,6 +939,18 @@ func TestBuildSpawnEnv(t *testing.T) {
 		if strings.HasPrefix(e, "DISPLAY=") && e != "DISPLAY=:1" {
 			t.Errorf("expected DISPLAY=:1, got %s", e)
 		}
+	}
+
+	// DBUS_SESSION_BUS_ADDRESS should be PRESERVED (not stripped).
+	// This is needed for Flatpak, notifications, file dialogs, and PolKit.
+	foundDBus := false
+	for _, e := range env {
+		if strings.HasPrefix(e, "DBUS_SESSION_BUS_ADDRESS=") {
+			foundDBus = true
+		}
+	}
+	if !foundDBus {
+		t.Error("DBUS_SESSION_BUS_ADDRESS should be preserved, but was stripped")
 	}
 
 	// Should contain the new DISPLAY.
@@ -1013,7 +1041,7 @@ func TestRunAutostart(t *testing.T) {
 	content := "# comment line\n/bin/true\n/usr/bin/true\n"
 	os.WriteFile(autostartPath, []byte(content), 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	// Should not panic.
 	wm.runAutostart()
 }
@@ -1025,7 +1053,7 @@ func TestRunAutostartNoFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.Setenv("HOME", tmpDir)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	// Should not panic when no autostart file exists.
 	wm.runAutostart()
 }
@@ -1041,7 +1069,7 @@ func TestRunAutostartEmptyFile(t *testing.T) {
 	os.MkdirAll(cfgDir, 0755)
 	os.WriteFile(filepath.Join(cfgDir, "autostart"), []byte(""), 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.runAutostart()
 }
 
@@ -1057,7 +1085,7 @@ func TestRunAutostartOnlyComments(t *testing.T) {
 	os.WriteFile(filepath.Join(cfgDir, "autostart"),
 		[]byte("# comment\n  # indented comment\n\n"), 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.runAutostart()
 }
 
@@ -1074,7 +1102,7 @@ func TestRunAutostartWithArgs(t *testing.T) {
 	os.WriteFile(filepath.Join(cfgDir, "autostart"),
 		[]byte("/bin/echo hello world\n"), 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.runAutostart()
 }
 
@@ -1091,7 +1119,7 @@ func TestRunAutostartCommandFails(t *testing.T) {
 	os.WriteFile(filepath.Join(cfgDir, "autostart"),
 		[]byte("/nonexistent/binary_xyzzy\n"), 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	// Should not panic — just logs the error.
 	wm.runAutostart()
 }
@@ -1109,7 +1137,7 @@ func TestRunAutostartMixedSuccessAndFailure(t *testing.T) {
 	os.WriteFile(filepath.Join(cfgDir, "autostart"),
 		[]byte("/bin/true\n/nonexistent/fail_cmd\n/bin/true\n"), 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.runAutostart()
 }
 
@@ -1126,7 +1154,7 @@ func TestRunAutostartBlankLines(t *testing.T) {
 	os.WriteFile(filepath.Join(cfgDir, "autostart"),
 		[]byte("   \n\t\n/bin/true\n  \t  \n"), 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.runAutostart()
 }
 
@@ -1137,7 +1165,7 @@ func TestClearSessionWithNoWindows(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.Setenv("HOME", tmpDir)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.Windows = nil
 	wm.FocusIdx = 5 // should reset to 0
 	wm.ClearSession()
@@ -1169,7 +1197,7 @@ func TestLoadSessionWithFile(t *testing.T) {
 	data, _ := json.MarshalIndent(session, "", "  ")
 	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.LoadSession()
 	if wm.FocusIdx != 1 {
 		t.Errorf("expected FocusIdx=1, got %d", wm.FocusIdx)
@@ -1186,7 +1214,7 @@ func TestLoadSessionNoFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.Setenv("HOME", tmpDir)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	// Should not panic.
 	wm.LoadSession()
 }
@@ -1203,7 +1231,7 @@ func TestLoadSessionInvalidJSON(t *testing.T) {
 	os.WriteFile(filepath.Join(cfgDir, "session.json"),
 		[]byte("not json"), 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	// Should not panic.
 	wm.LoadSession()
 }
@@ -1222,7 +1250,7 @@ func TestLoadSessionEmptyWindows(t *testing.T) {
 	data, _ := json.Marshal(session)
 	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.LoadSession()
 	// FocusIdx should remain 0.
 	if wm.FocusIdx != 0 {
@@ -1249,7 +1277,7 @@ func TestLoadSessionEmptyExec(t *testing.T) {
 	data, _ := json.Marshal(session)
 	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.LoadSession()
 	// Should not try to spawn empty exec.
 }
@@ -1604,7 +1632,7 @@ func TestFrameForIndexWindowNotInFrames(t *testing.T) {
 
 func TestToggleMinimizeState(t *testing.T) {
 	f := &Frame{Minimized: false}
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	// toggleMinimize calls Relayout() which needs X — but we can test
 	// that the state toggles at least.
 	// We use a nil X; Relayout returns early.
@@ -1853,38 +1881,32 @@ func TestDebugfActiveFile(t *testing.T) {
 }
 
 func TestSpawnWithMock(t *testing.T) {
-	var calledName string
-	var calledArgs []string
+	rec := &recordingExecutor{}
 	wm := &PapyrWM{
-		Cfg: DefaultConfig(),
-		Spawn: func(name string, args ...string) error {
-			calledName = name
-			calledArgs = args
-			return nil
-		},
+		Cfg:  DefaultConfig(),
+		Exec: rec,
 	}
-	err := wm.spawn("testapp", "--flag", "value")
+	err := wm.Exec.Exec("testapp", "--flag", "value")
 	if err != nil {
-		t.Errorf("mock spawn should not error: %v", err)
+		t.Errorf("mock Exec should not error: %v", err)
 	}
-	if calledName != "testapp" {
-		t.Errorf("expected 'testapp', got '%s'", calledName)
+	if rec.calledName != "testapp" {
+		t.Errorf("expected 'testapp', got '%s'", rec.calledName)
 	}
-	if len(calledArgs) != 2 || calledArgs[0] != "--flag" || calledArgs[1] != "value" {
-		t.Errorf("unexpected args: %v", calledArgs)
+	if len(rec.calledArgs) != 2 || rec.calledArgs[0] != "--flag" || rec.calledArgs[1] != "value" {
+		t.Errorf("unexpected args: %v", rec.calledArgs)
 	}
 }
 
 func TestSpawnWithMockError(t *testing.T) {
+	rec := &recordingExecutor{err: os.ErrNotExist}
 	wm := &PapyrWM{
-		Cfg: DefaultConfig(),
-		Spawn: func(name string, args ...string) error {
-			return os.ErrNotExist
-		},
+		Cfg:  DefaultConfig(),
+		Exec: rec,
 	}
-	err := wm.spawn("missing")
+	err := wm.Exec.Exec("missing")
 	if err == nil {
-		t.Error("expected error from mock spawn")
+		t.Error("expected error from mock Exec")
 	}
 }
 
@@ -1957,7 +1979,7 @@ func TestClearSessionNoSessionFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.Setenv("HOME", tmpDir)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.winWidthRatioIdx = make(map[xproto.Window]int)
 	// No session file exists — should not panic.
 	wm.ClearSession()
@@ -2545,7 +2567,7 @@ func TestLoadSessionPendingRestoredWidthRatios(t *testing.T) {
 	data, _ := json.MarshalIndent(session, "", "  ")
 	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.LoadSession()
 
 	if len(wm.pendingRestoredWindows) != 2 {
@@ -2586,7 +2608,7 @@ func TestLoadSessionPendingNoWidthRatios(t *testing.T) {
 	data, _ := json.MarshalIndent(session, "", "  ")
 	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.LoadSession()
 
 	if len(wm.pendingRestoredWindows) != 2 {
@@ -2623,7 +2645,7 @@ func TestLoadSessionPendingOrderPreserved(t *testing.T) {
 	data, _ := json.MarshalIndent(session, "", "  ")
 	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
 
-	wm := &PapyrWM{Cfg: DefaultConfig()}
+	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.LoadSession()
 
 	if wm.FocusIdx != 1 {
@@ -2783,10 +2805,8 @@ func TestLoadSessionFocusIdxOutOfBounds(t *testing.T) {
 	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
 
 	wm := &PapyrWM{
-		Cfg: DefaultConfig(),
-		Spawn: func(name string, args ...string) error {
-			return nil
-		},
+		Cfg:  DefaultConfig(),
+		Exec: mockExecutor{},
 	}
 	wm.Windows = []xproto.Window{1}
 	wm.LoadSession()
@@ -2813,10 +2833,8 @@ func TestLoadSessionNegativeFocusIdx(t *testing.T) {
 	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
 
 	wm := &PapyrWM{
-		Cfg: DefaultConfig(),
-		Spawn: func(name string, args ...string) error {
-			return nil
-		},
+		Cfg:  DefaultConfig(),
+		Exec: mockExecutor{},
 	}
 	wm.Windows = []xproto.Window{1}
 	wm.LoadSession()
