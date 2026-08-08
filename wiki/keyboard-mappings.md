@@ -39,7 +39,7 @@ section.
 ### Frame button actions
 
 Each window frame has four clickable corner buttons (see
-[`implementation_plan.md`](implementation_plan.md)). These are **hardcoded** and cannot be
+[`frame-decorations.md`](frame-decorations.md)). These are **hardcoded** and cannot be
 reconfigured in `config.json`:
 
 | Button | Position | Action |
@@ -160,4 +160,4 @@ Common combinations:
 
 - [`cyclic-width.md`](cyclic-width.md) — cycle width keybinding details
 - [`cursor.md`](cursor.md) — mouse cursor configuration
-- [`implementation_plan.md`](implementation_plan.md) — frame button design
+- [`frame-decorations.md`](frame-decorations.md) — frame button design

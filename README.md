@@ -85,7 +85,7 @@ make build
 | ◄ | Bottom-left corner | Focus previous window (left) |
 | ► | Bottom-right corner | Focus next window (right) |
 
-See [`wiki/implementation_plan.md`](wiki/implementation_plan.md) for details.
+See [`wiki/frame-decorations.md`](wiki/frame-decorations.md) for details.
 
 ## Configuration
 

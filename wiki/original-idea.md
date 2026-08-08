@@ -1,4 +1,4 @@
-> **Related:** [`paperwm-concepts.md`](paperwm-concepts.md) — concept evaluation · [`implementation_plan.md`](implementation_plan.md) — frame decoration design
+> **Related:** [`paperwm-concepts.md`](paperwm-concepts.md) — concept evaluation · [`frame-decorations.md`](frame-decorations.md) — frame decoration design
 
 Please write a complete, production-ready Go program for a minimalist X11 paper-style window manager named "PapyrWM", along with  
  a comprehensive Makefile.                                                                                                          

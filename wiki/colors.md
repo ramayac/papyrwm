@@ -62,7 +62,7 @@ The window with input focus gets the `border_active` colour. This is your
 visual anchor — look for the gold (or your custom) border to know which
 window will receive keystrokes.
 
-With frame decorations (see [`implementation_plan.md`](implementation_plan.md)), the entire
+With frame decorations (see [`frame-decorations.md`](frame-decorations.md)), the entire
 frame background is painted with the active colour, and the button
 icons/checkerboard texture are drawn on top in the `background` colour.
 
@@ -92,6 +92,6 @@ background.
 
 ## See also
 
-- [`implementation_plan.md`](implementation_plan.md) — frame decoration design
+- [`frame-decorations.md`](frame-decorations.md) — frame decoration design
 - [`margins.md`](margins.md) — border width and gap configuration
 - [`lessons.md`](lessons.md) — 32-bit visual transparency bug

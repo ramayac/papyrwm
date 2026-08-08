@@ -155,7 +155,7 @@ Implement after cyclic widths and minimap stabilize.
 
 - [`cyclic-width.md`](cyclic-width.md) — implemented width ratio feature (Phase A)
 - [`minimap.md`](minimap.md) — minimap feature (implemented then removed)
-- [`implementation_plan.md`](implementation_plan.md) — frame decoration implementation
+- [`frame-decorations.md`](frame-decorations.md) — frame decoration implementation
 - [`keyboard-mappings.md`](keyboard-mappings.md) — keybinding reference
 - [`fixplan.md`](fixplan.md) — EWMH/ICCCM compliance fixes
 - [`wontdo.md`](wontdo.md) — compositing and Wayland rationale

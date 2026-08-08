@@ -105,7 +105,7 @@ PapyrWM/
 │   ├── cyclic-width.md           # Cyclic width ratios feature doc
 │   ├── dependencies.md           # Dependency reference
 │   ├── fixplan.md                # Enhancement & fix plan
-│   ├── implementation_plan.md    # Frame system: reparenting, buttons, checkerboard
+│   ├── frame-decorations.md      # Frame system: reparenting, buttons, checkerboard
 │   ├── keyboard-mappings.md      # Keybinding & mouse reference
 │   ├── lessons.md                # Bugs discovered, root causes, fixes
 │   ├── margins.md                # Gap & border documentation
