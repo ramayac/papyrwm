@@ -57,12 +57,52 @@ This document outlines a detailed, step-by-step remediation plan to address conc
   - Keep transient/dialog windows floating above their parent window centered on screen rather than inserting them into `wm.Windows`.
 * **Done:** `isTransient()` check in MapRequest; transient windows mapped floating.
 
-### 2.4 Multi-Monitor & Resolution Hotplugging
+### 2.4 Multi-Monitor & Resolution Hotplugging ✅
 * **Problem:** Screen resolution is queried once at WM startup.
 * **Impact:** Plugging in an external monitor or changing VM resolution leaves screen dimensions outdated and breaks window positioning.
 * **Fix:**
   - Listen for XRandR `RRScreenChangeNotify` events.
   - Dynamically update `wm.ScreenWidth` and `wm.ScreenHeight` and trigger `Relayout()`.
+* **Done:** Root window `ConfigureNotify` listener (triggered by RandR changes) updates screen dimensions and relayouts.
+
+### 2.5 EWMH `_NET_WM_STATE_FULLSCREEN` Support ✅
+* **Problem:** Applications cannot toggle fullscreen mode (F11 in browsers, video players).
+* **Fix:** Intern `_NET_WM_STATE` and `_NET_WM_STATE_FULLSCREEN` atoms. Handle `_NET_WM_STATE` ClientMessage events.
+* **Done:** `handleNetWMState()` wired; atoms interned at startup.
+
+### 2.6 `sendDeleteWindow` Atom Decoding Bug ✅
+* **Problem:** `WM_DELETE_WINDOW` was never detected due to byte-level iteration over a 32-bit atom property. Every close request force-killed the client.
+* **Fix:** Decode `reply.Value` with `xgb.Get32` in 4-byte strides, respecting `reply.Format == 32`.
+* **Done:** See [`lessons.md#8`](lessons.md).
+
+### 2.7 Double Frame Destruction on Window Removal ✅
+* **Problem:** `removeWindow()` and event handlers both called `destroyFrame()`, causing async BadWindow errors.
+* **Fix:** `removeWindow()` no longer touches frame state. Frame lifecycle ownership rests exclusively with the event handlers.
+* **Done:** See [`lessons.md#7b`](lessons.md).
+
+### 2.8 Graceful Quit with Timeout ✅
+* **Problem:** `Quit()` sent `WM_DELETE_WINDOW` and immediately called `os.Exit(0)` without waiting for windows to close.
+* **Fix:** Added 2-second timeout after sending close requests before killing the X connection.
+* **Done:** `time.Sleep(2 * time.Second)` added in `Quit()`.
+
+### 2.9 Configurable Mouse Bindings ✅
+* **Problem:** Mouse bindings (scroll-wheel, drag-to-reorder, click-to-focus) were hardcoded.
+* **Fix:** Added `ConfigMouse` struct with `scroll_right`, `scroll_left`, `drag_reorder`, `click_to_focus` fields. Defaults preserved.
+* **Done:** `config.go` → `ConfigMouse`, `main.go` → all mousebind.Connect calls reference `cfg.Mouse.*`.
+
+### 2.10 Config Validation ✅
+* **Problem:** Invalid colour strings and keybinding strings were silently accepted.
+* **Fix:** Colour strings validated via `parseHexColour` at load time; invalid values fall back to defaults with log warnings. Mouse binding defaults ensured for empty config values.
+* **Done:** `loadConfig()` now validates colours and mouse bindings.
+
+### 2.11 `--version` Flag ✅
+* **Fix:** Added `--version` flag printing "PapyrWM version 1.0.0".
+* **Done:** `main.go` flag definition and handler.
+
+### 2.12 Session Restore Exec Resolution ✅
+* **Problem:** Session restore used `strings.ToLower(WM_CLASS)` as the exec command — unreliable for apps where class ≠ binary name.
+* **Fix:** Added `resolveExec()` which tries `_NET_WM_PID` → `/proc/PID/comm`, falling back to `WM_CLASS` lowercased.
+* **Done:** `session.go` → `resolveExec()`.
 
 ---
 
@@ -86,14 +126,19 @@ This document outlines a detailed, step-by-step remediation plan to address conc
 * **Fix:** Abstract binary spawning into a mockable `Executor` interface so tests do not launch unexpected processes on the host machine.
 * **Done:** `Spawn` function hook on `PapyrWM` struct; tests set it to a no-op mock.
 
-### 4.2 Window Geometry Assertions in Integration Tests 🔲
+### 4.2 Go Race Detector in CI ✅
+* **Problem:** `make test` did not include `-race` flag.
+* **Fix:** Added `-race` to `go test` in Makefile. Added separate `make race` target. Added `go mod verify` target.
+* **Done:** Makefile updated.
+
+### 4.3 Window Geometry Assertions in Integration Tests 🔲
 * **Problem:** Integration tests only check if calling `Relayout()` runs without panicking.
 * **Fix:** Update `main_integration_test.go` to query window geometries via `win.GetGeometry()` and assert that:
   - Window X coordinates match calculated screen positions (`windowScreenX`).
   - Active and inactive window border pixels match config values.
   - Gaps and borders match configured pixel widths.
 
-### 4.3 Keybinding and Drag-to-Reorder Unit Tests 🔲
+### 4.4 Keybinding and Drag-to-Reorder Unit Tests 🔲
 * **Fix:** Add table-driven unit tests for input event dispatching and window reordering math in `main_test.go`.
 
 ---
@@ -106,6 +151,8 @@ This document outlines a detailed, step-by-step remediation plan to address conc
 4. ~~Step 4: Implement `WM_TRANSIENT_FOR` dialog floating.~~ ✅
 5. Step 5: Add process execution mocking and geometry assertions to `main_integration_test.go`. ✅ (mocking) / 🔲 (geometry assertions)
 6. Step 6: Update `README.md` and documentation with protocol and test updates. ✅
+7. Step 7: Implement `_NET_WM_STATE_FULLSCREEN` and XRandR hotplug. ✅
+8. Step 8: Fix `sendDeleteWindow` atom decoding bug, double-destroy, graceful quit, configurable mouse, session restore exec, config validation, `--version`, `ClearSession` reset, `defaultWidthRatios` rename. ✅
 
 ## See also
 

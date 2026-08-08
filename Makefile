@@ -3,7 +3,7 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration cover-integration
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration cover-integration verify race
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
@@ -34,7 +34,16 @@ build:
 
 test:
 	@echo "==> Running tests..."
-	go test -v -count=1 ./...
+	go test -v -count=1 -race ./...
+
+race:
+	@echo "==> Running race detector..."
+	go test -v -count=1 -race ./...
+
+verify:
+	@echo "==> Verifying Go module integrity..."
+	go mod verify
+	@echo "==> Module integrity OK."
 
 coverage:
 	@echo "==> Running tests with coverage..."

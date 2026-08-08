@@ -7,7 +7,7 @@ Windows are arranged in an infinite horizontal ribbon (1D strip). The
 "camera" pans to keep the focused window centered on screen — like scrolling
 through sheets of paper.
 
-- **Language:** Go 1.25+
+- **Language:** Go 1.24+
 - **Display protocol:** X11 (via `jezek/xgb` + `jezek/xgbutil`)
 - **Dependencies:** 2 external modules, 0 CGo
 
@@ -105,7 +105,7 @@ PapyrWM/
 │   ├── cyclic-width.md           # Cyclic width ratios feature doc
 │   ├── dependencies.md           # Dependency reference
 │   ├── fixplan.md                # Enhancement & fix plan
-│   ├── frame-decorations.md      # Frame system: reparenting, buttons, checkerboard
+│   ├── implementation_plan.md    # Frame system: reparenting, buttons, checkerboard
 │   ├── keyboard-mappings.md      # Keybinding & mouse reference
 │   ├── lessons.md                # Bugs discovered, root causes, fixes
 │   ├── margins.md                # Gap & border documentation

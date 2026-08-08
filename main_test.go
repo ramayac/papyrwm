@@ -1384,7 +1384,7 @@ func TestToggleWiderBackwardCompat(t *testing.T) {
 
 	oldIdx := wm.widthRatioIdx
 	wm.ToggleWider()
-	if wm.widthRatioIdx != (oldIdx+1)%len(widthRatios) {
+	if wm.widthRatioIdx != (oldIdx+1)%len(defaultWidthRatios) {
 		t.Errorf("ToggleWider should advance widthRatioIdx")
 	}
 }
@@ -1638,8 +1638,8 @@ func TestWidthRatiosEmptySliceConfig(t *testing.T) {
 	ratios := wm.widthRatios()
 	// Empty slice has len==0, so widthRatios() falls back to package-level defaults.
 	// This matches loadConfig's guard: if len==0, defaults are used.
-	if len(ratios) != len(widthRatios) {
-		t.Errorf("empty config slice should fall back to %d defaults, got %d", len(widthRatios), len(ratios))
+	if len(ratios) != len(defaultWidthRatios) {
+		t.Errorf("empty config slice should fall back to %d defaults, got %d", len(defaultWidthRatios), len(ratios))
 	}
 }
 
@@ -1983,6 +1983,11 @@ func TestRemoveWindowLastElementClamp(t *testing.T) {
 }
 
 func TestRemoveWindowClearsFrameState(t *testing.T) {
+	// removeWindow no longer touches Frame/Frames/frameToClient.
+	// Frame destruction is handled by the DestroyNotify/UnmapNotify event
+	// handlers in the event loop. removeWindow ONLY manages wm.Windows
+	// and its associated winWidthRatioIdx.
+	// This test verifies removeWindow does NOT touch frame state.
 	wm := newTestWM([]xproto.Window{1, 2}, 0)
 	wm.Frames = map[xproto.Window]*Frame{
 		1: {FrameID: 101, ClientID: 1},
@@ -1993,19 +1998,18 @@ func TestRemoveWindowClearsFrameState(t *testing.T) {
 		102: 2,
 	}
 
-	// removeWindow calls destroyFrame which needs X, so mock the destroy.
-	// Actually, removeWindow calls wm.destroyFrame which calls xproto.ReparentWindow.
-	// We can't call that without X. But removeWindow itself is testable if destroyFrame
-	// is guarded. Let's check: destroyFrame checks xDead first.
-	// xDead is false by default, so it would try to call X.
-	// We need to mark xDead true to test the removal path without X.
-	wm.xDead.Store(true)
 	wm.removeWindow(1)
-	if _, ok := wm.Frames[1]; ok {
-		t.Error("Frames[1] should be deleted")
+
+	// Frames map is NOT touched by removeWindow (handled by event handlers).
+	if _, ok := wm.Frames[1]; !ok {
+		t.Error("Frames[1] should still exist (event handlers clean up frames)")
 	}
-	if _, ok := wm.frameToClient[101]; ok {
-		t.Error("frameToClient[101] should be deleted")
+	if _, ok := wm.frameToClient[101]; !ok {
+		t.Error("frameToClient[101] should still exist (event handlers clean up frameToClient)")
+	}
+	// But window 1 should be removed from the Windows slice.
+	if len(wm.Windows) != 1 || wm.Windows[0] != 2 {
+		t.Errorf("Windows should be [2], got %v", wm.Windows)
 	}
 }
 
