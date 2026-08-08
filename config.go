@@ -43,21 +43,24 @@ type ConfigMouse struct {
 
 // Config is the top-level configuration loaded from config.json.
 type Config struct {
-	Gap         int          `json:"gap"`
-	BorderWidth int          `json:"border_width"`
-	WidthRatios []float64    `json:"width_ratios"`
-	Colors      ConfigColors `json:"colors"`
-	Keys        ConfigKeys   `json:"keys"`
-	Mouse       ConfigMouse  `json:"mouse"`
-	Terminals   []string     `json:"terminals"`
+	Gap                 int          `json:"gap"`
+	BorderWidth         int          `json:"border_width"`
+	WidthRatios         []float64    `json:"width_ratios"`
+	AnimationDurationMs int          `json:"animation_duration_ms"`
+	Colors              ConfigColors `json:"colors"`
+	Keys                ConfigKeys   `json:"keys"`
+	Mouse               ConfigMouse  `json:"mouse"`
+	Terminals           []string     `json:"terminals"`
+	Runners             []string     `json:"runners"`
 }
 
 // DefaultConfig returns a sensible built-in configuration.
 func DefaultConfig() Config {
 	return Config{
-		Gap:         16,
-		BorderWidth: 3,
-		WidthRatios: []float64{0.25, 0.333, 0.50, 0.75},
+		Gap:                 16,
+		BorderWidth:         3,
+		WidthRatios:         []float64{0.25, 0.333, 0.50, 0.75},
+		AnimationDurationMs: 180,
 		Colors: ConfigColors{
 			Background:     "000000",
 			BorderActive:   "FFD700",
@@ -82,6 +85,7 @@ func DefaultConfig() Config {
 			ClickToFocus: "1",
 		},
 		Terminals: []string{"konsole", "st", "alacritty", "xterm"},
+		Runners:   []string{"dmenu_run", "rofi -show run", "wofi --show drun"},
 	}
 }
 
@@ -118,6 +122,21 @@ func loadConfig() Config {
 	if len(cfg.WidthRatios) == 0 {
 		cfg.WidthRatios = []float64{0.25, 0.333, 0.50, 0.75}
 	}
+	// Validate width ratios: must be in (0.0, 1.0].
+	for i, r := range cfg.WidthRatios {
+		if r <= 0.0 || r > 1.0 {
+			log.Printf("Invalid width_ratios[%d]=%.2f — must be in (0.0, 1.0]. Using defaults.", i, r)
+			cfg.WidthRatios = []float64{0.25, 0.333, 0.50, 0.75}
+			break
+		}
+	}
+	// Ensure animation duration is reasonable.
+	if cfg.AnimationDurationMs < 0 {
+		cfg.AnimationDurationMs = 0
+	}
+	if cfg.AnimationDurationMs > 5000 {
+		cfg.AnimationDurationMs = 5000
+	}
 	// Validate colour strings.
 	if _, err := parseHexColour(cfg.Colors.Background); err != nil {
 		log.Printf("Invalid config colours.background: %q — using default", cfg.Colors.Background)
@@ -143,6 +162,10 @@ func loadConfig() Config {
 	}
 	if cfg.Mouse.ClickToFocus == "" {
 		cfg.Mouse.ClickToFocus = "1"
+	}
+	// Ensure runners has sensible defaults.
+	if len(cfg.Runners) == 0 {
+		cfg.Runners = []string{"dmenu_run", "rofi -show run", "wofi --show drun"}
 	}
 	log.Println("Loaded config.json")
 	return cfg

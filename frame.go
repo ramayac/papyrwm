@@ -97,7 +97,20 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 		}
 	}).Connect(wm.X, frameID)
 
-	// 6. Expose handler — redraw decorations when frame is exposed.
+	// 6. Set _NET_FRAME_EXTENTS so apps (esp. GTK CSD) know the frame border size.
+	if wm.netFrameExtentsAtom != 0 {
+		left, right, top, bottom := uint32(bs), uint32(bs), uint32(bs), uint32(bs)
+		extents := []uint32{left, right, top, bottom}
+		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, frameID,
+			wm.netFrameExtentsAtom, xproto.AtomCardinal, 32, 4, []byte{
+				byte(extents[0]), byte(extents[0] >> 8), byte(extents[0] >> 16), byte(extents[0] >> 24),
+				byte(extents[1]), byte(extents[1] >> 8), byte(extents[1] >> 16), byte(extents[1] >> 24),
+				byte(extents[2]), byte(extents[2] >> 8), byte(extents[2] >> 16), byte(extents[2] >> 24),
+				byte(extents[3]), byte(extents[3] >> 8), byte(extents[3] >> 16), byte(extents[3] >> 24),
+			})
+	}
+
+	// 7. Expose handler — redraw decorations when frame is exposed.
 	xevent.ExposeFun(func(X *xgbutil.XUtil, e xevent.ExposeEvent) {
 		active := wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) &&
 			wm.Windows[wm.FocusIdx] == f.ClientID
@@ -205,40 +218,59 @@ var framePattern = [8]byte{
 	0b00010001, // row 7:    █   █
 }
 
-// drawCheckerboard fills a region by tiling the framePattern bitmap.
-// The region is first filled with 'bg', then 'col' pixels are drawn
-// where the pattern bit is 1. This makes the checkerboard self-contained
-// and independent of the window's BackPixel attribute.
+// drawCheckerboard fills a region with the checkerboard pattern using X11 stipple fill.
+// This is a single X11 call per region — a massive improvement over the old
+// per-pixel rectangle approach (which generated ~60K rectangles per redraw at 60fps).
 func (wm *PapyrWM) drawCheckerboard(drawable xproto.Window, x, y int16, w, h uint16, col, bg uint32) {
-	// Fill the entire region with the background colour first.
-	gcBg := wm.gcSolid(drawable, bg)
-	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(drawable), gcBg, []xproto.Rectangle{
-		{X: x, Y: y, Width: w, Height: h},
-	})
-	xproto.FreeGC(wm.X.Conn(), gcBg)
-
-	// Now draw the set-bit squares in the foreground colour on top.
-	var rects []xproto.Rectangle
-	pw := 8 // pattern width in pixels
-	ph := len(framePattern)
-	for row := y; row < y+int16(h); row++ {
-		py := int(row-y) % ph
-		pat := framePattern[py]
-		for colX := x; colX < x+int16(w); colX++ {
-			px := int(colX-x) % pw
-			if (pat>>(7-px))&1 == 1 {
-				rects = append(rects, xproto.Rectangle{
-					X: colX, Y: row, Width: 1, Height: 1,
-				})
-			}
-		}
-	}
-	if len(rects) == 0 {
+	if wm.stipplePixmap == 0 {
 		return
 	}
 	gc := wm.gcSolid(drawable, col)
 	defer xproto.FreeGC(wm.X.Conn(), gc)
-	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(drawable), gc, rects)
+
+	// Set up stipple fill: foreground=col, background=bg, stipple=pattern pixmap.
+	xproto.ChangeGC(wm.X.Conn(), gc,
+		xproto.GcBackground|xproto.GcStipple|xproto.GcFillStyle,
+		[]uint32{bg, uint32(wm.stipplePixmap), xproto.FillStyleStippled})
+
+	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(drawable), gc, []xproto.Rectangle{
+		{X: x, Y: y, Width: w, Height: h},
+	})
+}
+
+// initStipple creates a reusable depth-1 8×8 pixmap containing the
+// checkerboard pattern. It is created once at startup and reused across
+// all frame redraws.
+func (wm *PapyrWM) initStipple() {
+	stipple, err := xproto.NewPixmapId(wm.X.Conn())
+	if err != nil {
+		wm.debugf("initStipple: NewPixmapId failed: %v", err)
+		return
+	}
+	xproto.CreatePixmap(wm.X.Conn(), 1, stipple, xproto.Drawable(wm.X.RootWin()), 8, 8)
+
+	gc, _ := xproto.NewGcontextId(wm.X.Conn())
+	xproto.CreateGC(wm.X.Conn(), gc, xproto.Drawable(stipple),
+		xproto.GcForeground|xproto.GcBackground, []uint32{1, 0})
+	defer xproto.FreeGC(wm.X.Conn(), gc)
+
+	// Draw the 8x8 framePattern into the stipple pixmap (bit=1 where pattern is set).
+	var rects []xproto.Rectangle
+	for row := 0; row < 8; row++ {
+		pat := framePattern[row]
+		for col := 0; col < 8; col++ {
+			if (pat>>(7-col))&1 == 1 {
+				rects = append(rects, xproto.Rectangle{
+					X: int16(col), Y: int16(row), Width: 1, Height: 1,
+				})
+			}
+		}
+	}
+	if len(rects) > 0 {
+		xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(stipple), gc, rects)
+	}
+	wm.stipplePixmap = stipple
+	wm.debugf("initStipple: created depth-1 8×8 stipple pixmap 0x%x", stipple)
 }
 
 // redrawFrame fills the exposed frame border strips with a checkerboard

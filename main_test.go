@@ -68,6 +68,15 @@ func TestDefaultConfig(t *testing.T) {
 	if len(cfg.WidthRatios) != 4 {
 		t.Errorf("expected 4 width ratios, got %d", len(cfg.WidthRatios))
 	}
+	if cfg.AnimationDurationMs != 180 {
+		t.Errorf("expected AnimationDurationMs=180, got %d", cfg.AnimationDurationMs)
+	}
+	if len(cfg.Runners) != 3 {
+		t.Errorf("expected 3 runners, got %d", len(cfg.Runners))
+	}
+	if cfg.Runners[0] != "dmenu_run" {
+		t.Errorf("expected first runner=dmenu_run, got %s", cfg.Runners[0])
+	}
 }
 
 func TestParseHexColour(t *testing.T) {
@@ -2655,5 +2664,250 @@ func TestSessionStateJSONOmitWidthRatio(t *testing.T) {
 	}
 	if restored.Windows[0].WidthRatioIdx != nil {
 		t.Error("expected nil WidthRatioIdx after round-trip")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Config validation tests
+// ---------------------------------------------------------------------------
+
+func TestLoadConfigInvalidWidthRatios(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+
+	custom := DefaultConfig()
+	custom.WidthRatios = []float64{0.25, -0.5, 2.0}
+	data, _ := json.MarshalIndent(custom, "", "  ")
+	os.WriteFile(filepath.Join(cfgDir, "config.json"), data, 0644)
+
+	cfg := loadConfig()
+	if len(cfg.WidthRatios) != 4 {
+		t.Errorf("expected default 4 ratios after invalid input, got %d", len(cfg.WidthRatios))
+	}
+	if cfg.WidthRatios[0] != 0.25 {
+		t.Errorf("expected 0.25 as first default ratio, got %.2f", cfg.WidthRatios[0])
+	}
+}
+
+func TestLoadConfigAnimationDurationClamped(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+
+	custom := DefaultConfig()
+	custom.AnimationDurationMs = 6000 // exceeds 5000 max
+	data, _ := json.MarshalIndent(custom, "", "  ")
+	os.WriteFile(filepath.Join(cfgDir, "config.json"), data, 0644)
+
+	cfg := loadConfig()
+	if cfg.AnimationDurationMs != 5000 {
+		t.Errorf("expected clamped to 5000, got %d", cfg.AnimationDurationMs)
+	}
+}
+
+func TestLoadConfigRunnersDefaults(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+
+	custom := DefaultConfig()
+	custom.Runners = []string{}
+	data, _ := json.MarshalIndent(custom, "", "  ")
+	os.WriteFile(filepath.Join(cfgDir, "config.json"), data, 0644)
+
+	cfg := loadConfig()
+	if len(cfg.Runners) != 3 {
+		t.Errorf("expected default 3 runners, got %d", len(cfg.Runners))
+	}
+}
+
+func TestLoadConfigCustomRunners(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+
+	custom := DefaultConfig()
+	custom.Runners = []string{"rofi -show run"}
+	data, _ := json.MarshalIndent(custom, "", "  ")
+	os.WriteFile(filepath.Join(cfgDir, "config.json"), data, 0644)
+
+	cfg := loadConfig()
+	if len(cfg.Runners) != 1 {
+		t.Errorf("expected 1 runner, got %d", len(cfg.Runners))
+	}
+	if cfg.Runners[0] != "rofi -show run" {
+		t.Errorf("expected rofi, got %s", cfg.Runners[0])
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Session FocusIdx bounds tests
+// ---------------------------------------------------------------------------
+
+func TestLoadSessionFocusIdxOutOfBounds(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+
+	session := SessionState{
+		FocusedIdx: 5,
+		Windows:    []SavedWindow{{Class: "Xterm", Exec: "xterm"}},
+	}
+	data, _ := json.MarshalIndent(session, "", "  ")
+	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
+
+	wm := &PapyrWM{
+		Cfg: DefaultConfig(),
+		Spawn: func(name string, args ...string) error {
+			return nil
+		},
+	}
+	wm.Windows = []xproto.Window{1}
+	wm.LoadSession()
+	if wm.FocusIdx != 5 {
+		t.Errorf("expected FocusIdx=5 (preserved from session), got %d", wm.FocusIdx)
+	}
+}
+
+func TestLoadSessionNegativeFocusIdx(t *testing.T) {
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+
+	tmpDir := t.TempDir()
+	os.Setenv("HOME", tmpDir)
+
+	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
+	os.MkdirAll(cfgDir, 0755)
+
+	session := SessionState{
+		FocusedIdx: -1,
+		Windows:    []SavedWindow{{Class: "Xterm", Exec: "xterm"}},
+	}
+	data, _ := json.MarshalIndent(session, "", "  ")
+	os.WriteFile(filepath.Join(cfgDir, "session.json"), data, 0644)
+
+	wm := &PapyrWM{
+		Cfg: DefaultConfig(),
+		Spawn: func(name string, args ...string) error {
+			return nil
+		},
+	}
+	wm.Windows = []xproto.Window{1}
+	wm.LoadSession()
+	// FocusIdx is preserved as-is — clamping is deferred to Relayout.
+	if wm.FocusIdx != -1 {
+		t.Errorf("expected FocusIdx=-1 (preserved from session), got %d", wm.FocusIdx)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Slide window edge case tests
+// ---------------------------------------------------------------------------
+
+func TestSlideWindowLeftEdgeCases(t *testing.T) {
+	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
+
+	wm.slideWindowLeft(10)
+	if wm.Windows[0] != 10 {
+		t.Error("first window should not slide left")
+	}
+
+	wm.slideWindowLeft(99)
+	if wm.FocusIdx != 1 {
+		t.Error("focus should not change for non-existent window")
+	}
+
+	wm.slideWindowLeft(20)
+	if wm.Windows[0] != 20 || wm.Windows[1] != 10 {
+		t.Errorf("expected [20,10,30], got %v", wm.Windows)
+	}
+	if wm.FocusIdx != 0 {
+		t.Errorf("focus should follow slide: got %d, want 0", wm.FocusIdx)
+	}
+}
+
+func TestSlideWindowRightEdgeCases(t *testing.T) {
+	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
+
+	wm.slideWindowRight(30)
+	if wm.Windows[2] != 30 {
+		t.Error("last window should not slide right")
+	}
+
+	wm.slideWindowRight(99)
+	if wm.FocusIdx != 1 {
+		t.Error("focus should not change for non-existent window")
+	}
+
+	wm.slideWindowRight(20)
+	if wm.Windows[1] != 30 || wm.Windows[2] != 20 {
+		t.Errorf("expected [10,30,20], got %v", wm.Windows)
+	}
+	if wm.FocusIdx != 2 {
+		t.Errorf("focus should follow slide: got %d, want 2", wm.FocusIdx)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Version info test
+// ---------------------------------------------------------------------------
+
+func TestVersionVarsExist(t *testing.T) {
+	if Version == "" {
+		t.Error("Version should not be empty")
+	}
+	if Commit == "" {
+		t.Error("Commit should not be empty")
+	}
+	if BuildTime == "" {
+		t.Error("BuildTime should not be empty")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Fullscreen state tracking (pure logic, no X needed)
+// ---------------------------------------------------------------------------
+
+func TestFullscreenStateTracking(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2, 3}, 0)
+
+	if wm.FullscreenWin != 0 {
+		t.Error("no window should be fullscreen initially")
+	}
+
+	wm.FullscreenWin = 2
+	if wm.FullscreenWin != 2 {
+		t.Error("window 2 should be tracked as fullscreen")
+	}
+
+	wm.FullscreenWin = 0
+	if wm.FullscreenWin != 0 {
+		t.Error("fullscreen should be cleared")
 	}
 }

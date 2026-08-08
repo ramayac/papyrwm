@@ -70,21 +70,21 @@ Key names follow [X11 keysym names](https://www.cl.cam.ac.uk/~mgk25/ucs/keysyms.
 
 ### Hardcoded fallbacks
 
-Some bindings have hardcoded fallback logic that cannot be changed in `config.json`:
+The terminal list and runner list are both configurable in `config.json`.
 
-| Behaviour | Details |
-|---|---|
-| **Terminal fallback list** | If the configured terminal isn't found, tries `konsole` → `st` → `alacritty` → `xterm` |
-| **Runner fallback list** | Tries `dmenu_run` → `rofi -show run` → `wofi --show drun` |
+| Behaviour | Config key | Details |
+|---|---|---|
+| **Terminal fallback list** | `terminals` | Configurable list, defaults to `konsole` → `st` → `alacritty` → `xterm` |
+| **Runner fallback list** | `runners` | Configurable list, defaults to `dmenu_run` → `rofi -show run` → `wofi --show drun` |
 
-The keybinding itself is configurable, but the list of fallback binaries is not.
+The keybinding itself is always configurable.
 
 ---
 
 ## Mouse bindings
 
-Mouse bindings are **hardcoded** in `main.go` and cannot be changed in
-`config.json`. They use X11 button numbers:
+Mouse bindings are **configurable** via the `mouse` section in `config.json`.
+For keybinding syntax details, see above.
 
 | Button number | Physical action |
 |---|---|

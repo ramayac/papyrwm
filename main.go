@@ -27,6 +27,13 @@ import (
 	"papyrwm/anim"
 )
 
+// Version information injected at build time via -ldflags.
+var (
+	Version   = "dev"
+	Commit    = "unknown"
+	BuildTime = "unknown"
+)
+
 // ---------------------------------------------------------------------------
 // Window manager
 // ---------------------------------------------------------------------------
@@ -46,6 +53,12 @@ type PapyrWM struct {
 	eventHooksAttached     map[xproto.Window]bool
 	Frames                 map[xproto.Window]*Frame        // clientID -> Frame
 	frameToClient          map[xproto.Window]xproto.Window // frameID -> clientID
+
+	// Fullscreen state.
+	FullscreenWin xproto.Window // window currently in fullscreen (0 if none)
+
+	// Stipple pixmap for checkerboard pattern (created once at startup).
+	stipplePixmap xproto.Pixmap
 
 	// Parsed colours (populated from Cfg on startup).
 	BgColor        uint32
@@ -70,8 +83,15 @@ type PapyrWM struct {
 	wmProtocolsAtom          xproto.Atom
 	wmDeleteWindowAtom       xproto.Atom
 	wmTakeFocusAtom          xproto.Atom
+	wmStateAtom              xproto.Atom
 	netWMStateAtom           xproto.Atom
 	netWMStateFullscreenAtom xproto.Atom
+	netFrameExtentsAtom      xproto.Atom
+	netDesktopViewportAtom   xproto.Atom
+	netWorkareaAtom          xproto.Atom
+	netDesktopGeometryAtom   xproto.Atom
+	netCurrentDesktopAtom    xproto.Atom
+	netNumberOfDesktopsAtom  xproto.Atom
 	animTickAtom             xproto.Atom
 
 	// Connection health — set atomically when the X server disconnects.
@@ -114,7 +134,7 @@ func main() {
 	flag.Parse()
 
 	if *versionFlag {
-		fmt.Println("PapyrWM version 1.0.0")
+		fmt.Printf("PapyrWM %s (commit %s, built %s)\n", Version, Commit, BuildTime)
 		os.Exit(0)
 	}
 
@@ -190,8 +210,15 @@ func main() {
 	wm.wmProtocolsAtom = internAtom(X, "WM_PROTOCOLS")
 	wm.wmDeleteWindowAtom = internAtom(X, "WM_DELETE_WINDOW")
 	wm.wmTakeFocusAtom = internAtom(X, "WM_TAKE_FOCUS")
+	wm.wmStateAtom = internAtom(X, "WM_STATE")
 	wm.netWMStateAtom = internAtom(X, "_NET_WM_STATE")
 	wm.netWMStateFullscreenAtom = internAtom(X, "_NET_WM_STATE_FULLSCREEN")
+	wm.netFrameExtentsAtom = internAtom(X, "_NET_FRAME_EXTENTS")
+	wm.netDesktopViewportAtom = internAtom(X, "_NET_DESKTOP_VIEWPORT")
+	wm.netWorkareaAtom = internAtom(X, "_NET_WORKAREA")
+	wm.netDesktopGeometryAtom = internAtom(X, "_NET_DESKTOP_GEOMETRY")
+	wm.netCurrentDesktopAtom = internAtom(X, "_NET_CURRENT_DESKTOP")
+	wm.netNumberOfDesktopsAtom = internAtom(X, "_NET_NUMBER_OF_DESKTOPS")
 	wm.animTickAtom = internAtom(X, "PAPYRWM_ANIM_TICK")
 
 	// Set EWMH supported atoms and window manager name.
@@ -202,8 +229,22 @@ func main() {
 		"_NET_WM_NAME",
 		"_NET_WM_STATE",
 		"_NET_WM_STATE_FULLSCREEN",
+		"_NET_FRAME_EXTENTS",
+		"_NET_DESKTOP_VIEWPORT",
+		"_NET_WORKAREA",
+		"_NET_DESKTOP_GEOMETRY",
+		"_NET_CURRENT_DESKTOP",
+		"_NET_NUMBER_OF_DESKTOPS",
 	})
 	_ = ewmh.WmNameSet(X, X.RootWin(), "PapyrWM")
+
+	// Set basic desktop properties.
+	_ = xproto.ChangeProperty(X.Conn(), xproto.PropModeReplace, X.RootWin(),
+		wm.netNumberOfDesktopsAtom, xproto.AtomCardinal, 32, 1,
+		[]byte{1, 0, 0, 0})
+	_ = xproto.ChangeProperty(X.Conn(), xproto.PropModeReplace, X.RootWin(),
+		wm.netCurrentDesktopAtom, xproto.AtomCardinal, 32, 1,
+		[]byte{0, 0, 0, 0})
 
 	root := xwindow.New(X, X.RootWin())
 
@@ -284,13 +325,13 @@ func main() {
 					if wm.pendingRestoredWindows[matchedIdx].WidthRatioIdx != nil {
 						ratioIdx = *wm.pendingRestoredWindows[matchedIdx].WidthRatioIdx
 					}
-					wm.pendingRestoredWindows = append(wm.pendingRestoredWindows[:matchedIdx], wm.pendingRestoredWindows[matchedIdx+1:]...)
-				} else {
-					if wm.pendingRestoredWindows[0].WidthRatioIdx != nil {
-						ratioIdx = *wm.pendingRestoredWindows[0].WidthRatioIdx
-					}
-					wm.pendingRestoredWindows = wm.pendingRestoredWindows[1:]
+					// Remove only the matched entry — never fall back to sequential pop.
+					wm.pendingRestoredWindows = append(
+						wm.pendingRestoredWindows[:matchedIdx],
+						wm.pendingRestoredWindows[matchedIdx+1:]...)
 				}
+				// If no WM_CLASS match, keep default ratio and leave entry in queue
+				// for a future window that does match.
 			}
 			wm.winWidthRatioIdx[e.Window] = ratioIdx
 		}
@@ -303,6 +344,17 @@ func main() {
 			wm.Frames[e.Window] = frame
 			wm.frameToClient[frame.FrameID] = e.Window
 		}
+
+		// Set WM_STATE to NormalState (ICCCM §4.1.3.1).
+		if wm.wmStateAtom != 0 {
+			stateData := []byte{1, 0, 0, 0, 0, 0, 0, 0} // NormalState=1, no icon window
+			_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, e.Window,
+				wm.wmStateAtom, wm.wmStateAtom, 32, 2, stateData)
+		}
+
+		// Ensure WM_DELETE_WINDOW is in the window's WM_PROTOCOLS.
+		wm.ensureWMDeleteWindow(e.Window)
+
 		wm.debugf("MapRequest: window=0x%x tiled at index=%d (total=%d)",
 			e.Window, idx, len(wm.Windows))
 
@@ -314,6 +366,14 @@ func main() {
 
 			xevent.UnmapNotifyFun(func(X *xgbutil.XUtil, ev xevent.UnmapNotifyEvent) {
 				wm.debugf("UnmapNotify: window=0x%x", ev.Window)
+				// Clear WM_STATE (ICCCM §4.1.3.1).
+				if wm.wmStateAtom != 0 {
+					_ = xproto.DeleteProperty(wm.X.Conn(), ev.Window, wm.wmStateAtom)
+				}
+				// Clear fullscreen state if this window was fullscreen.
+				if ev.Window == wm.FullscreenWin {
+					wm.FullscreenWin = 0
+				}
 				if f, ok := wm.Frames[ev.Window]; ok {
 					wm.destroyFrame(f)
 					delete(wm.Frames, ev.Window)
@@ -330,6 +390,10 @@ func main() {
 
 			xevent.DestroyNotifyFun(func(X *xgbutil.XUtil, ev xevent.DestroyNotifyEvent) {
 				wm.debugf("DestroyNotify: window=0x%x", ev.Window)
+				// Clear fullscreen state if this window was fullscreen.
+				if ev.Window == wm.FullscreenWin {
+					wm.FullscreenWin = 0
+				}
 				if f, ok := wm.Frames[ev.Window]; ok {
 					wm.destroyFrame(f)
 					delete(wm.Frames, ev.Window)
@@ -375,7 +439,7 @@ func main() {
 	// Runner
 	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: Runner (%s)", cfg.Keys.Runner)
-		for _, r := range []string{"dmenu_run", "rofi -show run", "wofi --show drun"} {
+		for _, r := range cfg.Runners {
 			parts := strings.Fields(r)
 			if err := wm.spawn(parts[0], parts[1:]...); err == nil {
 				log.Printf("Launched runner: %s", r)
@@ -535,6 +599,7 @@ func main() {
 	// 5. Startup
 	// -------------------------------------------------------------------
 
+	wm.initStipple()
 	wm.setupRootBackground()
 	wm.debugf("Startup: loading session")
 	wm.LoadSession()
@@ -622,7 +687,11 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 	wm.Relayout()
 
 	go func(gen int) {
-		tw := anim.New(currentCam, targetCam, 180*time.Millisecond, anim.EaseOutCubic)
+		animMs := wm.Cfg.AnimationDurationMs
+		if animMs < 0 {
+			animMs = 0
+		}
+		tw := anim.New(currentCam, targetCam, time.Duration(animMs)*time.Millisecond, anim.EaseOutCubic)
 		for range tw.C {
 			if wm.xDead.Load() {
 				return
@@ -752,25 +821,99 @@ func (wm *PapyrWM) sendDeleteWindow(winID xproto.Window) {
 func (wm *PapyrWM) handleNetWMState(e xevent.ClientMessageEvent) {
 	action := int(e.Data.Data32[0])
 	atom1 := xproto.Atom(e.Data.Data32[1])
-	// atom2 := xproto.Atom(e.Data.Data32[2]) // reserved for second property
-	source := int(e.Data.Data32[3])
+	atom2 := xproto.Atom(e.Data.Data32[2])
+	// source := int(e.Data.Data32[3]) // unused — reserved for future use
 
-	if atom1 == wm.netWMStateFullscreenAtom {
-		switch {
-		case action == 1 || (action == 2 && source == 0):
-			// _NET_WM_STATE_ADD (1) or _NET_WM_STATE_TOGGLE (2) from application
-			wm.debugf("_NET_WM_STATE: fullscreen ADD/TOGGLE on 0x%x", e.Window)
-		case action == 0 || (action == 2 && source != 0):
-			// _NET_WM_STATE_REMOVE (0) or _NET_WM_STATE_TOGGLE from pager
-			wm.debugf("_NET_WM_STATE: fullscreen REMOVE on 0x%x", e.Window)
+	if atom1 != wm.netWMStateFullscreenAtom && atom2 != wm.netWMStateFullscreenAtom {
+		return
+	}
+
+	toggleWin := e.Window
+
+	switch {
+	case action == 1: // _NET_WM_STATE_ADD
+		wm.setFullscreen(toggleWin, true)
+	case action == 0: // _NET_WM_STATE_REMOVE
+		wm.setFullscreen(toggleWin, false)
+	case action == 2: // _NET_WM_STATE_TOGGLE
+		wm.setFullscreen(toggleWin, toggleWin != wm.FullscreenWin)
+	}
+}
+
+// setFullscreen toggles fullscreen state for a window.
+func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
+	if enable && wm.FullscreenWin == 0 {
+		wm.debugf("Fullscreen: enabling on 0x%x", winID)
+		wm.FullscreenWin = winID
+		// Hide all other windows.
+		for _, w := range wm.Windows {
+			if w != winID {
+				if f, ok := wm.Frames[w]; ok {
+					xproto.UnmapWindow(wm.X.Conn(), f.FrameID)
+				} else {
+					xproto.UnmapWindow(wm.X.Conn(), w)
+				}
+			}
+		}
+		wm.Relayout()
+	} else if !enable && wm.FullscreenWin == winID {
+		wm.debugf("Fullscreen: disabling on 0x%x", winID)
+		wm.FullscreenWin = 0
+		// Remap all other windows.
+		for _, w := range wm.Windows {
+			if w != winID {
+				if f, ok := wm.Frames[w]; ok {
+					xproto.MapWindow(wm.X.Conn(), f.FrameID)
+				}
+			}
+		}
+		wm.Relayout()
+	}
+}
+
+// ensureWMDeleteWindow adds WM_DELETE_WINDOW to the window's WM_PROTOCOLS
+// if it isn't already present, so the WM can gracefully close the client.
+func (wm *PapyrWM) ensureWMDeleteWindow(winID xproto.Window) {
+	if wm.xDead.Load() || wm.X == nil {
+		return
+	}
+	cookie := xproto.GetProperty(wm.X.Conn(), false, winID,
+		wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
+	reply, err := cookie.Reply()
+	if err != nil || reply == nil || reply.Format != 32 {
+		// No protocols set — set WM_DELETE_WINDOW.
+		wm.debugf("ensureWMDeleteWindow: 0x%x has no WM_PROTOCOLS — adding WM_DELETE_WINDOW", winID)
+		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
+			wm.wmProtocolsAtom, xproto.AtomAtom, 32, 1,
+			[]byte{
+				byte(wm.wmDeleteWindowAtom), byte(wm.wmDeleteWindowAtom >> 8),
+				byte(wm.wmDeleteWindowAtom >> 16), byte(wm.wmDeleteWindowAtom >> 24),
+			})
+		return
+	}
+	// Check if WM_DELETE_WINDOW is already present.
+	for i := 0; i+4 <= len(reply.Value); i += 4 {
+		if xproto.Atom(xgb.Get32(reply.Value[i:])) == wm.wmDeleteWindowAtom {
+			return // already present
 		}
 	}
+	// Append WM_DELETE_WINDOW to existing protocols.
+	wm.debugf("ensureWMDeleteWindow: 0x%x missing WM_DELETE_WINDOW — appending", winID)
+	newData := append(reply.Value,
+		byte(wm.wmDeleteWindowAtom), byte(wm.wmDeleteWindowAtom>>8),
+		byte(wm.wmDeleteWindowAtom>>16), byte(wm.wmDeleteWindowAtom>>24))
+	_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
+		wm.wmProtocolsAtom, xproto.AtomAtom, 32, uint32(len(newData)/4), newData)
 }
 
 // Quit saves the current session, closes all managed windows gracefully
 // with a timeout, and exits PapyrWM cleanly.
 func (wm *PapyrWM) Quit() {
 	wm.debugf("Quit: saving session then shutting down")
+	// Clear fullscreen state first so all windows are remapped before close.
+	if wm.FullscreenWin != 0 {
+		wm.setFullscreen(wm.FullscreenWin, false)
+	}
 	wm.SaveSession()
 	log.Println("Quitting PapyrWM…")
 

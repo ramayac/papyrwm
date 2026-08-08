@@ -7,9 +7,10 @@ Windows are arranged in an infinite horizontal ribbon (1D strip). The
 "camera" pans to keep the focused window centered on screen — like scrolling
 through sheets of paper.
 
-- **Language:** Go 1.24+
+- **Language:** Go 1.26+
 - **Display protocol:** X11 (via `jezek/xgb` + `jezek/xgbutil`)
 - **Dependencies:** 2 external modules, 0 CGo
+- **License:** MIT
 
 ## Wiki/Documentation
 There is a `wiki/` folder with design notes, evaluation of Wayland, and other documentation, basically all documentation lives there, feel free to add insights after big blunders or work. YOU keep the wiki up to date, not me. I will only update the wiki if I make a big change that breaks something.
@@ -17,48 +18,56 @@ There is a `wiki/` folder with design notes, evaluation of Wayland, and other do
 ## Architecture
 
 ```
-main.go                       (~400 lines)
-├── PapyrWM struct            (core WM state)
-├── main()                    (X connection, event loop, keybinding wiring)
-├── Navigation                (ScrollRight, ScrollLeft, animateTo)
-├── Startup                   (setupRootBackground, runAutostart, LoadSession)
-├── spawn / buildSpawnEnv     (clean environment for child processes)
-├── removeWindow              (slice management)
-└── consumePendingRatio       (session width-ratio matching)
+main.go                       (~550 lines)
+├── Version var                   (injected via -ldflags at build time)
+├── PapyrWM struct                (core WM state + FullscreenWin + stipplePixmap)
+├── main()                        (X connection, event loop, keybinding wiring)
+├── Navigation                    (ScrollRight, ScrollLeft, animateTo)
+├── Fullscreen                    (handleNetWMState, setFullscreen)
+├── Protocol helpers              (ensureWMDeleteWindow, sendDeleteWindow)
+├── Startup                       (setupRootBackground, initStipple, runAutostart, LoadSession)
+├── spawn / buildSpawnEnv         (clean environment for child processes)
+├── removeWindow                  (slice management)
+├── Quit / ClearSession          (lifecycle management)
+└── debugf                        (thread-safe debug logging)
 
-config.go                     (~100 lines)
-├── Config / ConfigColors / ConfigKeys types
+config.go                     (~170 lines)
+├── Config / ConfigColors / ConfigKeys / ConfigMouse types
 ├── DefaultConfig()
 ├── loadConfig() / configDir()
 └── parseHexColour()             (prepends 0xFF alpha for 32-bit visuals)
 
-frame.go                      (~275 lines)
+frame.go                      (~330 lines)
 ├── Frame struct                 (FrameID, ClientID, Minimized)
 ├── framePattern [8]byte         (checkerboard texture — edit to customise)
-├── createFrame()                (create frame window, reparent client, wire events)
+├── createFrame()                (create frame window, reparent client, wire events, set _NET_FRAME_EXTENTS)
 ├── destroyFrame()               (reparent client to root, destroy frame)
 ├── resizeFrame()                (move/resize frame + reposition client)
 ├── redrawFrame()                (draw checkerboard + 4 button icons)
-├── drawCheckerboard()           (tile framePattern via PolyFillRectangle)
+├── drawCheckerboard()           (single X11 stipple fill — ~60x faster than per-pixel rectangles)
+├── initStipple()                (create reusable depth-1 8×8 stipple pixmap)
 ├── drawMinimizeIcon()           (dash via PolyFillRectangle)
 ├── drawCloseIcon()              (X via PolySegment)
 ├── drawLeftIcon/RightIcon()     (arrows via PolySegment)
 ├── gcSolid()                    (helper: GC with foreground colour)
 └── toggleMinimize() / frameForIndex()
 
-layout.go                     (~225 lines)
+layout.go                     (~280 lines)
 ├── computeWinWidth / CycleWidth  (cyclic width ratios: 25%→33%→50%→75%)
 ├── ToggleWider                   (deprecated alias for CycleWidth)
 ├── windowWidth / windowStripWidth / ribbonX (per-window dynamic ribbon geometry)
 ├── Layout helpers                 (stripWidth, cameraX, windowScreenX — pure math)
+├── Fullscreen support             (Relayout handles fullscreenWin specially)
+├── EWMH desktop hints             (setEWMHDesktopHints: viewport, workarea, geometry)
 ├── findWindowIndexAt()
-├── focusWindow()                  (ICCCM WM_TAKE_FOCUS compliance)
+├── focusWindow()                  (ICCCM WM_TAKE_FOCUS + WM_STATE compliance)
 └── Relayout()                     (applies positions/borders via X protocol)
 
-session.go                    (~100 lines)
+session.go                    (~110 lines)
 ├── SavedWindow / SessionState types
 ├── SaveSession()              (saves WM_CLASS + exec + width ratios)
-└── LoadSession()              (restores via pendingRestoredWindows queue)
+├── LoadSession()              (restores via WM_CLASS matching with bounds-checked FocusIdx)
+└── resolveExec()              (_NET_WM_PID → /proc/PID/comm fallback)
 
 anim/
 └── anim.go                   (zero-dependency float64 tween engine)
@@ -76,29 +85,36 @@ anim/
 | Camera model | `cameraX()` centers focused window; animation interpolates between positions |
 | Animation engine | Internal `anim/` package — 0 deps, testable, reusable for zoom/flip/pan |
 | Reparenting WM | Each client wrapped in a frame window with 8px border, checkerboard texture, corner buttons |
+| Stipple fill | Checkerboard drawn via single X11 stipple fill — replaces ~60K per-pixel rectangles per redraw |
 | Native X11 drawing | `PolyFillRectangle`/`PolySegment` for icons — avoids `CopyPlane` depth mismatch |
-| Config as JSON | `~/.config/papyrwm/config.json` — gap, borders, colors, keybindings, terminals |
-| Session persistence | `~/.config/papyrwm/session.json` — WM_CLASS + exec + width ratios, restored on startup |
+| Config as JSON | `~/.config/papyrwm/config.json` — gap, borders, colors, keybindings, terminals, runners, animation |
+| Session persistence | `~/.config/papyrwm/session.json` — WM_CLASS + exec + width ratios, restored via WM_CLASS matching |
 | Autostart | `~/.config/papyrwm/autostart` — one command per line, `#` comments |
 | Environment sanitization | `buildSpawnEnv()` strips DISPLAY, WAYLAND_DISPLAY, D-Bus to prevent leaks |
-| No external runner | Uses `dmenu_run` / `rofi` / `wofi` — follows Unix philosophy |
+| No external runner | Uses `dmenu_run` / `rofi` / `wofi` — configurable via `runners` list, follows Unix philosophy |
+| Fullscreen support | `_NET_WM_STATE_FULLSCREEN` toggling with hide/show of other windows |
 
 ## File structure
 
 ```
 PapyrWM/
-├── main.go                       # Core WM (~450 lines)
-├── config.go                     # Config types & loading (~100 lines)
-├── layout.go                     # Layout math & Relayout (~225 lines)
-├── frame.go                      # Frame decorations (~275 lines)
-├── session.go                    # Session persistence (~79 lines)
+├── main.go                       # Core WM (~550 lines)
+├── config.go                     # Config types & loading (~170 lines)
+├── layout.go                     # Layout math & Relayout (~280 lines)
+├── frame.go                      # Frame decorations (~330 lines)
+├── session.go                    # Session persistence (~110 lines)
 ├── main_test.go                  # Unit tests
-├── main_integration_test.go      # Xvfb integration tests (6 tests)
+├── main_integration_test.go      # Xvfb integration tests (3 tests)
 ├── anim/
 │   ├── anim.go                   # Tween engine (~117 lines)
 │   └── anim_test.go              # Tween tests (9 tests)
+├── .github/
+│   └── workflows/
+│       └── ci.yml                # CI/CD pipeline
 ├── Makefile                      # Build, test, dev, coverage targets
 ├── go.mod / go.sum               # Go module
+├── LICENSE                       # MIT License
+├── CHANGELOG.md                  # Links to wiki for detailed history
 ├── wiki/
 │   ├── colors.md                 # Colour config reference
 │   ├── cursor.md                 # Mouse cursor documentation

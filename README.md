@@ -96,6 +96,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
   "gap": 16,
   "border_width": 3,
   "width_ratios": [0.25, 0.333, 0.50, 0.75],
+  "animation_duration_ms": 180,
   "colors": {
     "background": "000000",
     "border_active": "FFD700",
@@ -113,7 +114,14 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
     "clear_session": "Mod4-Shift-Delete",
     "close_window": "Mod4-Shift-c"
   },
-  "terminals": ["konsole", "st", "alacritty", "xterm"]
+  "mouse": {
+    "scroll_right": "Mod4-5",
+    "scroll_left": "Mod4-4",
+    "drag_reorder": "Mod4-1",
+    "click_to_focus": "1"
+  },
+  "terminals": ["konsole", "st", "alacritty", "xterm"],
+  "runners": ["dmenu_run", "rofi -show run", "wofi --show drun"]
 }
 ```
 
@@ -127,6 +135,22 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 
 xgbutil modifier syntax: `Mod4` = Super/Windows key, `Shift`, `Control`, `Mod1` = Alt.
 Key names are lowercase X11 keysym names (`h`, `l`, `Return`, `d`, `s`, etc.).
+
+### Runner fallback
+
+The `runners` list is tried in order when `Super+D` is pressed.
+The first launch command found in `$PATH` wins. Configure to your preference:
+
+```json
+{
+  "runners": ["dmenu_run", "rofi -show run"]
+}
+```
+
+### Animation duration
+
+`animation_duration_ms` controls the camera pan duration in milliseconds.
+Set to `0` for instant (no animation). Range: 0–5000.
 
 ### Terminal fallback
 
@@ -142,7 +166,11 @@ The first one found in `$PATH` wins. Common values:
 
 ## Autostart
 
-Create `~/.config/papyrwm/autostart` — one command per line, `#` for comments:
+Create `~/.config/papyrwm/autostart` — one command per line, `#` for comments.
+
+> **Security note:** The autostart file executes arbitrary commands with your
+> user privileges. Only add trusted applications. Do not source autostart
+> content from untrusted locations.
 
 ```bash
 # Launch a wallpaper setter
