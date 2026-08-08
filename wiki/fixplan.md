@@ -157,5 +157,5 @@ This document outlines a detailed, step-by-step remediation plan to address conc
 ## See also
 
 - [`lessons.md`](lessons.md) — bugs discovered, root causes, and fixes
-- [`implementation_plan.md`](implementation_plan.md) — frame decoration implementation
+- [`frame-decorations.md`](frame-decorations.md) — frame decoration implementation
 - [`paperwm-concepts.md`](paperwm-concepts.md) — concept evaluation and deferred features

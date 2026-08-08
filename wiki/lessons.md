@@ -3,11 +3,47 @@
 Bugs discovered, root causes, and fixes during PapyrWM development.
 Most recent first.
 
-> **Related:** [`fixplan.md`](fixplan.md) — planned fixes and enhancements · [`implementation_plan.md`](implementation_plan.md) — frame decoration design · [`colors.md`](colors.md) — colour parsing fix
+> **Related:** [`fixplan.md`](fixplan.md) — planned fixes and enhancements · [`frame-decorations.md`](frame-decorations.md) — frame decoration design · [`colors.md`](colors.md) — colour parsing fix
 
 ---
 
-## 8. `sendDeleteWindow` Atom Decoding: Never Iterated Bytes (2026-08-08)
+## Summary
+
+| # | Date | Bug / Issue | Root Cause | Fix |
+|---|---|---|---|---|
+| 1 | 2026-08-08 | `sendDeleteWindow` atom decoding | Iterated bytes over 32-bit atom property | `xgb.Get32` in 4-byte strides with `Format==32` guard |
+| 2 | 2026-08-08 | Double frame destruction | `removeWindow` + event handlers both calling `destroyFrame` | Frame lifecycle owned exclusively by event handlers |
+| 3 | 2026-08-06 | Slide buttons panned instead of reordering | Handlers called `ScrollLeft/Right` instead of swapping | `slideWindowLeft/Right` methods |
+| 4 | 2026-08-06 | Click-to-focus hit wrong window during animation | `cameraX()` re-queried per window in loop | Snapshot `cameraX()` once before the loop |
+| 5 | 2026-08-06 | Checkerboard fragile — relied on BackPixel | Only drew set bits; unset relied on window attribute | Fill bg first with `PolyFillRectangle`, then draw set bits |
+| 6 | 2026-08-06 | CopyPlane depth mismatch (BadMatch) | Depth-1 pixmap → depth-24 window | Native X11 primitives (`PolyFillRectangle`, `PolySegment`) |
+| 7 | 2026-08-06 | 32-bit visuals: transparent borders | 24-bit colour has alpha=0x00 on ARGB visuals | `parseHexColour` prepends `0xFF` alpha |
+| 8 | 2026-08-06 | Frame sub-windows vs direct drawing | Sub-windows had separate bg pixels, visual seams | Direct drawing + coordinate hit detection |
+| 9 | 2026-08-04 | Closing windows leaves empty ghost spaces | Unmap/Destroy hooks on root, not child windows | Per-window event hooks + `SubstructureNotify` mask |
+| 10 | 2026-08-04 | Session loses custom window widths | `SavedWindow` only serialized Class+Exec | `WidthRatioIdx` field + `pendingRestoredWindows` queue |
+| 11 | 2026-08-03 | Re-entrant mutex deadlock | `animateTo` locked `animMu` then called `cameraX()` which locks again | Split into `cameraX()` wrapper + `cameraXLocked()` helper |
+| 12 | 2026-08-03 | Animation data races | Background goroutine called `Relayout` directly | `PAPYRWM_ANIM_TICK` ClientMessage back to main thread |
+| 13 | 2026-08-03 | Animation lag from sync X11 roundtrips | `windowExists()` `.Reply()` per window per frame | Async error handler; removed `windowExists` |
+| 14 | 2026-08-03 | No focus on IDEs/Wine (ICCCM) | Only `SetInputFocus`, no `WM_TAKE_FOCUS` | Send `WM_TAKE_FOCUS` ClientMessage |
+| 15 | 2026-08-03 | Dialogs tiled as full columns | No `WM_TRANSIENT_FOR` check | `isTransient()` floats dialogs |
+| 16 | 2026-08-03 | ClientMessage not delivered | Sent with `EventMaskNoEvent` | Use `SubstructureRedirect` + synchronous initial relayout |
+| 17 | 2026-08-03 | Pointer freezing on mouse bindings | `sync=true` without `AllowEvents` call | `sync=false` on scroll/drag; `AllowReplayPointer` on click |
+| 18 | 2026-08-03 | Mocking process spawning in tests | Session restore executed live binaries | `Spawn` function hook on struct |
+| 19 | 2026-08-02 | Frozen pointer: can't click buttons | `sync=true` freezes pointer permanently | `sync=false` on non-grabbing handlers |
+| 20 | 2026-08-02 | Input freeze from minimap | Timer goroutine data race on `wm.Windows` | Removed minimap |
+| 21 | 2026-08-02 | Scroll breaks WM from GC leak | N GCs/frame, never freed | Cached GCs (then minimap removed) |
+| 22 | 2026-08-02 | Steam locks WM (BadWindow storm) | `Relayout` configures destroyed windows | `windowExists()` guard (later replaced with async error handler) |
+| 23 | 2026-08-02 | Stuck pointer grab | Super released before mouse during drag | Bare `1` safety-net release handler |
+| 24 | 2026-08-02 | dmenu broken | Tiling override-redirect windows | `isOverrideRedirect()` check |
+| 25 | 2026-08-02 | No quit / no session reset | Missing lifecycle keybindings | 3 new keybindings (quit, clear, close) |
+| 26 | 2026-08-02 | No click-to-focus | No `ButtonPress` handler for bare clicks | Bare `1` press handler |
+| 27 | 2026-08-02 | EOF spam on X death | No connection-dead guard for goroutines | `xDead atomic.Bool` |
+| 28 | 2026-08-02 | Build fails (undefined atoms) | Atoms not pre-defined in xgb | `internAtom()` at startup |
+| 29 | 2026-08-02 | Config partial override breaks new keys | New keys missing defaults in existing configs | Additive config: `json.Unmarshal` on top of `DefaultConfig()` |
+
+---
+
+## 1. `sendDeleteWindow` Atom Decoding: Never Iterated Bytes (2026-08-08)
 
 **Symptom:** Closing any window (Super+Shift+C, frame ✕ button, Quit,
 ClearSession) always force-killed the client via `KillClient` instead of
@@ -45,7 +81,7 @@ and the atom are not the same thing.
 
 ---
 
-## 7b. Double Frame Destruction on Window Removal (2026-08-08)
+## 2. Double Frame Destruction on Window Removal (2026-08-08)
 
 **Symptom:** Async X errors (`BadWindow`) appeared in the debug log when
 windows closed — `destroyFrame` was called twice for the same frame.
@@ -69,7 +105,7 @@ that the handlers call.
 
 ---
 
-## 1. Slide Buttons Panned Instead of Reordering (2026-08-06)
+## 3. Slide Buttons Panned Instead of Reordering (2026-08-06)
 
 **Symptom:** Clicking the bottom-left (◄) or bottom-right (►) frame button
 panned the camera left/right instead of actually moving the window in the
@@ -91,7 +127,7 @@ movement of the window itself, not the camera.
 
 ---
 
-## 2. Click-to-Focus Hit Wrong Window During Animation (2026-08-06)
+## 4. Click-to-Focus Hit Wrong Window During Animation (2026-08-06)
 
 **Symptom:** Clicking on a window (e.g. Konsole) sometimes focused the wrong
 window (e.g. KCalc). The hit test in `findWindowIndexAt` returned an
@@ -116,7 +152,7 @@ concurrent goroutine.
 
 ---
 
-## 3. Checkerboard Pattern Fragile — Relied on Window BackPixel (2026-08-06)
+## 5. Checkerboard Pattern Fragile — Relied on Window BackPixel (2026-08-06)
 
 **Symptom:** The checkerboard pattern on unfocused window frames appeared
 inconsistently dimmed or showed the wrong colours, especially during expose
@@ -144,7 +180,7 @@ visuals.
 
 ---
 
-## 4. CopyPlane Depth Mismatch: BadMatch on Frame Drawing (2026-08-06)
+## 6. CopyPlane Depth Mismatch: BadMatch on Frame Drawing (2026-08-06)
 
 **Symptom:** Frame decorations showed as solid colour with no buttons or
 checkerboard pattern. Debug log showed `BadMatch` errors at `MajorOpcode: 42`
@@ -171,7 +207,7 @@ No pixmaps, no GC manipulation, no depth worries.
 
 ---
 
-## 5. 32-bit Visuals: Transparent Borders with 24-bit Colours (2026-08-06)
+## 7. 32-bit Visuals: Transparent Borders with 24-bit Colours (2026-08-06)
 
 **Symptom:** Window borders/frames appeared black (invisible) on applications
 using 32-bit (ARGB) visuals, even though the config specified gold
@@ -198,7 +234,7 @@ visuals if the alpha byte isn't explicitly set.
 
 ---
 
-## 6. Frame Sub-windows vs Direct Drawing (2026-08-06)
+## 8. Frame Sub-windows vs Direct Drawing (2026-08-06)
 
 **Symptom:** Button sub-windows (separate X11 child windows for each corner
 button) created visual seams — buttons appeared "pasted on top" of the
@@ -233,7 +269,157 @@ per frame is the right architecture.
 
 ---
 
-## 7. Frozen Pointer: Can't Click Buttons/Menus (2026-08-02)
+## 9. Closing Windows Leaves Empty Spaces (2026-08-04)
+
+**Symptom:** When a window (e.g. kcalc) is closed, the window manager does not immediately pan the camera to center the newly focused window, leaving a large "empty ghost space" where the old window was. Furthermore, the terminal gets spammed with `BadWindow` errors.
+
+**Root cause:** `xgbutil`'s `UnmapNotify` and `DestroyNotify` callbacks are dispatched strictly based on the ID of the window that was unmapped/destroyed (`e.Window`). The window manager originally attached these hooks to the root window (`root.Id`), which meant the window manager was *never* actually notified when a client window like kcalc closed. Because the window manager was unaware, the window remained in `wm.Windows`, leading to blank gaps on the screen and thousands of `BadWindow` errors as the layout loop tried to configure the dead window.
+
+**Fix:**
+1. Bound `EventMaskSubstructureNotify` to the root window so the window manager listens to child removals at the X server level.
+2. Attached `UnmapNotifyFun` and `DestroyNotifyFun` directly to the client windows (`e.Window`) when they are first mapped instead of `root.Id`.
+3. Tracked `wm.eventHooksAttached` to guarantee teardown events are only bound exactly once per window (to avoid duplicated bindings if an app toggles mapping multiple times).
+4. Ensured that when a window is removed successfully, the layout correctly triggers `animateTo(wm.FocusIdx)` to scroll gracefully.
+
+**Lesson:** In X11/xgbutil, `UnmapNotify` and `DestroyNotify` callbacks must be attached to the specific child window generating the event, not the root window, even if the root window is listening to substructure events.
+
+**Files:** `main.go`
+
+---
+
+## 10. Session Save Loses Custom Window Widths (2026-08-04)
+
+**Symptom:** When cycling through different window widths (e.g. 50% -> 75% -> 25%) and then saving the session, restoring the session resets all windows to the default 50% width.
+
+**Root cause:** The `SavedWindow` struct used for JSON serialization only captured the window `Class` and `Exec` properties. The `WidthRatioIdx` (which tracks the custom width state for each window in `wm.winWidthRatioIdx`) was completely ignored. 
+
+**Fix:**
+- Added a `WidthRatioIdx` pointer field to `SavedWindow` (using `omitempty`).
+- During `SaveSession`, we now pull each window's current width ratio index and save it in the JSON file.
+- During `LoadSession`, the loaded windows are cached into a `pendingRestoredWindows` queue. 
+- As windows issue `MapRequest` events, we use `icccm.WmClassGet` to match the incoming window class against the pending restored windows list, popping it from the queue and correctly re-applying the custom `WidthRatioIdx`.
+
+**Lesson:** Window state consists of more than just the binary executed. Ephemeral window-manager state (like custom tiled widths or ratios) must be properly serialized and then asynchronously re-associated using X11 window properties (like `WM_CLASS`) when the apps re-map themselves.
+
+**Files:** `session.go`, `main.go`, `main_test.go`
+
+---
+
+## 11. Re-entrant Mutex Deadlock (2026-08-03)
+
+**Symptom:** Integration tests and animations hang permanently.
+
+**Root cause:** `animateTo` locks `wm.animMu` and then invokes `wm.cameraX()`. However, `wm.cameraX()` was *also* locking `wm.animMu`. Since Go's `sync.Mutex` is non-reentrant, this immediately led to a permanent self-deadlock.
+
+**Fix:** Separated `cameraX()` into an exported lock-wrapping method and an internal unexported helper `cameraXLocked()`. The caller `animateTo` now calls `cameraXLocked()` directly while holding the lock.
+
+**Lesson:** Never call a lock-acquiring method from a block of code where that same lock is already held. Implement a `Locked` or unexported helper suffix pattern for internal locking safety.
+
+**Files:** `layout.go`, `main.go`
+
+---
+
+## 12. Background State Mutation Data Race (2026-08-03)
+
+**Symptom:** Random crashes and memory corruption errors during scroll animations when windows are opened or closed.
+
+**Root cause:** Scroll animations were driven by a background goroutine from the `anim` package. This goroutine was directly calling `Relayout()` on a separate thread, which read, pruned, and modified the `wm.Windows` slice concurrently with the main X11 event thread (which processes mapping and unmapping events).
+
+**Fix:** Animation ticks are no longer processed on background threads. The animation goroutine updates only the camera coordinates inside a protected block, then issues a custom `PAPYRWM_ANIM_TICK` ClientMessage back to the main thread via the X server. The main loop intercepts this event and invokes `Relayout()` strictly sequentially.
+
+**Lesson:** Keep layout state mutations and X11 interactions bound sequentially to a single main thread. Use ClientMessages to signal background events safely.
+
+**Files:** `main.go`
+
+---
+
+## 13. Synchronous X11 Roundtrips during Animations (2026-08-03)
+
+**Symptom:** Stuttering, low framerates, and heavy input lag during scroll animations.
+
+**Root cause:** To prevent `BadWindow` errors on fast-dying windows, `Relayout` was calling `windowExists()`, which made a synchronous `GetWindowAttributes().Reply()` roundtrip call for *every* window on *every* single frame (60fps). This completely blocked the rendering thread.
+
+**Fix:** Removed the `windowExists()` check entirely from the hot layout loop. Unmaps and destroys are cleanly tracked via `UnmapNotify`/`DestroyNotify` events, and trailing `BadWindow` error events are handled asynchronously without thread blocking by registering an asynchronous `xevent.ErrorHandlerSet()` handler.
+
+**Lesson:** Never make synchronous blocking X11 roundtrips (like `.Reply()`) inside high-frequency animation tick loops. Rely on event notifications for tracking, and let errors fall through to asynchronous handlers.
+
+**Files:** `layout.go`, `main.go`
+
+---
+
+## 14. ICCCM Globally Active Focus Compliance (2026-08-03)
+
+**Symptom:** Globally active applications like Java IDEs (IntelliJ, PyCharm) or certain Wine/Proton games would ignore keyboard input or lose focus immediately.
+
+**Root cause:** PapyrWM used only `SetInputFocus` to force keyboard focus. Under ICCCM specifications, globally active apps expect the Window Manager to send a `WM_TAKE_FOCUS` ClientMessage when focused, and will otherwise fail to receive inputs.
+
+**Fix:** Added interning of `WM_TAKE_FOCUS` at startup, and updated `focusWindow` to send a `WM_TAKE_FOCUS` client message to the target window in addition to calling `Focus()`.
+
+**Lesson:** Strict protocol compliance (ICCCM/EWMH) is required for interoperability with multi-platform desktop runtimes (Java/Wine).
+
+**Files:** `main.go`, `layout.go`
+
+---
+
+## 15. Floating Dialogs and Popups (2026-08-03)
+
+**Symptom:** Settings popups, "Save As" file dialogs, and secondary dialog windows were stretched and tiled as full-height columns inside the horizontal ribbon.
+
+**Root cause:** PapyrWM tiled any mapping window that was not explicit `override_redirect`.
+
+**Fix:** Implemented `isTransient()` check using `icccm.WmTransientForGet`. Windows possessing transient parents (standard dialog boxes) are now mapped as floating dialogs centered on screen instead of being tiled in the ribbon.
+
+**Lesson:** Modern apps utilize standard transient hints to designate secondary dialogs. Tile only top-level primary workspace clients.
+
+**Files:** `main.go`
+
+---
+
+## 16. ClientMessage Delivery and Stacking Bug (2026-08-03)
+
+**Symptom:** Windows mapped by the window manager are stacked directly on top of each other at coordinates (0, 0), instead of being arranged side-by-side in a horizontal ribbon.
+
+**Root cause:** To resolve a concurrent data race, the animation loop was moved to post an asynchronous X11 `PAPYRWM_ANIM_TICK` ClientMessage back to the main thread. However, the message was sent to the root window using an event mask of `xproto.EventMaskNoEvent`. According to the X11 protocol specification, sending a ClientMessage to the root window with `EventMaskNoEvent` sends it to the client that created the root window (the X server itself), not to our window manager client. Because of this, the `PAPYRWM_ANIM_TICK` was never delivered, `Relayout()` was never called during animations or mapping, and windows never received their calculated horizontal coordinates, causing them to stack on top of each other at 0, 0.
+
+**Fix:**
+- Updated the ClientMessage dispatch in `postAnimTick()` to send events with the `xproto.EventMaskSubstructureRedirect` mask, which our window manager listens to on the root window.
+- Added a synchronous `wm.Relayout()` call inside `animateTo()` immediately on the main thread so that windows are positioned at their target coordinates instantly at the start of any mapping or transition event.
+
+**Lesson:** In X11, sending an event to the root window with `EventMaskNoEvent` will not deliver it to listeners. Always specify an event mask that your target client (in this case, our window manager) has explicitly selected on that window.
+
+**Files:** `main.go`
+
+---
+
+## 17. Synchronous Pointer Freezing on Mouse Bindings (2026-08-03)
+
+**Symptom:** After clicking complex Qt/KDE applications (such as Dolphin) or scrolling, windows get stuck, mouse clicks stop working, and input appears completely frozen.
+
+**Root cause:** Mouse wheel bindings (`Mod4-5`, `Mod4-4`, `bare-5`, `bare-4`) and drag bindings (`Mod4-1`) were registered with `sync=true` in `mousebind.Connect(..., sync=true, grab=true)`. When `sync=true` is used without explicitly calling `xproto.AllowEvents(..., AllowAsyncPointer)`, X11 freezes the pointer queue on the X server waiting for event acknowledgment. For passive click-to-focus on child client windows, `sync=true` with `grab=true` requires calling `xproto.AllowEvents(..., AllowReplayPointer)` to thaw the pointer queue and pass the click event through to the underlying application window (e.g., Dolphin).
+
+**Fix:**
+- Updated mouse scroll and drag handlers to use `sync=false` (`mousebind.Connect(..., sync=false, grab=true)`), allowing pointer events to process asynchronously without freezing the server queue.
+- Updated the click-to-focus handler to use a passive synchronous grab (`sync=true`, `grab=true`) paired with `xproto.AllowEvents(X.Conn(), xproto.AllowReplayPointer, 0)`. This guarantees focus updates while immediately thawing the server queue and replaying the click to client application windows like Dolphin.
+
+**Lesson:** Never use `sync=true` on passive mouse handlers unless you explicitly call `xproto.AllowEvents(AllowReplayPointer)` or `xproto.AllowEvents(AllowAsyncPointer)` inside the handler. Otherwise, the X server pointer queue remains frozen, causing windows to lock up.
+
+**Files:** `main.go`
+
+---
+
+## 18. Mocking Process Spawning in Isolation Tests (2026-08-03)
+
+**Symptom:** Combined unit and integration tests attempted to spawn real binaries (like `konsole` or `firefox`) on the developer's local machine during workspace restoration tests.
+
+**Fix:** Decoupled executable launching by adding a `Spawn` function hook variable onto the main `PapyrWM` struct. Spawning falls back to the real process executer unless overridden in tests by a dummy mock function.
+
+**Lesson:** Never let tests invoke external host environment binaries unless testing actual launch integration. Always mock side-effect operations like file executions.
+
+**Files:** `main.go`, `session.go`, `main_integration_test.go`
+
+---
+
+## 19. Frozen Pointer: Can't Click Buttons/Menus (2026-08-02)
 
 **Symptom:** Clicking on a window focused it, but clicking on buttons, menus,
 or calculator keys (kcal) had no effect. The buttons *highlighted* on hover
@@ -279,7 +465,7 @@ release), always use `sync=false`. The xgbutil docs don't make this clear.
 
 ---
 
-## 8. Minimap Data Race → Input Freeze (2026-08-02)
+## 20. Minimap Data Race → Input Freeze (2026-08-02)
 
 **Symptom:** With minimap enabled, after interacting with windows (opening/closing
 while minimap visible), the mouse cursor turns into an X and all input stops
@@ -306,7 +492,7 @@ event loop could exhaust X server resources or generate unexpected events.
 
 ---
 
-## 9. Minimap GC Leak (2026-08-02)
+## 21. Minimap GC Leak (2026-08-02)
 
 **Symptom:** After a few scrolls with multiple windows open, all X operations
 fail — windows can't be moved, keybindings stop working.
@@ -327,7 +513,7 @@ loops will exhaust the server.
 
 ---
 
-## 10. BadWindow Storm (2026-08-02)
+## 22. BadWindow Storm (2026-08-02)
 
 **Symptom:** Opening Steam (or any complex app with splash screens) floods
 stderr with repeating BadWindow errors and locks up the WM:
@@ -365,7 +551,7 @@ window can be destroyed between MapRequest and your next X call.
 
 ---
 
-## 6. Stuck Pointer Grab (2026-08-02)
+## 23. Stuck Pointer Grab (2026-08-02)
 
 **Symptom:** Mouse cursor turns into an X, can't click anything, WM becomes
 unresponsive to mouse input.
@@ -398,7 +584,7 @@ and release.
 
 ---
 
-## 7. dmenu Broken by Tiling Override-Redirect Windows (2026-08-02)
+## 24. dmenu Broken by Tiling Override-Redirect Windows (2026-08-02)
 
 **Symptom:** `dmenu_run` works once, but after launching an app from it,
 pressing `Super+D` again does nothing — dmenu doesn't appear.
@@ -428,7 +614,7 @@ windows (dmenu, rofi, tooltips, popups) must be mapped but not managed.
 
 ---
 
-## 8. No Quit / No Session Reset (2026-08-02)
+## 25. No Quit / No Session Reset (2026-08-02)
 
 **Symptom:** No way to exit PapyrWM from within the WM. Had to kill the
 process from another terminal. No way to clear all windows and start fresh.
@@ -449,7 +635,7 @@ atoms at startup and checking each window's supported protocols.
 
 ---
 
-## 9. Missing Click-to-Focus (2026-08-02)
+## 26. Missing Click-to-Focus (2026-08-02)
 
 **Symptom:** Clicking on a window didn't focus it. Only keyboard navigation
 (Super+H/L) changed focus. Violated user expectation for mouse interaction.
@@ -474,7 +660,7 @@ mousebind.ButtonPressFun(func(...) {
 
 ---
 
-## 10. X Connection Death Handling (2026-08-02)
+## 27. X Connection Death Handling (2026-08-02)
 
 **Symptom:** When the X server died (Xephyr killed, display manager restart),
 PapyrWM spewed 10+ `[xgbutil] xwindow.go:348: EOF` errors and continued
@@ -503,7 +689,7 @@ visible across goroutines.
 
 ---
 
-## 11. WM_DELETE_WINDOW Requires Atom Interning (2026-08-02)
+## 28. WM_DELETE_WINDOW Requires Atom Interning (2026-08-02)
 
 **Symptom:** Build failed with `undefined: xproto.AtomWmProtocols` and
 `undefined: xproto.AtomWmDeleteWindow`.
@@ -529,7 +715,7 @@ pre-defines a small set of built-in atoms. ICCCM/EWMH atoms must be interned.
 
 ---
 
-## 12. Config Partial Override Must Keep Defaults (2026-08-02)
+## 29. Config Partial Override Must Keep Defaults (2026-08-02)
 
 **Symptom:** Adding new config keys (quit, clear_session, close_window,
 cycle_width, minimap_duration_ms) without defaults broke users with
@@ -544,183 +730,4 @@ with safe zero-value defaults. Use `json.Unmarshal` on top of `DefaultConfig()`
 to fill in missing fields.
 
 **Files:** `config.go`
-
----
-
-## 13. Re-entrant Mutex Deadlock (2026-08-03)
-
-**Symptom:** Integration tests and animations hang permanently.
-
-**Root cause:** `animateTo` locks `wm.animMu` and then invokes `wm.cameraX()`. However, `wm.cameraX()` was *also* locking `wm.animMu`. Since Go's `sync.Mutex` is non-reentrant, this immediately led to a permanent self-deadlock.
-
-**Fix:** Separated `cameraX()` into an exported lock-wrapping method and an internal unexported helper `cameraXLocked()`. The caller `animateTo` now calls `cameraXLocked()` directly while holding the lock.
-
-**Lesson:** Never call a lock-acquiring method from a block of code where that same lock is already held. Implement a `Locked` or unexported helper suffix pattern for internal locking safety.
-
-**Files:** `layout.go`, `main.go`
-
----
-
-## 14. Background State Mutation Data Race (2026-08-03)
-
-**Symptom:** Random crashes and memory corruption errors during scroll animations when windows are opened or closed.
-
-**Root cause:** Scroll animations were driven by a background goroutine from the `anim` package. This goroutine was directly calling `Relayout()` on a separate thread, which read, pruned, and modified the `wm.Windows` slice concurrently with the main X11 event thread (which processes mapping and unmapping events).
-
-**Fix:** Animation ticks are no longer processed on background threads. The animation goroutine updates only the camera coordinates inside a protected block, then issues a custom `PAPYRWM_ANIM_TICK` ClientMessage back to the main thread via the X server. The main loop intercepts this event and invokes `Relayout()` strictly sequentially.
-
-**Lesson:** Keep layout state mutations and X11 interactions bound sequentially to a single main thread. Use ClientMessages to signal background events safely.
-
-**Files:** `main.go`
-
----
-
-## 15. Synchronous X11 Roundtrips during Animations (2026-08-03)
-
-**Symptom:** Stuttering, low framerates, and heavy input lag during scroll animations.
-
-**Root cause:** To prevent `BadWindow` errors on fast-dying windows, `Relayout` was calling `windowExists()`, which made a synchronous `GetWindowAttributes().Reply()` roundtrip call for *every* window on *every* single frame (60fps). This completely blocked the rendering thread.
-
-**Fix:** Removed the `windowExists()` check entirely from the hot layout loop. Unmaps and destroys are cleanly tracked via `UnmapNotify`/`DestroyNotify` events, and trailing `BadWindow` error events are handled asynchronously without thread blocking by registering an asynchronous `xevent.ErrorHandlerSet()` handler.
-
-**Lesson:** Never make synchronous blocking X11 roundtrips (like `.Reply()`) inside high-frequency animation tick loops. Rely on event notifications for tracking, and let errors fall through to asynchronous handlers.
-
-**Files:** `layout.go`, `main.go`
-
----
-
-## 16. ICCCM Globally Active Focus Compliance (2026-08-03)
-
-**Symptom:** Globally active applications like Java IDEs (IntelliJ, PyCharm) or certain Wine/Proton games would ignore keyboard input or lose focus immediately.
-
-**Root cause:** PapyrWM used only `SetInputFocus` to force keyboard focus. Under ICCCM specifications, globally active apps expect the Window Manager to send a `WM_TAKE_FOCUS` ClientMessage when focused, and will otherwise fail to receive inputs.
-
-**Fix:** Added interning of `WM_TAKE_FOCUS` at startup, and updated `focusWindow` to send a `WM_TAKE_FOCUS` client message to the target window in addition to calling `Focus()`.
-
-**Lesson:** Strict protocol compliance (ICCCM/EWMH) is required for interoperability with multi-platform desktop runtimes (Java/Wine).
-
-**Files:** `main.go`, `layout.go`
-
----
-
-## 17. Floating Dialogs and Popups (2026-08-03)
-
-**Symptom:** Settings popups, "Save As" file dialogs, and secondary dialog windows were stretched and tiled as full-height columns inside the horizontal ribbon.
-
-**Root cause:** PapyrWM tiled any mapping window that was not explicit `override_redirect`.
-
-**Fix:** Implemented `isTransient()` check using `icccm.WmTransientForGet`. Windows possessing transient parents (standard dialog boxes) are now mapped as floating dialogs centered on screen instead of being tiled in the ribbon.
-
-**Lesson:** Modern apps utilize standard transient hints to designate secondary dialogs. Tile only top-level primary workspace clients.
-
-**Files:** `main.go`
-
----
-
-## 18. Mocking Process Spawning in Isolation Tests (2026-08-03)
-
-**Symptom:** Combined unit and integration tests attempted to spawn real binaries (like `konsole` or `firefox`) on the developer's local machine during workspace restoration tests.
-
-**Fix:** Decoupled executable launching by adding a `Spawn` function hook variable onto the main `PapyrWM` struct. Spawning falls back to the real process executer unless overridden in tests by a dummy mock function.
-
-**Lesson:** Never let tests invoke external host environment binaries unless testing actual launch integration. Always mock side-effect operations like file executions.
-
-**Files:** `main.go`, `session.go`, `main_integration_test.go`
-
----
-
-## 19. ClientMessage Delivery and Stacking Bug (2026-08-03)
-
-**Symptom:** Windows mapped by the window manager are stacked directly on top of each other at coordinates (0, 0), instead of being arranged side-by-side in a horizontal ribbon.
-
-**Root cause:** To resolve a concurrent data race, the animation loop was moved to post an asynchronous X11 `PAPYRWM_ANIM_TICK` ClientMessage back to the main thread. However, the message was sent to the root window using an event mask of `xproto.EventMaskNoEvent`. According to the X11 protocol specification, sending a ClientMessage to the root window with `EventMaskNoEvent` sends it to the client that created the root window (the X server itself), not to our window manager client. Because of this, the `PAPYRWM_ANIM_TICK` was never delivered, `Relayout()` was never called during animations or mapping, and windows never received their calculated horizontal coordinates, causing them to stack on top of each other at 0, 0.
-
-**Fix:**
-- Updated the ClientMessage dispatch in `postAnimTick()` to send events with the `xproto.EventMaskSubstructureRedirect` mask, which our window manager listens to on the root window.
-- Added a synchronous `wm.Relayout()` call inside `animateTo()` immediately on the main thread so that windows are positioned at their target coordinates instantly at the start of any mapping or transition event.
-
-**Lesson:** In X11, sending an event to the root window with `EventMaskNoEvent` will not deliver it to listeners. Always specify an event mask that your target client (in this case, our window manager) has explicitly selected on that window.
-
-**Files:** `main.go`
-
----
-
-## 20. Synchronous Pointer Freezing on Mouse Bindings (2026-08-03)
-
-**Symptom:** After clicking complex Qt/KDE applications (such as Dolphin) or scrolling, windows get stuck, mouse clicks stop working, and input appears completely frozen.
-
-**Root cause:** Mouse wheel bindings (`Mod4-5`, `Mod4-4`, `bare-5`, `bare-4`) and drag bindings (`Mod4-1`) were registered with `sync=true` in `mousebind.Connect(..., sync=true, grab=true)`. When `sync=true` is used without explicitly calling `xproto.AllowEvents(..., AllowAsyncPointer)`, X11 freezes the pointer queue on the X server waiting for event acknowledgment. For passive click-to-focus on child client windows, `sync=true` with `grab=true` requires calling `xproto.AllowEvents(..., AllowReplayPointer)` to thaw the pointer queue and pass the click event through to the underlying application window (e.g., Dolphin).
-
-**Fix:**
-- Updated mouse scroll and drag handlers to use `sync=false` (`mousebind.Connect(..., sync=false, grab=true)`), allowing pointer events to process asynchronously without freezing the server queue.
-- Updated the click-to-focus handler to use a passive synchronous grab (`sync=true`, `grab=true`) paired with `xproto.AllowEvents(X.Conn(), xproto.AllowReplayPointer, 0)`. This guarantees focus updates while immediately thawing the server queue and replaying the click to client application windows like Dolphin.
-
-**Lesson:** Never use `sync=true` on passive mouse handlers unless you explicitly call `xproto.AllowEvents(AllowReplayPointer)` or `xproto.AllowEvents(AllowAsyncPointer)` inside the handler. Otherwise, the X server pointer queue remains frozen, causing windows to lock up.
-
-**Files:** `main.go`
-
----
-
-## 8. Closing Windows Leaves Empty Spaces (2026-08-04)
-
-**Symptom:** When a window (e.g. kcalc) is closed, the window manager does not immediately pan the camera to center the newly focused window, leaving a large "empty ghost space" where the old window was. Furthermore, the terminal gets spammed with `BadWindow` errors.
-
-**Root cause:** `xgbutil`'s `UnmapNotify` and `DestroyNotify` callbacks are dispatched strictly based on the ID of the window that was unmapped/destroyed (`e.Window`). The window manager originally attached these hooks to the root window (`root.Id`), which meant the window manager was *never* actually notified when a client window like kcalc closed. Because the window manager was unaware, the window remained in `wm.Windows`, leading to blank gaps on the screen and thousands of `BadWindow` errors as the layout loop tried to configure the dead window.
-
-**Fix:**
-1. Bound `EventMaskSubstructureNotify` to the root window so the window manager listens to child removals at the X server level.
-2. Attached `UnmapNotifyFun` and `DestroyNotifyFun` directly to the client windows (`e.Window`) when they are first mapped instead of `root.Id`.
-3. Tracked `wm.eventHooksAttached` to guarantee teardown events are only bound exactly once per window (to avoid duplicated bindings if an app toggles mapping multiple times).
-4. Ensured that when a window is removed successfully, the layout correctly triggers `animateTo(wm.FocusIdx)` to scroll gracefully.
-
-**Lesson:** In X11/xgbutil, `UnmapNotify` and `DestroyNotify` callbacks must be attached to the specific child window generating the event, not the root window, even if the root window is listening to substructure events.
-
-**Files:** `main.go`
-
----
-
-## 9. Session Save Loses Custom Window Widths (2026-08-04)
-
-**Symptom:** When cycling through different window widths (e.g. 50% -> 75% -> 25%) and then saving the session, restoring the session resets all windows to the default 50% width.
-
-**Root cause:** The `SavedWindow` struct used for JSON serialization only captured the window `Class` and `Exec` properties. The `WidthRatioIdx` (which tracks the custom width state for each window in `wm.winWidthRatioIdx`) was completely ignored. 
-
-**Fix:**
-- Added a `WidthRatioIdx` pointer field to `SavedWindow` (using `omitempty`).
-- During `SaveSession`, we now pull each window's current width ratio index and save it in the JSON file.
-- During `LoadSession`, the loaded windows are cached into a `pendingRestoredWindows` queue. 
-- As windows issue `MapRequest` events, we use `icccm.WmClassGet` to match the incoming window class against the pending restored windows list, popping it from the queue and correctly re-applying the custom `WidthRatioIdx`.
-
-**Lesson:** Window state consists of more than just the binary executed. Ephemeral window-manager state (like custom tiled widths or ratios) must be properly serialized and then asynchronously re-associated using X11 window properties (like `WM_CLASS`) when the apps re-map themselves.
-
-**Files:** `session.go`, `main.go`, `main_test.go`
-
----
-
-## Summary
-
-| # | Bug / Issue | Root Cause | Fix |
-|---|---|---|---|
-| 1 | Can't click buttons/menus | `sync=true` freezes pointer permanently | `sync=false` on non-grabbing handlers |
-| 2 | Input freeze | Minimap timer goroutine data race on `wm.Windows` | Removed minimap |
-| 3 | Scroll breaks WM | GC leak: N GCs/frame, never freed | Cached GCs (then removed) |
-| 4 | Steam locks WM | `Relayout` configures destroyed windows | `windowExists()` guard |
-| 5 | X cursor + no clicks | Stuck grab: Super released before mouse | Bare `1` release handler |
-| 6 | dmenu broken | Tiling override-redirect windows | `isOverrideRedirect()` check |
-| 7 | No way to exit | Missing quit/clear/close keybindings | 3 new keybindings |
-| 8 | Can't click to focus | No click handler | Bare `1` press handler |
-| 9 | EOF spam on X death | No connection-dead guard | `xDead atomic.Bool` |
-| 10 | Build fails | Atoms not interned | `internAtom()` at startup |
-| 11 | Config compat | New keys missing defaults | Additive config design |
-| 12 | Test execution leak | Session restore executed live binaries | Mockable `Spawn` function hook |
-| 13 | Animation lockups | Re-entrant self-deadlock on `wm.animMu` | Splitting locked vs unlocked `cameraX` |
-| 14 | Animation data races | Concurrently running `Relayout` on thread | Posting X11 `PAPYRWM_ANIM_TICK` messages |
-| 15 | Animation lag | Blocked on synchronous X11 roundtrips | Async error handler + removed `windowExists` |
-| 16 | No focus on IDEs/Wine | ICCCM Globally Active client requirement | Support sending `WM_TAKE_FOCUS` |
-| 17 | Dialogs tiled | Tiled dialogs as full strip columns | Float dialogs utilizing `WM_TRANSIENT_FOR` |
-| 18 | Windows stacked at (0, 0) | ClientMessage tick sent with `EventMaskNoEvent` | Use `SubstructureRedirect` + synchronous relayout |
-| 19 | Pointer freezing | `sync=true` used on passive mouse bindings | `sync=false` on scroll/drag + `AllowReplayPointer` on click |
-| 20 | All windows resized on `Super+W` | Global `WinWidth` scalar applied to all windows | `winWidthRatioIdx` map + per-window ribbon offset math |
-| 21 | Empty ghost spaces on close | UnmapNotify/DestroyNotify hooked to root, not child windows | Per-window event hooks + `SubstructureNotify` mask + animate on remove |
-| 22 | Session loses width ratios | `SavedWindow` only serialized Class+Exec | `WidthRatioIdx` field + `pendingRestoredWindows` queue + WM_CLASS matching |
 

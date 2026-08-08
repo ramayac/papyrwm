@@ -123,4 +123,4 @@ contentWidth = (1920 × 0.50) - 32 = 928 px
 
 - [`colors.md`](colors.md) — border colour configuration
 - [`cyclic-width.md`](cyclic-width.md) — width ratio × gap interaction
-- [`implementation_plan.md`](implementation_plan.md) — frame button bars effect on height
+- [`frame-decorations.md`](frame-decorations.md) — frame button bars effect on height
