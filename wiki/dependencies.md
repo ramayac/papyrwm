@@ -8,7 +8,7 @@ Required to run PapyrWM:
 
 | Dependency | Version | Purpose |
 |---|---|---|
-| **Go** | 1.25+ | Build from source |
+| **Go** | 1.26+ | Build from source |
 | **X11 server** | any (Xorg, Xephyr, Xvfb) | Display protocol |
 | `jezek/xgb` | v1.3.1 | X11 protocol bindings (pure Go) |
 | `jezek/xgbutil` | v0.0.0-20260124183602 | X11 utility library (keybinds, mouse, EWMH) |
@@ -22,7 +22,7 @@ Required to compile from source:
 
 | Dependency | Package (Debian/Ubuntu) | Purpose |
 |---|---|---|
-| **Go** 1.25+ | `golang` | Compiler |
+| **Go** 1.26+ | `golang` | Compiler |
 | **make** | `make` | Build automation |
 
 ```bash

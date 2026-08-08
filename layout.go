@@ -218,6 +218,22 @@ func (wm *PapyrWM) Relayout() {
 	bbh := wm.buttonBarHeight()
 
 	for i, clientID := range wm.Windows {
+		// Fullscreen window: fill entire screen with no frame/gap/border.
+		if clientID == wm.FullscreenWin {
+			if f, ok := wm.Frames[clientID]; ok {
+				wm.resizeFrame(f, 0, 0, wm.ScreenWidth, wm.ScreenHeight)
+				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), f.FrameID,
+					xproto.CwBackPixel, []uint32{wm.BgColor})
+			} else {
+				win := xwindow.New(wm.X, clientID)
+				win.MoveResize(0, 0, wm.ScreenWidth, wm.ScreenHeight)
+				_ = xproto.ConfigureWindow(wm.X.Conn(), clientID,
+					xproto.ConfigWindowBorderWidth, []uint32{0})
+			}
+			wm.focusWindow(clientID)
+			continue
+		}
+
 		screenX := wm.windowScreenX(i)
 		screenY := wm.windowScreenY()
 		winW := wm.windowWidth(i)
@@ -269,5 +285,50 @@ func (wm *PapyrWM) Relayout() {
 		_ = ewmh.ActiveWindowSet(wm.X, wm.Windows[wm.FocusIdx])
 	} else {
 		_ = ewmh.ActiveWindowSet(wm.X, 0)
+	}
+
+	// Set EWMH desktop properties.
+	wm.setEWMHDesktopHints()
+}
+
+// setEWMHDesktopHints updates _NET_DESKTOP_VIEWPORT, _NET_WORKAREA,
+// and _NET_DESKTOP_GEOMETRY on the root window.
+func (wm *PapyrWM) setEWMHDesktopHints() {
+	if wm.xDead.Load() || wm.X == nil {
+		return
+	}
+	// _NET_DESKTOP_VIEWPORT: current viewport (x, y) on desktop 0.
+	if wm.netDesktopViewportAtom != 0 {
+		vp := make([]byte, 8)
+		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, wm.X.RootWin(),
+			wm.netDesktopViewportAtom, xproto.AtomCardinal, 32, 2, vp)
+	}
+
+	// _NET_WORKAREA: usable screen area (full screen for now — no panels).
+	if wm.netWorkareaAtom != 0 {
+		wa := []uint32{0, 0, uint32(wm.ScreenWidth), uint32(wm.ScreenHeight)}
+		waBytes := make([]byte, 16)
+		for i, v := range wa {
+			waBytes[i*4] = byte(v)
+			waBytes[i*4+1] = byte(v >> 8)
+			waBytes[i*4+2] = byte(v >> 16)
+			waBytes[i*4+3] = byte(v >> 24)
+		}
+		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, wm.X.RootWin(),
+			wm.netWorkareaAtom, xproto.AtomCardinal, 32, 4, waBytes)
+	}
+
+	// _NET_DESKTOP_GEOMETRY: total desktop geometry.
+	if wm.netDesktopGeometryAtom != 0 {
+		dg := []uint32{0, 0, uint32(wm.ScreenWidth), uint32(wm.ScreenHeight)}
+		dgBytes := make([]byte, 16)
+		for i, v := range dg {
+			dgBytes[i*4] = byte(v)
+			dgBytes[i*4+1] = byte(v >> 8)
+			dgBytes[i*4+2] = byte(v >> 16)
+			dgBytes[i*4+3] = byte(v >> 24)
+		}
+		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, wm.X.RootWin(),
+			wm.netDesktopGeometryAtom, xproto.AtomCardinal, 32, 4, dgBytes)
 	}
 }

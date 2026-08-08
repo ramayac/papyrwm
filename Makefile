@@ -16,6 +16,12 @@ INSTALL_DIR  := /usr/local/bin
 COVER_FILE   := coverage.out
 INTEG_COVER  := coverage_integration.out
 
+# Version info injected at build time.
+VERSION  ?= dev
+COMMIT   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)
+LDFLAGS  := -X main.Version=$(VERSION) -X main.Commit=$(COMMIT) -X main.BuildTime=$(BUILD_TIME)
+
 # ----------------------------------------------------------------------
 # Build targets
 # ----------------------------------------------------------------------
@@ -25,8 +31,8 @@ all: build
 build:
 	@echo "==> Building $(BINARY)..."
 	@mkdir -p bin
-	go build -o $(BINARY) $(PKG)
-	@echo "==> Build complete: $(BINARY)"
+	go build -ldflags "$(LDFLAGS)" -o $(BINARY) $(PKG)
+	@echo "==> Build complete: $(BINARY) ($(VERSION))"
 
 # ----------------------------------------------------------------------
 # Test targets
@@ -124,7 +130,7 @@ install: build
 	@install -d $(XSESSION_DIR)
 	@printf '[Desktop Entry]\nName=PapyrWM\nComment=Minimalist X11 paper-style window manager\nExec=%s/papyrwm\nType=XSession\n' \
 		$(INSTALL_DIR) > $(XSESSION_DIR)/papyrwm.desktop
-	@echo "==> Installation complete."
+	@echo "==> Installation complete ($(VERSION))."
 
 install-dev: build
 	@echo "==> Installing $(BINARY) to $(INSTALL_DIR) (debug mode)..."

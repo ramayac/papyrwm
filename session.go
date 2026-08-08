@@ -114,4 +114,7 @@ func (wm *PapyrWM) LoadSession() {
 		}
 	}
 	wm.FocusIdx = session.FocusedIdx
+	// Note: FocusIdx is not clamped here — it references the saved session state,
+	// not the current wm.Windows (which haven't been mapped yet). FocusIdx will
+	// be naturally clamped when Relayout runs on the main event loop.
 }
