@@ -100,6 +100,11 @@ type PapyrWM struct {
 	// All X-dependent functions check this before making protocol calls.
 	xDead atomic.Bool
 
+	// IPC (inter-process communication)
+	ipcCommandAtom xproto.Atom  // PAPYRWM_IPC_COMMAND custom atom
+	ipcServer      *IPCServer   // Unix socket server for papyrwm-ctl
+	stateMu        sync.RWMutex // protects Windows, FocusIdx for IPC reads
+
 	// Debug logging — if enabled via --debug, all WM actions are written
 	// to ~/.config/papyrwm/debug.log with microsecond timestamps.
 	debugFile *os.File
@@ -230,6 +235,7 @@ func main() {
 	wm.netCurrentDesktopAtom = internAtom(X, "_NET_CURRENT_DESKTOP")
 	wm.netNumberOfDesktopsAtom = internAtom(X, "_NET_NUMBER_OF_DESKTOPS")
 	wm.animTickAtom = internAtom(X, "PAPYRWM_ANIM_TICK")
+	wm.ipcCommandAtom = internAtom(X, "PAPYRWM_IPC_COMMAND")
 
 	// Set EWMH supported atoms and window manager name.
 	_ = ewmh.SupportedSet(X, []string{
@@ -276,6 +282,13 @@ func main() {
 		}
 	}).Connect(X, root.Id)
 
+	// Listen for IPC command client messages (papyrwm-ctl).
+	xevent.ClientMessageFun(func(X *xgbutil.XUtil, e xevent.ClientMessageEvent) {
+		if e.Type == wm.ipcCommandAtom {
+			wm.handleIPCCommand(e)
+		}
+	}).Connect(X, root.Id)
+
 	// Listen for _NET_WM_STATE client messages (e.g. fullscreen toggle).
 	xevent.ClientMessageFun(func(X *xgbutil.XUtil, e xevent.ClientMessageEvent) {
 		if e.Type == wm.netWMStateAtom {
@@ -315,9 +328,7 @@ func main() {
 			return
 		}
 		wm.Windows = append(wm.Windows, e.Window)
-		if wm.winWidthRatioIdx == nil {
-			wm.winWidthRatioIdx = make(map[xproto.Window]int)
-		}
+		wm.ensureWinWidthMap()
 		if _, ok := wm.winWidthRatioIdx[e.Window]; !ok {
 			ratioIdx := defaultWidthRatioIdx
 			if len(wm.pendingRestoredWindows) > 0 {
@@ -389,9 +400,7 @@ func main() {
 					delete(wm.Frames, ev.Window)
 					delete(wm.frameToClient, f.FrameID)
 				}
-				if wm.removeWindow(ev.Window) {
-					// Animation handled inside removeWindow (respects quitting flag).
-				}
+				wm.removeWindow(ev.Window)
 			}).Connect(X, e.Window)
 
 			xevent.DestroyNotifyFun(func(X *xgbutil.XUtil, ev xevent.DestroyNotifyEvent) {
@@ -405,9 +414,7 @@ func main() {
 					delete(wm.Frames, ev.Window)
 					delete(wm.frameToClient, f.FrameID)
 				}
-				if wm.removeWindow(ev.Window) {
-					// Animation handled inside removeWindow (respects quitting flag).
-				}
+				wm.removeWindow(ev.Window)
 				delete(wm.eventHooksAttached, ev.Window)
 			}).Connect(X, e.Window)
 		}
@@ -608,6 +615,15 @@ func main() {
 	wm.debugf("Startup: running autostart")
 	wm.runAutostart()
 
+	// Start IPC server for papyrwm-ctl.
+	ipcPath := filepath.Join(configDir(), "ipc.sock")
+	if s, err := StartIPC(wm, ipcPath); err != nil {
+		wm.debugf("IPC: failed to start: %v", err)
+		log.Printf("WARNING: IPC server unavailable: %v", err)
+	} else {
+		wm.ipcServer = s
+	}
+
 	log.Println("PapyrWM running...")
 	wm.debugf("Event loop: entering xevent.Main (blocking)")
 	xevent.Main(X)
@@ -649,6 +665,50 @@ func (wm *PapyrWM) focusAndAnimate(idx int) {
 	}
 	wm.FocusIdx = idx
 	wm.animateTo(idx)
+}
+
+// handleIPCCommand decodes a PAPYRWM_IPC_COMMAND ClientMessage and dispatches
+// the mutating command on the main event loop thread. The command name is
+// packed as ASCII bytes across data32[0..4].
+func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
+	// Decode command name from data32 bytes.
+	cmdBytes := make([]byte, 0, 20)
+	for i := 0; i < 5; i++ {
+		v := e.Data.Data32[i]
+		for shift := 0; shift < 32; shift += 8 {
+			b := byte(v >> shift)
+			if b == 0 {
+				break
+			}
+			cmdBytes = append(cmdBytes, b)
+		}
+	}
+	cmd := string(cmdBytes)
+	wm.debugf("IPC command: %s", cmd)
+
+	switch cmd {
+	case "focus-left":
+		wm.ScrollLeft()
+	case "focus-right":
+		wm.ScrollRight()
+	case "cycle-width":
+		wm.CycleWidth()
+	case "close-window":
+		wm.CloseFocusedWindow()
+	case "quit":
+		wm.Quit()
+	case "reload":
+		newCfg := loadConfig()
+		if err := wm.applyConfig(newCfg); err != nil {
+			log.Printf("Config reload FAILED: %v — keeping old config", err)
+		}
+	case "save-session":
+		wm.SaveSession()
+	case "clear-session":
+		wm.ClearSession()
+	default:
+		wm.debugf("IPC: unknown command: %s", cmd)
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -115,6 +115,12 @@ func (wm *PapyrWM) Quit() {
 	wm.SaveSession()
 	log.Println("Quitting PapyrWM...")
 
+	// Stop the IPC server — no new control connections accepted.
+	ipcPath := filepath.Join(configDir(), "ipc.sock")
+	if wm.ipcServer != nil {
+		wm.ipcServer.Stop(ipcPath)
+	}
+
 	// Enter quitting mode — suppresses Relayout in removeWindow.
 	wm.quitting = true
 
