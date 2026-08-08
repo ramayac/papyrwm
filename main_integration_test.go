@@ -20,11 +20,6 @@ import (
 // Run with: make test-integration
 // ---------------------------------------------------------------------------
 
-// mockExecutor is a test double that records commands without executing them.
-type mockExecutor struct{}
-
-func (mockExecutor) Exec(name string, args ...string) error { return nil }
-
 // startXvfb launches a virtual X server on the given display.
 func startXvfb(t *testing.T, display string) func() {
 	t.Helper()

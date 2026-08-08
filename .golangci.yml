@@ -9,10 +9,53 @@ linters:
     - gofmt
     - misspell
 
+linters-settings:
+  errcheck:
+    exclude-functions:
+      # X11 protocol calls — errors handled by async error handler.
+      - (github.com/jezek/xgbutil/keybind.KeyPressFun).Connect
+      - (github.com/jezek/xgbutil/mousebind.ButtonPressFun).Connect
+      - (github.com/jezek/xgbutil/mousebind.ButtonReleaseFun).Connect
+      - github.com/jezek/xgb/xproto.KillClient
+      - github.com/jezek/xgb/xproto.SendEvent
+      - github.com/jezek/xgb/xproto.ChangeWindowAttributes
+      - github.com/jezek/xgb/xproto.ChangeProperty
+      - github.com/jezek/xgb/xproto.ConfigureWindow
+      - github.com/jezek/xgb/xproto.MapWindow
+      - github.com/jezek/xgb/xproto.UnmapWindow
+      - github.com/jezek/xgb/xproto.ReparentWindow
+      - github.com/jezek/xgb/xproto.DestroyWindow
+      - github.com/jezek/xgb/xproto.ClearArea
+      - github.com/jezek/xgb/xproto.DeleteProperty
+      - github.com/jezek/xgb/xproto.FreeGC
+      - github.com/jezek/xgb/xproto.PolyFillRectangle
+      - github.com/jezek/xgb/xproto.PolySegment
+      - github.com/jezek/xgb/xproto.CreatePixmap
+      - github.com/jezek/xgb/xproto.ChangeGC
+      # Debug logging and cleanup — pre-existing in main.go.
+      - (*os.File).Close
+      - (*os.File).Sync
+      - fmt.Fprintf
+      - fmt.Fprintln
+      - os.Remove
+      # Network listener/connection close — best-effort cleanup.
+      - (net.Listener).Close
+      - (net.Conn).Close
+
 issues:
   exclude-use-default: false
   max-issues-per-linter: 0
   max-same-issues: 0
+  exclude-rules:
+    # Test files: helper calls, benchmarks, setup where errors are acceptable.
+    - path: _test\.go
+      linters:
+        - errcheck
+    # anim/ package: intentional for { select {} } pattern for clarity.
+    - path: anim/
+      linters:
+        - gosimple
+      text: "should use for range instead of for"
 
 run:
   timeout: 3m

@@ -11,9 +11,9 @@
 |----|------|--------|
 | C1 | Virtual desktops/workspaces (Super+1–Super+0) | 🔲 → [plan](workspaces_plan.md) |
 | C2 | Window rules (pin class→width, class→workspace) | 🔲 → depends on [config](config_and_session_plan.md) |
-| C3 | Configuration hot-reload (IPC reload or SIGHUP) | 🔲 → [plan](config_and_session_plan.md) |
+| C3 | Configuration hot-reload (IPC reload or SIGHUP) | ✅ → [plan](config_and_session_plan.md) |
 | C4 | Session restore reliability (race-free FocusIdx) | 🔲 → [plan](config_and_session_plan.md) |
-| C5 | IPC/control socket (papyrwm-ctl) | 🔲 → [plan](ipc_plan.md) |
+| C5 | IPC/control socket (papyrwm-ctl) | ✅ → [plan](ipc_plan.md) |
 | C6 | `_NET_WM_WINDOW_TYPE` handling (DOCK, DESKTOP, etc.) | 🔲 |
 | B1 | `_NET_WM_STATE_DEMANDS_ATTENTION` (urgent windows) | 🔲 |
 | A3 | Fix `DBUS_SESSION_BUS_ADDRESS` stripping in `buildSpawnEnv` | ✅ |

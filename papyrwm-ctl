@@ -1,0 +1,47 @@
+#!/bin/sh
+# papyrwm-ctl — Send commands to a running PapyrWM instance.
+# Communicates via Unix socket at ~/.config/papyrwm/ipc.sock.
+
+SOCK="${HOME}/.config/papyrwm/ipc.sock"
+
+usage() {
+    echo "Usage: papyrwm-ctl <command>"
+    echo ""
+    echo "Commands:"
+    echo "  focus-left       Focus previous window (scroll left)"
+    echo "  focus-right      Focus next window (scroll right)"
+    echo "  cycle-width      Cycle focused window width ratio"
+    echo "  close-window     Close the focused window"
+    echo "  reload           Reload configuration from config.json"
+    echo "  save-session     Save current session to disk"
+    echo "  clear-session    Close all windows and clear session"
+    echo "  list-windows     List all windows with widths and focus"
+    echo "  get-focused      Show info about the focused window"
+    echo "  quit             Quit PapyrWM (saves session first)"
+    exit 1
+}
+
+[ $# -eq 0 ] && usage
+
+CMD="$1"
+shift
+
+case "$CMD" in
+    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit)
+        printf '{"command":"%s"}\n' "$CMD"
+        ;;
+    list-windows|get-focused)
+        printf '{"command":"%s"}\n' "$CMD"
+        ;;
+    -h|--help|help)
+        usage
+        ;;
+    *)
+        echo "Unknown command: $CMD"
+        usage
+        ;;
+esac | nc -U "$SOCK" 2>/dev/null || {
+    echo "Error: Cannot connect to PapyrWM IPC socket at $SOCK"
+    echo "Is PapyrWM running?"
+    exit 1
+}
