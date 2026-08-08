@@ -33,6 +33,14 @@ type ConfigKeys struct {
 	CloseWindow  string `json:"close_window"`
 }
 
+// ConfigMouse holds the mouse binding strings.
+type ConfigMouse struct {
+	ScrollRight  string `json:"scroll_right"`   // default: "Mod4-5"
+	ScrollLeft   string `json:"scroll_left"`    // default: "Mod4-4"
+	DragReorder  string `json:"drag_reorder"`   // default: "Mod4-1"
+	ClickToFocus string `json:"click_to_focus"` // default: "1"
+}
+
 // Config is the top-level configuration loaded from config.json.
 type Config struct {
 	Gap         int          `json:"gap"`
@@ -40,6 +48,7 @@ type Config struct {
 	WidthRatios []float64    `json:"width_ratios"`
 	Colors      ConfigColors `json:"colors"`
 	Keys        ConfigKeys   `json:"keys"`
+	Mouse       ConfigMouse  `json:"mouse"`
 	Terminals   []string     `json:"terminals"`
 }
 
@@ -65,6 +74,12 @@ func DefaultConfig() Config {
 			Quit:         "Mod4-Shift-q",
 			ClearSession: "Mod4-Shift-Delete",
 			CloseWindow:  "Mod4-Shift-c",
+		},
+		Mouse: ConfigMouse{
+			ScrollRight:  "Mod4-5",
+			ScrollLeft:   "Mod4-4",
+			DragReorder:  "Mod4-1",
+			ClickToFocus: "1",
 		},
 		Terminals: []string{"konsole", "st", "alacritty", "xterm"},
 	}
@@ -102,6 +117,32 @@ func loadConfig() Config {
 	}
 	if len(cfg.WidthRatios) == 0 {
 		cfg.WidthRatios = []float64{0.25, 0.333, 0.50, 0.75}
+	}
+	// Validate colour strings.
+	if _, err := parseHexColour(cfg.Colors.Background); err != nil {
+		log.Printf("Invalid config colours.background: %q — using default", cfg.Colors.Background)
+		cfg.Colors.Background = DefaultConfig().Colors.Background
+	}
+	if _, err := parseHexColour(cfg.Colors.BorderActive); err != nil {
+		log.Printf("Invalid config colours.border_active: %q — using default", cfg.Colors.BorderActive)
+		cfg.Colors.BorderActive = DefaultConfig().Colors.BorderActive
+	}
+	if _, err := parseHexColour(cfg.Colors.BorderInactive); err != nil {
+		log.Printf("Invalid config colours.border_inactive: %q — using default", cfg.Colors.BorderInactive)
+		cfg.Colors.BorderInactive = DefaultConfig().Colors.BorderInactive
+	}
+	// Ensure mouse bindings have sensible defaults.
+	if cfg.Mouse.ScrollRight == "" {
+		cfg.Mouse.ScrollRight = "Mod4-5"
+	}
+	if cfg.Mouse.ScrollLeft == "" {
+		cfg.Mouse.ScrollLeft = "Mod4-4"
+	}
+	if cfg.Mouse.DragReorder == "" {
+		cfg.Mouse.DragReorder = "Mod4-1"
+	}
+	if cfg.Mouse.ClickToFocus == "" {
+		cfg.Mouse.ClickToFocus = "1"
 	}
 	log.Println("Loaded config.json")
 	return cfg

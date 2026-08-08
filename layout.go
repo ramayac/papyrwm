@@ -13,7 +13,7 @@ import (
 
 // Predefined width ratios for cyclic resizing.
 // ¼ screen → ⅓ screen → ½ screen → ¾ screen → ¼ …
-var widthRatios = []float64{0.25, 0.333, 0.50, 0.75}
+var defaultWidthRatios = []float64{0.25, 0.333, 0.50, 0.75}
 
 const defaultWidthRatioIdx = 2 // start at 50%
 
@@ -23,7 +23,7 @@ func (wm *PapyrWM) widthRatios() []float64 {
 	if len(wm.Cfg.WidthRatios) > 0 {
 		return wm.Cfg.WidthRatios
 	}
-	return widthRatios
+	return defaultWidthRatios
 }
 
 // windowRatioIdx returns the width ratio index for the window at idx, falling back to

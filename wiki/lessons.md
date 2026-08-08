@@ -7,6 +7,68 @@ Most recent first.
 
 ---
 
+## 8. `sendDeleteWindow` Atom Decoding: Never Iterated Bytes (2026-08-08)
+
+**Symptom:** Closing any window (Super+Shift+C, frame ✕ button, Quit,
+ClearSession) always force-killed the client via `KillClient` instead of
+sending a graceful `WM_DELETE_WINDOW` request. Applications had no
+opportunity to save state — editors lost work, browsers lost tabs.
+
+**Root cause:** `sendDeleteWindow` checked for `WM_DELETE_WINDOW` in the
+window's `WM_PROTOCOLS` property by iterating over `reply.Value` with
+`for _, atom := range reply.Value`. But `reply.Value` is `[]byte` — raw
+bytes — and each atom in an `ATOM`-typed property occupies **4 bytes**.
+The `range` loop iterated single bytes (values 0–255), which could never
+match a full `xproto.Atom` (uint32). The WM_DELETE_WINDOW check always
+failed, and every close fell through to `KillClient`.
+
+**Fix:** Check `reply.Format == 32` and iterate in 4-byte strides using
+`xgb.Get32`:
+
+```go
+if reply.Format == 32 {
+    for i := 0; i+4 <= len(reply.Value); i += 4 {
+        atom := xproto.Atom(xgb.Get32(reply.Value[i:]))
+        if atom == wm.wmDeleteWindowAtom {
+            // send WM_DELETE_WINDOW
+        }
+    }
+}
+```
+
+**Lesson:** X11 properties with type `ATOM` return 32-bit values in the
+raw `[]byte` reply. Always respect `reply.Format` and decode with
+proper stride. Never `range` over raw atom property bytes — the byte
+and the atom are not the same thing.
+
+**Files:** `main.go`
+
+---
+
+## 7b. Double Frame Destruction on Window Removal (2026-08-08)
+
+**Symptom:** Async X errors (`BadWindow`) appeared in the debug log when
+windows closed — `destroyFrame` was called twice for the same frame.
+
+**Root cause:** `removeWindow()` called `destroyFrame()` directly, AND
+the `DestroyNotify`/`UnmapNotify` event handlers also called
+`destroyFrame()`. Since `removeWindow` was invoked FROM those handlers,
+the frame was destroyed, then the handler (still running) called
+`destroyFrame` again on the now-destroyed window.
+
+**Fix:** Removed the `destroyFrame` call from `removeWindow()`. Frame
+cleanup is now exclusively handled by the event handlers. The
+`removeWindow()` function only manages the `wm.Windows` slice and
+associated index tracking.
+
+**Lesson:** Have one owner for each resource. If event handlers already
+manage frame lifecycle, don't duplicate the cleanup in helper functions
+that the handlers call.
+
+**Files:** `main.go`
+
+---
+
 ## 1. Slide Buttons Panned Instead of Reordering (2026-08-06)
 
 **Symptom:** Clicking the bottom-left (◄) or bottom-right (►) frame button

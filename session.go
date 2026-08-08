@@ -2,11 +2,15 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/jezek/xgb/xproto"
+	"github.com/jezek/xgbutil"
+	"github.com/jezek/xgbutil/ewmh"
 	"github.com/jezek/xgbutil/icccm"
 )
 
@@ -42,10 +46,11 @@ func (wm *PapyrWM) SaveSession() {
 		if wm.X != nil {
 			wmClass, err := icccm.WmClassGet(wm.X, winID)
 			if err == nil && wmClass != nil {
+				execCmd := resolveExec(wm.X, winID, wmClass.Class)
 				ratioIdx := wm.windowRatioIdx(i)
 				session.Windows = append(session.Windows, SavedWindow{
 					Class:         wmClass.Class,
-					Exec:          strings.ToLower(wmClass.Class),
+					Exec:          execCmd,
 					WidthRatioIdx: &ratioIdx,
 				})
 			}
@@ -56,6 +61,22 @@ func (wm *PapyrWM) SaveSession() {
 	_ = os.WriteFile(sessionPath, data, 0600)
 	wm.debugf("SaveSession: wrote %s (%d bytes)", sessionPath, len(data))
 	log.Printf("Session saved → %s", sessionPath)
+}
+
+// resolveExec attempts to determine the binary name for a window.
+// Tries _NET_WM_PID → /proc/PID/comm, falling back to WM_CLASS lowercased.
+func resolveExec(X *xgbutil.XUtil, winID xproto.Window, class string) string {
+	pid, err := ewmh.WmPidGet(X, winID)
+	if err == nil && pid > 0 {
+		comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+		if err == nil {
+			name := strings.TrimSpace(string(comm))
+			if name != "" {
+				return name
+			}
+		}
+	}
+	return strings.ToLower(class)
 }
 
 // LoadSession reads session.json and re-launches saved applications.

@@ -85,7 +85,7 @@ make build
 | ◄ | Bottom-left corner | Focus previous window (left) |
 | ► | Bottom-right corner | Focus next window (right) |
 
-See [`wiki/frame-decorations.md`](wiki/frame-decorations.md) for details.
+See [`wiki/implementation_plan.md`](wiki/implementation_plan.md) for details.
 
 ## Configuration
 
@@ -203,7 +203,7 @@ PapyrWM/
 
 ## Requirements
 
-- **Go** 1.25+
+- **Go** 1.24+
 - **X11** server (Xorg or Xephyr for testing)
 - **Optional:** `dmenu`, `rofi`, or `wofi` for application runner
 - **Optional:** `feh` (or `nitrogen`/`hsetroot`) for wallpaper

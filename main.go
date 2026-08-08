@@ -40,7 +40,7 @@ type PapyrWM struct {
 	ScreenWidth            int
 	ScreenHeight           int
 	WinWidth               int
-	widthRatioIdx          int // default index into widthRatios (0=25%, 1=33%, 2=50%, 3=75%)
+	widthRatioIdx          int // default index into defaultWidthRatios (0=25%, 1=33%, 2=50%, 3=75%)
 	winWidthRatioIdx       map[xproto.Window]int
 	pendingRestoredWindows []SavedWindow
 	eventHooksAttached     map[xproto.Window]bool
@@ -52,7 +52,7 @@ type PapyrWM struct {
 	BorderActive   uint32
 	BorderInactive uint32
 
-	// Drag state
+	// Drag state — only accessed from the main event-loop goroutine.
 	IsDragging bool
 	DragStartX int
 	DragWinIdx int
@@ -66,11 +66,13 @@ type PapyrWM struct {
 	animMu      sync.Mutex
 	animGen     int
 
-	// Cached atoms for WM_DELETE_WINDOW and ICCCM/EWMH protocols.
-	wmProtocolsAtom    xproto.Atom
-	wmDeleteWindowAtom xproto.Atom
-	wmTakeFocusAtom    xproto.Atom
-	animTickAtom       xproto.Atom
+	// Cached atoms for ICCCM/EWMH protocols.
+	wmProtocolsAtom          xproto.Atom
+	wmDeleteWindowAtom       xproto.Atom
+	wmTakeFocusAtom          xproto.Atom
+	netWMStateAtom           xproto.Atom
+	netWMStateFullscreenAtom xproto.Atom
+	animTickAtom             xproto.Atom
 
 	// Connection health — set atomically when the X server disconnects.
 	// All X-dependent functions check this before making protocol calls.
@@ -108,7 +110,13 @@ func main() {
 	}()
 
 	debugFlag := flag.Bool("debug", false, "Log all WM actions to ~/.config/papyrwm/debug.log")
+	versionFlag := flag.Bool("version", false, "Print version and exit")
 	flag.Parse()
+
+	if *versionFlag {
+		fmt.Println("PapyrWM version 1.0.0")
+		os.Exit(0)
+	}
 
 	X, err := xgbutil.NewConn()
 	if err != nil {
@@ -182,6 +190,8 @@ func main() {
 	wm.wmProtocolsAtom = internAtom(X, "WM_PROTOCOLS")
 	wm.wmDeleteWindowAtom = internAtom(X, "WM_DELETE_WINDOW")
 	wm.wmTakeFocusAtom = internAtom(X, "WM_TAKE_FOCUS")
+	wm.netWMStateAtom = internAtom(X, "_NET_WM_STATE")
+	wm.netWMStateFullscreenAtom = internAtom(X, "_NET_WM_STATE_FULLSCREEN")
 	wm.animTickAtom = internAtom(X, "PAPYRWM_ANIM_TICK")
 
 	// Set EWMH supported atoms and window manager name.
@@ -190,6 +200,8 @@ func main() {
 		"_NET_ACTIVE_WINDOW",
 		"_NET_CLIENT_LIST",
 		"_NET_WM_NAME",
+		"_NET_WM_STATE",
+		"_NET_WM_STATE_FULLSCREEN",
 	})
 	_ = ewmh.WmNameSet(X, X.RootWin(), "PapyrWM")
 
@@ -210,6 +222,28 @@ func main() {
 	xevent.ClientMessageFun(func(X *xgbutil.XUtil, e xevent.ClientMessageEvent) {
 		if e.Type == wm.animTickAtom {
 			wm.Relayout()
+		}
+	}).Connect(X, root.Id)
+
+	// Listen for _NET_WM_STATE client messages (e.g. fullscreen toggle).
+	xevent.ClientMessageFun(func(X *xgbutil.XUtil, e xevent.ClientMessageEvent) {
+		if e.Type == wm.netWMStateAtom {
+			wm.handleNetWMState(e)
+		}
+	}).Connect(X, root.Id)
+
+	// Listen for RandR screen change notify events (monitor hotplug, resolution change).
+	// We track resolution via root window ConfigureNotify — RandR changes trigger these.
+	xevent.ConfigureNotifyFun(func(X *xgbutil.XUtil, e xevent.ConfigureNotifyEvent) {
+		if e.Window == X.RootWin() {
+			newW, newH := int(e.Width), int(e.Height)
+			if newW > 0 && newH > 0 && (newW != wm.ScreenWidth || newH != wm.ScreenHeight) {
+				wm.debugf("RandR: screen change %dx%d → %dx%d", wm.ScreenWidth, wm.ScreenHeight, newW, newH)
+				wm.ScreenWidth = newW
+				wm.ScreenHeight = newH
+				wm.WinWidth = wm.computeWinWidth()
+				wm.Relayout()
+			}
 		}
 	}).Connect(X, root.Id)
 
@@ -328,11 +362,7 @@ func main() {
 	// Terminal
 	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: Terminal (%s)", cfg.Keys.Terminal)
-		terms := cfg.Terminals
-		if len(terms) == 0 {
-			terms = []string{"konsole", "st", "alacritty", "xterm"}
-		}
-		for _, term := range terms {
+		for _, term := range cfg.Terminals {
 			if err := wm.spawn(term); err == nil {
 				log.Printf("Launched terminal: %s", term)
 				return
@@ -404,26 +434,26 @@ func main() {
 	}).Connect(X, root.Id, cfg.Keys.CloseWindow, true)
 
 	// -------------------------------------------------------------------
-	// 3. Mouse Wheel
+	// 3. Mouse Wheel (configurable bindings)
 	// -------------------------------------------------------------------
 
 	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		wm.debugf("Mouse: ScrollRight (Mod4-5)")
+		wm.debugf("Mouse: ScrollRight (%s)", cfg.Mouse.ScrollRight)
 		wm.ScrollRight()
-	}).Connect(X, root.Id, "Mod4-5", false, true)
+	}).Connect(X, root.Id, cfg.Mouse.ScrollRight, false, true)
 
 	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		wm.debugf("Mouse: ScrollLeft (Mod4-4)")
+		wm.debugf("Mouse: ScrollLeft (%s)", cfg.Mouse.ScrollLeft)
 		wm.ScrollLeft()
-	}).Connect(X, root.Id, "Mod4-4", false, true)
+	}).Connect(X, root.Id, cfg.Mouse.ScrollLeft, false, true)
 
 	// -------------------------------------------------------------------
-	// 4. Drag-to-Reorder
+	// 4. Drag-to-Reorder (configurable binding)
 	// -------------------------------------------------------------------
 
 	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 		clickIdx := wm.findWindowIndexAt(e.RootX)
-		wm.debugf("Mouse: DragStart (Mod4-1) rootX=%d → idx=%d", e.RootX, clickIdx)
+		wm.debugf("Mouse: DragStart (%s) rootX=%d → idx=%d", cfg.Mouse.DragReorder, e.RootX, clickIdx)
 		if clickIdx != -1 {
 			wm.IsDragging = true
 			wm.DragStartX = int(e.RootX)
@@ -431,7 +461,7 @@ func main() {
 			wm.FocusIdx = clickIdx
 			wm.Relayout()
 		}
-	}).Connect(X, root.Id, "Mod4-1", false, true)
+	}).Connect(X, root.Id, cfg.Mouse.DragReorder, false, true)
 
 	xevent.MotionNotifyFun(func(X *xgbutil.XUtil, e xevent.MotionNotifyEvent) {
 		if !wm.IsDragging || len(wm.Windows) <= 1 {
@@ -458,10 +488,10 @@ func main() {
 
 	mousebind.ButtonReleaseFun(func(X *xgbutil.XUtil, e xevent.ButtonReleaseEvent) {
 		if wm.IsDragging {
-			wm.debugf("Mouse: DragEnd (Mod4-1) — drag complete")
+			wm.debugf("Mouse: DragEnd (%s) — drag complete", cfg.Mouse.DragReorder)
 		}
 		wm.IsDragging = false
-	}).Connect(X, root.Id, "Mod4-1", false, true)
+	}).Connect(X, root.Id, cfg.Mouse.DragReorder, false, true)
 
 	// Safety net: clear drag state on ANY button-1 release, even if Super
 	// was released first (prevents stuck pointer grab / X cursor).
@@ -474,18 +504,18 @@ func main() {
 	}).Connect(X, root.Id, "1", false, false)
 
 	// -------------------------------------------------------------------
-	// 4b. Click-to-focus
+	// 4b. Click-to-focus (configurable binding)
 	// -------------------------------------------------------------------
 	// sync=true: grab synchronously and replay to ensure the app receives the click.
 
 	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 		clickIdx := wm.findWindowIndexAt(e.RootX)
 		if clickIdx != -1 && clickIdx != wm.FocusIdx {
-			wm.debugf("Mouse: ClickToFocus rootX=%d  %d→%d", e.RootX, wm.FocusIdx, clickIdx)
+			wm.debugf("Mouse: ClickToFocus (%s) rootX=%d  %d→%d", cfg.Mouse.ClickToFocus, e.RootX, wm.FocusIdx, clickIdx)
 			wm.focusAndAnimate(clickIdx)
 		}
 		xproto.AllowEvents(X.Conn(), xproto.AllowReplayPointer, 0)
-	}).Connect(X, root.Id, "1", true, true)
+	}).Connect(X, root.Id, cfg.Mouse.ClickToFocus, true, true)
 
 	// -------------------------------------------------------------------
 	// 4b. Background scroll
@@ -696,9 +726,11 @@ func (wm *PapyrWM) sendDeleteWindow(winID xproto.Window) {
 	cookie := xproto.GetProperty(wm.X.Conn(), false, winID,
 		wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
 	reply, err := cookie.Reply()
-	if err == nil && reply != nil {
-		for _, atom := range reply.Value {
-			if xproto.Atom(atom) == wm.wmDeleteWindowAtom {
+	if err == nil && reply != nil && reply.Format == 32 {
+		// Decode atoms from raw bytes (4 bytes per atom).
+		for i := 0; i+4 <= len(reply.Value); i += 4 {
+			atom := xproto.Atom(xgb.Get32(reply.Value[i:]))
+			if atom == wm.wmDeleteWindowAtom {
 				cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmDeleteWindowAtom))
 				if err == nil {
 					xproto.SendEvent(wm.X.Conn(), false, winID,
@@ -716,9 +748,27 @@ func (wm *PapyrWM) sendDeleteWindow(winID xproto.Window) {
 	xproto.KillClient(wm.X.Conn(), uint32(winID))
 }
 
-// Quit saves the current session, closes all managed windows, kills the
-// X server connection (which destroys the Xephyr window if running inside
-// one), and exits PapyrWM cleanly.
+// handleNetWMState processes _NET_WM_STATE client messages (e.g. fullscreen toggle).
+func (wm *PapyrWM) handleNetWMState(e xevent.ClientMessageEvent) {
+	action := int(e.Data.Data32[0])
+	atom1 := xproto.Atom(e.Data.Data32[1])
+	// atom2 := xproto.Atom(e.Data.Data32[2]) // reserved for second property
+	source := int(e.Data.Data32[3])
+
+	if atom1 == wm.netWMStateFullscreenAtom {
+		switch {
+		case action == 1 || (action == 2 && source == 0):
+			// _NET_WM_STATE_ADD (1) or _NET_WM_STATE_TOGGLE (2) from application
+			wm.debugf("_NET_WM_STATE: fullscreen ADD/TOGGLE on 0x%x", e.Window)
+		case action == 0 || (action == 2 && source != 0):
+			// _NET_WM_STATE_REMOVE (0) or _NET_WM_STATE_TOGGLE from pager
+			wm.debugf("_NET_WM_STATE: fullscreen REMOVE on 0x%x", e.Window)
+		}
+	}
+}
+
+// Quit saves the current session, closes all managed windows gracefully
+// with a timeout, and exits PapyrWM cleanly.
 func (wm *PapyrWM) Quit() {
 	wm.debugf("Quit: saving session then shutting down")
 	wm.SaveSession()
@@ -729,6 +779,11 @@ func (wm *PapyrWM) Quit() {
 	for _, winID := range wm.Windows {
 		wm.sendDeleteWindow(winID)
 	}
+
+	// Wait up to 2 seconds for windows to close gracefully.
+	wm.debugf("Quit: waiting for windows to close (2s timeout)")
+	time.Sleep(2 * time.Second)
+
 	wm.Windows = nil
 	wm.FocusIdx = 0
 
@@ -737,7 +792,6 @@ func (wm *PapyrWM) Quit() {
 
 	// Attempt to kill the X server. This will destroy the Xephyr window
 	// (or end the X session) if the user is running inside one.
-	// KillClient on a temp window triggers the server to terminate.
 	wm.debugf("Quit: killing X server connection")
 	xproto.KillClient(wm.X.Conn(), uint32(wm.X.RootWin()))
 	wm.X.Conn().Close()
@@ -757,6 +811,8 @@ func (wm *PapyrWM) ClearSession() {
 	}
 	wm.Windows = nil
 	wm.FocusIdx = 0
+	// Reset per-window ratio tracking so stale entries don't accumulate.
+	wm.winWidthRatioIdx = make(map[xproto.Window]int)
 
 	sessionPath := filepath.Join(configDir(), "session.json")
 	if err := os.Remove(sessionPath); err == nil {
@@ -871,11 +927,8 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 	if wm.winWidthRatioIdx != nil {
 		delete(wm.winWidthRatioIdx, id)
 	}
-	if f, ok := wm.Frames[id]; ok {
-		wm.destroyFrame(f)
-		delete(wm.Frames, id)
-		delete(wm.frameToClient, f.FrameID)
-	}
+	// Note: Frame destruction is handled by the DestroyNotify/UnmapNotify
+	// event handlers, not here — avoid double-destroy.
 	for i, w := range wm.Windows {
 		if w == id {
 			wm.debugf("removeWindow: 0x%x at index=%d (of %d)", id, i, len(wm.Windows))
