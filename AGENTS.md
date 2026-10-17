@@ -170,20 +170,31 @@ PapyrWM/
 
 ```bash
 make build              # Compile to ./bin/papyrwm
+make mock               # Compile test mock client to ./bin/papyr-mock
 make run                # Run on DISPLAY=:1
+make run-debug          # Run on DISPLAY=:1 with debug log
 make test-xephyr        # Start nested Xephyr at 1280x720 on :1
 make dev                # Build + Xephyr + run (full dev cycle)
+make dev-debug          # Build + Xephyr + run in debug mode
 make clean              # Remove bin/
 
-# Testing
+# Testing & quality
 make test               # Unit tests (no X needed)
+make race               # Run tests with Go data race detector
+make verify             # Verify go.mod integrity
 make coverage           # Unit test coverage report
 make cover-html         # Open coverage in browser
 make test-integration   # Xvfb integration tests (needs xvfb + xdotool)
 make cover-integration  # Combined unit + integration coverage
 
+# Docker desktop & test environment
+make docker-build       # Build novnc, vnc, and test Docker images
+make docker-run         # Run browser desktop (http://127.0.0.1:6080/vnc.html)
+make docker-run-vnc     # Run plain VNC desktop (127.0.0.1:5900)
+make docker-test        # Run test suite inside Docker test container
+
 # Install (requires root/sudo for /usr/local/bin and /usr/share/xsessions)
-sudo make install       # Install to /usr/local/bin + XSession .desktop
+sudo make install       # Install to /usr/local/bin (papyrwm + papyrwm-ctl) + XSession .desktop
 sudo make install-dev   # Install with --debug mode desktop entry
 sudo make uninstall     # Remove installation
 ```
@@ -206,8 +217,8 @@ sudo make uninstall     # Remove installation
 ### Adding a new IPC command
 
 1. Add the command to the `switch` in `ipc.go`'s `dispatch()` method (read-only) or `main.go`'s `handleIPCCommand()` (mutating)
-2. For read-only commands: add a handler method on `IPCServer`, hold `wm.stateMu.RLock()`, marshal JSON response
-3. For mutating commands: pack the command into `PAPYRWM_IPC_COMMAND` via `postIPCCommand()` — the main event loop executes it safely
+2. For read-only commands: add a handler method on `IPCServer`, read from `wm.ipcSnap.Load()`, marshal JSON response
+3. For mutating commands: pack the command and request ID into `PAPYRWM_IPC_COMMAND` via `postIPCCommand()` — the main event loop executes it safely and returns results
 4. Add the command to `papyrwm-ctl`'s help text and case statement
 5. Add a test in `ipc_test.go` (or `main_test.go` for event-loop commands)
 
@@ -265,8 +276,9 @@ for range tw.C {
 
 - **Pure functions** (config, layout math, navigation logic) → 100% unit tested
 - **X-dependent code** (Relayout, SaveSession, setupRootBackground) → Xvfb integration tests
-- **Event loop** (main) → manual testing via `make dev` with Xephyr
-- **Animation** → unit tested in `anim/` package, visually verified in Xephyr
+- **Event loop** (main) → manual testing via `make dev` with Xephyr or Docker desktop
+- **Animation** → unit tested in `anim/` package, visually verified in Xephyr / Docker
+- **Visual & test clients** → [`papyr-mock`](wiki/docker.md#test-windows-papyr-mock) for distinguishable windows and `assertRibbonOrder` for geometric & color verification
 
 ### Running tests without X
 

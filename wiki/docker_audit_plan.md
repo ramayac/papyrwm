@@ -27,11 +27,11 @@ Phase 3.
 - [x] Wiki/docs/tests audit folded into this plan (#43–#47, Phase 2b, Phase 3)
 
 **Wave 1**
-- [ ] WP-A Docker — [ ] images build · [ ] `docker-run` / `docker-run-vnc` smoke · [ ] `docker-test` stage · [ ] #47 install + xsetroot · [ ] tests · [ ] docs
-- [ ] WP-B papyr-mock — [ ] client + flags · [ ] `spawnMock` / `assertRibbonOrder` · [ ] `TestIntegration_MockRibbonOrder` · [ ] docs
-- [ ] WP-C crash fixes — [ ] #1 · [ ] #2 · [ ] #5 · [ ] #6 · [ ] #7 · [ ] #8 · [ ] `internAtoms()` · [ ] tests · [ ] docs
-- [ ] WP-D IPC — [ ] #4 · [ ] #37 · [ ] #38 · [ ] #39 · [ ] #40 · [ ] #44 · [ ] tests · [ ] docs
-- [ ] Gate 1 — [ ] tests current · [ ] docs current · [ ] pushed
+- [x] WP-A Docker — [x] images build · [x] `docker-run` / `docker-run-vnc` smoke · [x] `docker-test` stage · [x] #47 install + xsetroot · [x] tests · [x] docs
+- [x] WP-B papyr-mock — [x] client + flags · [x] `spawnMock` / `assertRibbonOrder` · [x] `TestIntegration_MockRibbonOrder` · [x] docs
+- [x] WP-C crash fixes — [x] #1 · [x] #2 · [x] #5 · [x] #6 · [x] #7 · [x] #8 · [x] `internAtoms()` · [x] tests · [x] docs
+- [x] WP-D IPC — [x] #4 · [x] #37 · [x] #38 · [x] #39 · [x] #40 · [x] #44 · [x] tests · [x] docs
+- [x] Gate 1 — [x] tests current · [x] docs current · [x] pushed
 
 **Wave 2**
 - [ ] WP-T test harness — [ ] shared helpers · [ ] `-displayfd` Xvfb · [ ] event-loop harness · [ ] weak/vacuous tests fixed · [ ] #45 lint · [ ] #47 CI · [ ] docs

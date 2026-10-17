@@ -116,7 +116,7 @@ func (wm *PapyrWM) Quit() {
 	log.Println("Quitting PapyrWM...")
 
 	// Stop the IPC server — no new control connections accepted.
-	ipcPath := filepath.Join(configDir(), "ipc.sock")
+	ipcPath := ipcSocketPath()
 	if wm.ipcServer != nil {
 		wm.ipcServer.Stop(ipcPath)
 	}

@@ -1,11 +1,10 @@
 # IPC / Control Socket Plan
 
-**Status:** 🔲 Planned | **Target:** Phase 1 (gold release) | **Date:** 2026-08-08
+**Status:** ✅ Implemented v1 | **Date:** 2026-10-16
 
 ## Motivation
 
-PapyrWM has no way to query or control the running WM from outside.
-Every mainstream WM provides an IPC mechanism:
+PapyrWM provides an IPC mechanism to query and control the running window manager from external scripts, tools, and `papyrwm-ctl`.
 
 | WM | IPC Mechanism |
 |----|---------------|
@@ -20,49 +19,55 @@ Every mainstream WM provides an IPC mechanism:
 ### Transport: Unix domain socket
 
 ```
-Socket path: ~/.config/papyrwm/ipc.sock
+Socket path: ${XDG_RUNTIME_DIR}/papyrwm-<display>.sock
+Fallback:    ~/.config/papyrwm/papyrwm-<display>.sock
 Permissions: 0600 (user-only, same as config/session files)
 Protocol:    Newline-delimited JSON (one JSON object per line)
 ```
 
-### Protocol
+### Protocol Schema
 
-Every request is a single JSON object on one line. Every response is a
-single JSON object on one line. The connection stays open for multiple
-commands (like i3).
+Every request is a single JSON object on one line:
+`{"command":"<cmd>"}`
 
+Every response is a single JSON object on one line:
+`{"ok": <bool>, "error": "<string, optional>", "data": <object, optional>}`
+
+Examples:
 ```
 → {"command":"focus-left"}
 ← {"ok":true}
 
-→ {"command":"cycle-width"}
-← {"ok":true,"ratio":0.75}
-
 → {"command":"list-windows"}
-← {"ok":true,"windows":[{"class":"Konsole","width_ratio":0.50},...]}
+← {"ok":true,"data":{"windows":[{"id":2097156,"focused":true,"width_ratio":0.5}],"total":1,"focused_idx":0}}
 
-→ {"command":"quit"}
-← {"ok":true}
-(server closes connection)
+→ {"command":"reload"}
+← {"ok":false,"error":"config.json:12: invalid character '}'"}
 ```
 
 ### Commands
 
-| Command | Args | Response fields | Thread-safe? |
+| Command | Args | Response schema | Execution Model |
 |---|---|---|---|
-| `focus-left` | — | `ok` | Posts to event loop |
-| `focus-right` | — | `ok` | Posts to event loop |
-| `focus-workspace` | `n` (int) | `ok` | Posts to event loop |
-| `cycle-width` | — | `ok`, `ratio` | Posts to event loop |
-| `set-width` | `ratio` (float) | `ok` | Posts to event loop |
-| `close-window` | — | `ok` | Posts to event loop |
-| `quit` | — | `ok` | Posts to event loop |
-| `reload` | — | `ok` | Posts to event loop |
-| `save-session` | — | `ok` | Posts to event loop |
-| `clear-session` | — | `ok` | Posts to event loop |
-| `list-windows` | — | `ok`, `windows[]` | Read-only |
-| `list-workspaces` | — | `ok`, `workspaces[]` | Read-only |
-| `get-focused` | — | `ok`, `idx`, `class` | Read-only |
+| `focus-left` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `focus-right` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `focus-workspace` | `n` (int) | `ok` | *(Future)* |
+| `cycle-width` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `set-width` | `ratio` (float) | `ok` | *(Future)* |
+| `close-window` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `quit` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `reload` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `save-session` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `clear-session` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `list-windows` | — | `ok`, `data: {windows, total, focused_idx}` | Lock-free atomic snapshot |
+| `list-workspaces` | — | `ok`, `data: {workspaces[]}` | *(Future)* |
+| `get-focused` | — | `ok`, `data: {id, idx, width_ratio}` | Lock-free atomic snapshot |
+
+### Decision Records
+
+- **#37 (Per-Display Socket Path):** Rather than a single fixed `ipc.sock` path that collides when multiple X displays run concurrently (e.g. Xephyr, Docker, multiple seats), the socket name incorporates the display number: `${XDG_RUNTIME_DIR}/papyrwm-<disp>.sock` (e.g., `papyrwm-0.sock`, `papyrwm-1.sock`). `StartIPC` checks if an existing socket is alive by dialing first before unlinking.
+- **#4 (Lock-Free Snapshot vs `stateMu`):** Mutating state on the event loop while concurrently querying window lists from IPC goroutines previously led to data races and deadlocks. `stateMu` has been completely removed in favor of an `atomic.Pointer[ipcSnapshot]` (`publishIPCSnapshot`) published by the event loop at the end of each `Relayout`. Reader queries read the immutable snapshot with zero locks.
+- **#38 (Synchronous Request-Reply for Mutating Commands):** Mutating commands (`reload`, `close-window`, etc.) pack a request ID into `data32[0]` of the `PAPYRWM_IPC_COMMAND` ClientMessage. The IPC goroutine registers a response channel in `ipcPending` and waits up to 2 seconds for execution to complete on the event loop, returning the actual success or failure to the client.
 
 ### Architecture
 

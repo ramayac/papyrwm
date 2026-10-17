@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 )
 
 // ---------------------------------------------------------------------------
@@ -25,7 +26,12 @@ type OSExecutor struct{}
 func (OSExecutor) Exec(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Env = buildSpawnEnv(os.Environ(), os.Getenv("DISPLAY"))
-	return cmd.Start()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 // envVarStripped lists environment variable prefixes that are stripped from
