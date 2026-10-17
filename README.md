@@ -144,6 +144,13 @@ Themes are JSON files. The built-in ones live in the repo's
 {"appearance": {"theme": "windowmaker"}}
 ```
 
+| `win31` | `windowmaker` |
+|---|---|
+| ![win31 theme](wiki/screenshots/win31.png) | ![windowmaker theme](wiki/screenshots/windowmaker.png) |
+
+More shots (collapsed strip, Window Maker with Win 3.1-style bottom arrows, legacy
+`papyr`) are in [`wiki/screenshots/`](wiki/screenshots/); regenerate with `make theme-snapshots`.
+
 Edit the config and run `papyrwm-ctl reload`; no restart or client reparenting
 is required. Primary-button controls in `win31`/`windowmaker` activate on
 release inside the same button; release outside cancels. These are PapyrWM

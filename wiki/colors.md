@@ -82,6 +82,19 @@ display correctly on both 24-bit and 32-bit (ARGB) visuals.
 - **win31/windowmaker** frames paint with the remaining roles; see
   [frame-decorations.md](frame-decorations.md).
 
+## Previewing themes
+
+`make theme-snapshots` renders each `theme/*.json` in Xvfb, one theme at a
+time. For each theme it writes three files to `test-artifacts/themes/`:
+
+- `theme-<name>-screenshot.png`
+- `theme-<name>-frame.png` (focused-frame close-up)
+- `theme-<name>-collapsed.png`
+
+The files are embedded when the test compiles, so a new theme file shows up
+on the next run with no code changes. Key pixels are checked against the
+palette, so a broken theme fails the run.
+
 ## Design decisions
 
 - **Colours in theme files** — one place per look, shippable/shareable as a
