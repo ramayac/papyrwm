@@ -1,6 +1,6 @@
 ---
 status: planned
-description: "A focused plan to remove meaningful duplication and improve shutdown."
+description: "A focused plan to remove duplication and dead layout state, improve shutdown, and bump Go."
 ---
 # PapyrWM Code Reuse and Simplicity Audit
 
@@ -45,7 +45,8 @@ factors either already fit or are deliberate desktop-app differences.
 ## Rules for this audit
 
 - Prefer deleting duplication over introducing a generalized framework.
-- Do not change user-visible behaviour, configuration keys, or IPC commands.
+- Do not change user-visible behaviour, configuration keys, or IPC commands,
+  unless the phase states the change and the maintainer approves it.
 - Keep X11 operations on the event-loop thread.
 - Add only the smallest tests that protect each change.
 - Run focused tests, `go test ./...`, and `go vet ./...` for each code phase.
@@ -166,6 +167,153 @@ period unless tests show it is not sufficient.
 **Done when:** termination closes the WM predictably and the container does
 not leave its managed child processes running.
 
+## Phase A4 — One camera formula and no dead width state (High)
+
+**Problem 1: two camera formulas.** The camera position is calculated in two
+places with two different formulas:
+
+- [`cameraXLocked`](../layout.go) uses
+  `Gap + ribbonX(i) - (ScreenWidth/2 - windowOuterWidth(i)/2)`.
+- [`animateTo`](../wm_animation.go) uses
+  `ribbonX(i) - (ScreenWidth/2 - windowStripWidth(i)/2)`.
+
+`windowStripWidth` is `windowOuterWidth + Gap`. Thus the animation target is
+approximately `Gap/2` (8 px with the default config) smaller than the static
+camera. When the animation stops, `Relayout` uses `cameraXLocked`, and the
+ribbon can move by this difference. Write a test that shows this before you
+change the code.
+
+**Problem 2: dead width state.** Production code writes `wm.WinWidth` in
+[`main.go`](../main.go) (`newWM`, RandR handler),
+[`config_reload.go`](../config_reload.go) (`applyConfig`), and
+[`layout.go`](../layout.go) (`CycleWidth`). Only `stripWidth` reads it, and
+only tests call `stripWidth`. All real geometry uses the per-window helpers
+`windowWidth`, `windowOuterWidth`, and `windowStripWidth`.
+
+Keep `widthRatioIdx`. It is the ratio for new windows and it records the last
+selected preset.
+
+**Files:**
+
+- [layout.go](../layout.go): `cameraXLocked`, `computeWinWidth`,
+  `stripWidth`, `buttonBarHeight`.
+- [wm_animation.go](../wm_animation.go): `animateTo`.
+- [main.go](../main.go): `PapyrWM.WinWidth`, `newWM`, RandR handler.
+- [config_reload.go](../config_reload.go): `applyConfig`.
+- [main_test.go](../main_test.go) and
+  [mock_helpers_integration_test.go](../mock_helpers_integration_test.go):
+  tests that set `wm.WinWidth` or call `stripWidth`/`computeWinWidth`.
+
+**Suggested code change:**
+
+```go
+// layout.go — one pure formula, used by static layout and animation.
+func (wm *PapyrWM) cameraTarget(idx int) int {
+	return wm.Cfg.Gap + wm.ribbonX(idx) - (wm.ScreenWidth/2 - wm.windowOuterWidth(idx)/2)
+}
+
+func (wm *PapyrWM) cameraXLocked() int {
+	if wm.animating {
+		return int(wm.animCameraX)
+	}
+	if len(wm.Windows) == 0 {
+		return 0
+	}
+	return wm.cameraTarget(wm.FocusIdx)
+}
+
+// wm_animation.go
+targetCam := float64(wm.cameraTarget(targetIdx))
+```
+
+Then delete `WinWidth`, `computeWinWidth`, `stripWidth`, and each
+`wm.WinWidth = wm.computeWinWidth()` line. Replace test checks of
+`stripWidth`/`computeWinWidth` with checks of `windowStripWidth(idx)` and
+`windowWidth(idx)`. Optionally inline `buttonBarHeight()` as `buttonSize`;
+it is a one-line wrapper with one production caller.
+
+**Todo:**
+
+- [ ] Add a test: after an animation ends, the camera equals `cameraX()` for
+      the same focus index.
+- [ ] Add `cameraTarget` and use it in `cameraXLocked` and `animateTo`.
+- [ ] Delete `WinWidth`, `computeWinWidth`, and `stripWidth`.
+- [ ] Update tests that set `wm.WinWidth`; remove setup lines that have no
+      effect.
+- [ ] Update the architecture list in [AGENTS.md](../AGENTS.md) and
+      [cyclic-width.md](cyclic-width.md) if they name removed helpers.
+- [ ] Run `go test ./...`, `go vet ./...`, and `make test-integration`.
+- [ ] Do a visual check in Xephyr: no jump at the end of a pan.
+
+**Done when:** one function calculates the camera position, and no field
+stores a global window width.
+
+## Phase A5 — Remove the deprecated `toggle_wider` alias (Low, optional)
+
+**Problem:** `toggle_wider` (`Mod4-f`) and `cycle_width` (`Mod4-w`) call the
+same `CycleWidth` function. The alias adds one config field, one default,
+one key grab, one method, and one test.
+
+This is a user-visible change. Do this phase only if the maintainer accepts
+it. Users who use `Mod4-f` must change to `Mod4-w` or set `cycle_width`.
+Go's JSON decoder ignores the old unknown key, so old config files still load.
+
+**Files:**
+
+- [config.go](../config.go): `ConfigKeys.ToggleWider` and its default.
+- [config_reload.go](../config_reload.go): the `ToggleWider` key binding in
+  `registerBindings`.
+- [layout.go](../layout.go): `ToggleWider` method.
+- [main_test.go](../main_test.go): `TestToggleWiderBackwardCompat` and the
+  default-key check.
+- [README.md](../README.md), [keyboard-mappings.md](keyboard-mappings.md),
+  [cyclic-width.md](cyclic-width.md), [CHANGELOG.md](../CHANGELOG.md).
+
+**Suggested code change:** delete the field, the default, the binding, the
+method, and the alias test. Keep `TestCycleWidth*`. Add one CHANGELOG line
+that tells users to use `cycle_width`.
+
+**Todo:**
+
+- [ ] Get maintainer approval for the key removal.
+- [ ] Delete the alias code and its test.
+- [ ] Update the README config example and the keyboard and width wiki pages.
+- [ ] Add a CHANGELOG entry.
+- [ ] Run `go test ./...` and `go vet ./...`.
+
+**Done when:** one config key and one binding control width cycling.
+
+## Phase A6 — Bump Go to 1.27 (Low)
+
+**Problem:** [go.mod](../go.mod) declares `go 1.26.0`. The current Go release
+is 1.27.2. The version is written in several places; they must stay
+together.
+
+**Files:**
+
+- [go.mod](../go.mod): the `go` directive.
+- [.github/workflows/ci.yml](../.github/workflows/ci.yml): three
+  `go-version: "1.26"` entries.
+- [Dockerfile](../Dockerfile): `golang:1.26-alpine` base image.
+- [README.md](../README.md), [AGENTS.md](../AGENTS.md), and
+  [dependencies.md](dependencies.md): "Go 1.26+" text.
+
+**Suggested code change:** run `go mod edit -go=1.27.0` and `go mod tidy`.
+Change each CI `go-version` to `"1.27"` and the Dockerfile image to
+`golang:1.27-alpine`. Do not add a `toolchain` line unless a build needs it.
+Do not change code only to use new language features.
+
+**Todo:**
+
+- [ ] Update `go.mod`, CI, Dockerfile, and docs in one commit.
+- [ ] Make sure that the golangci-lint version used by `make lint` supports
+      Go 1.27.
+- [ ] Run `go test ./...`, `go vet ./...`, `make lint`, and
+      `make docker-test`.
+
+**Done when:** all version references say 1.27, and CI and the Docker build
+pass.
+
 ## Deliberately not planned
 
 These ideas were considered but do not justify extra code or abstraction now:
@@ -193,6 +341,9 @@ Complete phases one at a time. Do not bundle them into one cleanup patch.
 - [ ] **A1 — Config defaults and checks**
 - [ ] **A2 — ICCCM protocol lookup**
 - [ ] **A3 — Graceful shutdown**
+- [ ] **A4 — One camera formula and no dead width state**
+- [ ] **A5 — Remove the `toggle_wider` alias (optional)**
+- [ ] **A6 — Go 1.27 bump**
 
 For each phase:
 
@@ -213,10 +364,16 @@ shutdown without adding a layer.
 ## Out of scope
 
 - General code cleanup or refactoring without a clear reduction in complexity.
-- New dependencies or a new shared framework.
-- Changes to the ribbon layout, frame design, config keys, or IPC commands.
+- New dependencies or shared frameworks that do not add clear value and
+  reduce code. A phase can add a dependency only if it states the value and
+  the code that it removes. No current phase needs a new dependency.
+- Layout or frame changes that do not make the code simpler. Phase A4 is in
+  scope because it removes code.
+- Config key or IPC command changes without a stated reason and maintainer
+  approval (see Phase A5).
 - Network control ports or multiple WM instances for one X display.
-- Changes to Go or X11 versions.
+- A move from X11 to Wayland (see [wontdo.md](wontdo.md)). A Go version bump
+  is in scope (see Phase A6).
 
 ## Related pages
 
