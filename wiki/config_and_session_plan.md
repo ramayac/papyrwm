@@ -99,12 +99,11 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 
 #### Keybinding re-registration
 
-The current `main()` function wires all keybindings inline. For hot-reload,
-extract the wiring into a `registerKeybindings()` function that can be
-called multiple times:
+Implemented: key/mouse grab wiring is centralized in `registerBindings()`,
+which is called at startup and on reload when bindings change.
 
 ```go
-func (wm *PapyrWM) registerKeybindings() {
+func (wm *PapyrWM) registerBindings() {
     // Detach old keybindings by re-initializing.
     keybind.Detach(wm.X, wm.X.RootWin())
     mousebind.Detach(wm.X, wm.X.RootWin())

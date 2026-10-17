@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"log"
-	"strings"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
@@ -35,6 +34,9 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 		if r <= 0.0 || r > 1.0 {
 			return fmt.Errorf("invalid width_ratios[%d]=%.2f — must be in (0.0, 1.0]", i, r)
 		}
+	}
+	if len(newCfg.WidthRatios) == 0 {
+		newCfg.WidthRatios = append([]float64(nil), defaultWidthRatios...)
 	}
 	if newCfg.AnimationDurationMs < 0 || newCfg.AnimationDurationMs > 5000 {
 		return fmt.Errorf("animation_duration_ms out of range [0, 5000]")
@@ -87,7 +89,7 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 
 	// Phase 4: Re-grab keys if bindings changed.
 	if keysChanged {
-		wm.reregisterKeybindings()
+		wm.registerBindings()
 	}
 
 	wm.WinWidth = wm.computeWinWidth()
@@ -100,11 +102,10 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	return nil
 }
 
-// reregisterKeybindings detaches all existing key/mouse grabs and re-attaches
-// them using the current config. Called on config reload when bindings change.
+// registerBindings detaches and re-attaches all key/mouse grabs from wm.Cfg.
 // Must be called from the main event loop goroutine.
-func (wm *PapyrWM) reregisterKeybindings() {
-	wm.debugf("Config: re-registering keybindings")
+func (wm *PapyrWM) registerBindings() {
+	wm.debugf("Config: registering keybindings")
 	keybind.Detach(wm.X, wm.X.RootWin())
 	mousebind.Detach(wm.X, wm.X.RootWin())
 
@@ -115,7 +116,7 @@ func (wm *PapyrWM) reregisterKeybindings() {
 	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: Terminal (%s)", cfg.Keys.Terminal)
 		for _, term := range cfg.Terminals {
-			err := wm.Exec.Exec(term)
+			err := wm.launch(term)
 			if err == nil {
 				log.Printf("Launched terminal: %s", term)
 				return
@@ -128,12 +129,9 @@ func (wm *PapyrWM) reregisterKeybindings() {
 	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: Runner (%s)", cfg.Keys.Runner)
 		for _, r := range cfg.Runners {
-			parts := strings.Fields(r)
-			if len(parts) > 0 {
-				if err := wm.Exec.Exec(parts[0], parts[1:]...); err == nil {
-					log.Printf("Launched runner: %s", r)
-					return
-				}
+			if err := wm.launch(r); err == nil {
+				log.Printf("Launched runner: %s", r)
+				return
 			}
 		}
 		log.Println("No runner found — install dmenu, rofi, or wofi")

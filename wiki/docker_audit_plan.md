@@ -42,10 +42,10 @@ Phase 3.
 - [x] update documentation wiki pages to reflect changes in Waves 1 and 2
 
 **Wave 3**
-- [ ] WP-E bindings + config — [ ] #3 · [ ] #9 · [ ] #10 · [ ] #27 · [ ] #28 · [ ] #29 · [x] #46 · [ ] pinned tests rewritten · [ ] tests · [ ] docs
-- [ ] WP-G window lifecycle — [ ] #11 probe test · [ ] #11 · [ ] #12 · [ ] #13 · [ ] #14 · [ ] #15 · [ ] #16 · [ ] #17 · [ ] #18 · [ ] #19 · [ ] #20 · [ ] #21 · [ ] #22 · [ ] #30 · [ ] #34 · [ ] pinned tests rewritten · [ ] tests · [ ] docs
-- [ ] Opus review of WP-G done, findings resolved
-- [ ] Gate 3 — [ ] tests current · [ ] docs current · [ ] pushed
+- [x] WP-E bindings + config — [x] #3 · [x] #9 · [x] #10 · [x] #27 · [x] #28 · [x] #29 · [x] #46 · [x] pinned tests rewritten · [x] tests · [x] docs
+- [x] WP-G window lifecycle — [x] #11 probe test · [x] #11 · [x] #12 · [x] #13 · [x] #14 · [x] #15 · [x] #16 · [x] #17 · [x] #18 · [x] #19 · [x] #20 · [x] #21 · [x] #22 · [x] #30 · [x] #34 · [x] pinned tests rewritten · [x] tests · [x] docs
+- [x] Opus review of WP-G done, findings resolved
+- [x] Gate 3 — [x] tests current · [x] docs current · [x] pushed
 
 **Wave 4**
 - [ ] WP-H focus / EWMH / layout — [ ] #23 · [ ] #24 · [ ] #25 · [ ] #26 · [ ] #41 · [ ] #42 · [ ] #43 · [ ] pinned tests rewritten · [ ] tests · [ ] docs

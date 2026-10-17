@@ -128,7 +128,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 
 ### Color format
 
-6-digit hex without `#`. `border_active` is the focused window border,
+Exactly 6-digit hex, with optional leading `#`. `border_active` is the focused window border,
 `border_inactive` is unfocused windows, `background` is the root window fill.
 
 ### Key format
@@ -155,7 +155,8 @@ Set to `0` for instant (no animation). Range: 0–5000.
 ### Terminal fallback
 
 The `terminals` list is tried in order when `Super+Return` is pressed.
-The first one found in `$PATH` wins. Common values:
+Each entry is a full command line (arguments supported), and the first
+launchable one wins. Common values:
 
 | Terminal | Package |
 |---|---|
@@ -174,9 +175,9 @@ Create `~/.config/papyrwm/autostart` — one command per line, `#` for comments.
 
 ```bash
 # Launch a wallpaper setter
-feh --bg-scale ~/wallpaper.jpg
+feh --bg-scale /home/you/wallpaper.jpg
 # Launch a status bar (if you use one)
-polybar top &
+sh -c 'polybar top &'
 # Launch a terminal
 konsole
 ```

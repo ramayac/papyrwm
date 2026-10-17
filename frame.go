@@ -13,9 +13,12 @@ const buttonSize = 8
 // Frame wraps a client window with decorations.
 // Buttons are drawn directly on the frame window — no sub-windows.
 type Frame struct {
-	FrameID   xproto.Window // The outer frame window (parent)
-	ClientID  xproto.Window // The original client window (reparented child)
-	Minimized bool          // True if collapsed to narrow strip
+	FrameID     xproto.Window // The outer frame window (parent)
+	ClientID    xproto.Window // The original client window (reparented child)
+	Minimized   bool          // True if collapsed to narrow strip
+	W           int
+	H           int
+	ignoreUnmap int
 }
 
 // ---------------------------------------------------------------------------
@@ -72,6 +75,8 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 		FrameID:   frameID,
 		ClientID:  clientID,
 		Minimized: false,
+		W:         frameW,
+		H:         frameH,
 	}
 
 	// 4. Map the frame (client is mapped separately via Relayout).
@@ -81,7 +86,7 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 	f := frame // capture for closure
 	xevent.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 		bx, by := int16(e.EventX), int16(e.EventY)
-		fw, fh := int16(frameW), int16(frameH)
+		fw, fh := int16(f.W), int16(f.H)
 		bs16 := int16(bs)
 
 		switch {
@@ -117,7 +122,7 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 	xevent.ExposeFun(func(X *xgbutil.XUtil, e xevent.ExposeEvent) {
 		active := wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) &&
 			wm.Windows[wm.FocusIdx] == f.ClientID
-		wm.redrawFrame(f, active, frameW, frameH)
+		wm.redrawFrame(f, active, f.W, f.H)
 	}).Connect(wm.X, frameID)
 
 	return frame, nil
@@ -132,6 +137,8 @@ func (wm *PapyrWM) destroyFrame(f *Frame) {
 	// and remove it from the save-set since the WM is deliberately releasing it.
 	xproto.ReparentWindow(wm.X.Conn(), f.ClientID, wm.X.RootWin(), 0, 0)
 	_ = xproto.ChangeSaveSetChecked(wm.X.Conn(), xproto.SetModeDelete, f.ClientID).Check()
+	xevent.Detach(wm.X, f.FrameID)
+	xevent.Detach(wm.X, f.ClientID)
 	xproto.DestroyWindow(wm.X.Conn(), f.FrameID)
 }
 
@@ -143,6 +150,8 @@ func (wm *PapyrWM) resizeFrame(f *Frame, x, y, w, h int) {
 	bs := buttonSize
 	win := xwindow.New(wm.X, f.FrameID)
 	win.MoveResize(x, y, w, h)
+	f.W = w
+	f.H = h
 
 	// Client fills inner area (frame size minus 2*buttonSize on each axis).
 	clientW := w - bs*2
@@ -155,6 +164,18 @@ func (wm *PapyrWM) resizeFrame(f *Frame, x, y, w, h int) {
 	}
 	clientWin := xwindow.New(wm.X, f.ClientID)
 	clientWin.MoveResize(bs, bs, clientW, clientH)
+}
+
+func (wm *PapyrWM) resizeFrameFullscreen(f *Frame, w, h int) {
+	if wm.xDead.Load() || wm.X == nil {
+		return
+	}
+	win := xwindow.New(wm.X, f.FrameID)
+	win.MoveResize(0, 0, w, h)
+	f.W = w
+	f.H = h
+	clientWin := xwindow.New(wm.X, f.ClientID)
+	clientWin.MoveResize(0, 0, w, h)
 }
 
 // ---------------------------------------------------------------------------

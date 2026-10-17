@@ -1,8 +1,10 @@
 package main
 
 import (
+	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil/ewmh"
+	"github.com/jezek/xgbutil/icccm"
 	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
 )
@@ -197,13 +199,23 @@ func (wm *PapyrWM) focusWindow(winID xproto.Window) {
 	if wm.X == nil {
 		return
 	}
-	win := xwindow.New(wm.X, winID)
-	win.Focus()
+	if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 && hints.Input != 0 {
+		xwindow.New(wm.X, winID).Focus()
+	}
 
 	if wm.wmTakeFocusAtom != 0 {
-		cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmTakeFocusAtom), int(xproto.TimeCurrentTime))
-		if err == nil {
-			_ = xproto.SendEvent(wm.X.Conn(), false, winID, xproto.EventMaskNoEvent, string(cm.Bytes()))
+		cookie := xproto.GetProperty(wm.X.Conn(), false, winID, wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
+		if reply, err := cookie.Reply(); err == nil && reply != nil && reply.Format == 32 {
+			for i := 0; i+4 <= len(reply.Value); i += 4 {
+				if xproto.Atom(xgb.Get32(reply.Value[i:])) != wm.wmTakeFocusAtom {
+					continue
+				}
+				cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmTakeFocusAtom), int(xproto.TimeCurrentTime))
+				if err == nil {
+					_ = xproto.SendEvent(wm.X.Conn(), false, winID, xproto.EventMaskNoEvent, string(cm.Bytes()))
+				}
+				break
+			}
 		}
 	}
 }
@@ -221,7 +233,7 @@ func (wm *PapyrWM) Relayout() {
 		// Fullscreen window: fill entire screen with no frame/gap/border.
 		if clientID == wm.FullscreenWin {
 			if f, ok := wm.Frames[clientID]; ok {
-				wm.resizeFrame(f, 0, 0, wm.ScreenWidth, wm.ScreenHeight)
+				wm.resizeFrameFullscreen(f, wm.ScreenWidth, wm.ScreenHeight)
 				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), f.FrameID,
 					xproto.CwBackPixel, []uint32{wm.BgColor})
 			} else {
@@ -230,7 +242,6 @@ func (wm *PapyrWM) Relayout() {
 				_ = xproto.ConfigureWindow(wm.X.Conn(), clientID,
 					xproto.ConfigWindowBorderWidth, []uint32{0})
 			}
-			wm.focusWindow(clientID)
 			continue
 		}
 
@@ -250,7 +261,6 @@ func (wm *PapyrWM) Relayout() {
 			if active {
 				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
 					xproto.CwBackPixel, []uint32{wm.BorderActive})
-				wm.focusWindow(clientID)
 			} else {
 				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
 					xproto.CwBackPixel, []uint32{wm.BorderInactive})
@@ -258,6 +268,7 @@ func (wm *PapyrWM) Relayout() {
 			wm.redrawFrame(frame, active, frameW, frameH)
 
 			if frame.Minimized {
+				frame.ignoreUnmap++
 				_ = xproto.UnmapWindow(wm.X.Conn(), clientID)
 			} else {
 				_ = xproto.MapWindow(wm.X.Conn(), clientID)
@@ -272,7 +283,6 @@ func (wm *PapyrWM) Relayout() {
 			if i == wm.FocusIdx {
 				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), clientID,
 					xproto.CwBorderPixel, []uint32{wm.BorderActive})
-				wm.focusWindow(clientID)
 			} else {
 				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), clientID,
 					xproto.CwBorderPixel, []uint32{wm.BorderInactive})
@@ -283,8 +293,13 @@ func (wm *PapyrWM) Relayout() {
 	_ = ewmh.ClientListSet(wm.X, wm.Windows)
 	if wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) {
 		_ = ewmh.ActiveWindowSet(wm.X, wm.Windows[wm.FocusIdx])
+		if wm.lastFocusedWindow != wm.Windows[wm.FocusIdx] {
+			wm.focusWindow(wm.Windows[wm.FocusIdx])
+			wm.lastFocusedWindow = wm.Windows[wm.FocusIdx]
+		}
 	} else {
 		_ = ewmh.ActiveWindowSet(wm.X, 0)
+		wm.lastFocusedWindow = 0
 	}
 
 	// Set EWMH desktop properties.
@@ -323,8 +338,8 @@ func (wm *PapyrWM) setEWMHDesktopHints() {
 
 	// _NET_DESKTOP_GEOMETRY: total desktop geometry.
 	if wm.netDesktopGeometryAtom != 0 {
-		dg := []uint32{0, 0, uint32(wm.ScreenWidth), uint32(wm.ScreenHeight)}
-		dgBytes := make([]byte, 16)
+		dg := []uint32{uint32(wm.ScreenWidth), uint32(wm.ScreenHeight)}
+		dgBytes := make([]byte, 8)
 		for i, v := range dg {
 			dgBytes[i*4] = byte(v)
 			dgBytes[i*4+1] = byte(v >> 8)
@@ -332,6 +347,6 @@ func (wm *PapyrWM) setEWMHDesktopHints() {
 			dgBytes[i*4+3] = byte(v >> 24)
 		}
 		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, wm.X.RootWin(),
-			wm.netDesktopGeometryAtom, xproto.AtomCardinal, 32, 4, dgBytes)
+			wm.netDesktopGeometryAtom, xproto.AtomCardinal, 32, 2, dgBytes)
 	}
 }

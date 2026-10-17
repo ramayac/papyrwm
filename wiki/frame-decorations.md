@@ -42,6 +42,8 @@ type Frame struct {
     FrameID   xproto.Window // The outer frame window (parent)
     ClientID  xproto.Window // The original client window (reparented child)
     Minimized bool          // True if collapsed to narrow strip
+    W, H      int           // Current frame geometry for hit-testing/redraw
+    ignoreUnmap int         // WM-initiated unmaps to swallow
 }
 ```
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -67,4 +68,53 @@ func buildSpawnEnv(parentEnv []string, targetDisplay string) []string {
 	env = append(env, "MOZ_NO_REMOTE=1")
 	env = append(env, "ELECTRON_NO_ATTACH=1")
 	return env
+}
+
+func splitCommandLine(cmdline string) ([]string, error) {
+	var parts []string
+	var b strings.Builder
+	var quote rune
+	escaped := false
+	for _, r := range cmdline {
+		switch {
+		case escaped:
+			b.WriteRune(r)
+			escaped = false
+		case r == '\\':
+			escaped = true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				b.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote = r
+		case r == ' ' || r == '\t':
+			if b.Len() > 0 {
+				parts = append(parts, b.String())
+				b.Reset()
+			}
+		default:
+			b.WriteRune(r)
+		}
+	}
+	if escaped || quote != 0 {
+		return nil, fmt.Errorf("unterminated escape/quote in %q", cmdline)
+	}
+	if b.Len() > 0 {
+		parts = append(parts, b.String())
+	}
+	if len(parts) == 0 {
+		return nil, fmt.Errorf("empty command")
+	}
+	return parts, nil
+}
+
+func (wm *PapyrWM) launch(cmdline string) error {
+	parts, err := splitCommandLine(cmdline)
+	if err != nil {
+		return err
+	}
+	return wm.Exec.Exec(parts[0], parts[1:]...)
 }
