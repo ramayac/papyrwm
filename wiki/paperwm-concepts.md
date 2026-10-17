@@ -1,6 +1,7 @@
 # PapyrWM ↔ PaperWM: Concept Evaluation & Implementation Plan
 
 *Evaluated 2026-08-02*
+*Historical note:* execution tracking moved to [`docker_audit_plan.md`](docker_audit_plan.md); this page records concept tradeoffs.
 
 ## PaperWM's Five Design Principles vs. PapyrWM
 
@@ -67,27 +68,12 @@ more users and column workflows can be validated.
 > perspective lets you center a window perfectly, view one full-screen,
 > or glance at adjacent windows simultaneously.
 
-**Current state:** ⚠️ Partially implemented.
+**Current state:** ✅ Implemented.
 
-PapyrWM has `ToggleWider` — a binary switch between 50% and 95% width.
-This is a simplified version of PaperWM's cyclic width concept.
+PapyrWM cycles width ratios (25% → 33% → 50% → 75%) with `CycleWidth`.
+`toggle_wider` remains as a compatibility alias.
 
-### Proposed change
-
-Replace `ToggleWider` with `CycleWidth` cycling through PaperWM's preset
-ratios: 25% → 33% → 50% → 75% → 25% …
-
-### Impact
-
-| File | Change |
-|---|---|
-| `layout.go` | Replace `wideMode bool` + `ToggleWider()` with `CycleWidth()` using `[]float64{0.25, 0.333, 0.50, 0.75}` |
-| `config.go` | Add `cycle_width` keybinding (default: `Mod4-w`). Keep `toggle_wider` as deprecated alias. |
-| `main.go` | Wire new keybinding handler |
-
-**Cost:** ~20 lines. Isolated change. Zero risk.
-
-**Verdict:** ✅ Implement now.
+**Verdict:** Done.
 
 ---
 
@@ -107,21 +93,15 @@ ratios: 25% → 33% → 50% → 75% → 25% …
 | Mouse wheel panning (Super+Scroll) | ✅ Done | — |
 | Bare scroll panning (no modifier) | ✅ Done | — |
 | Touchpad gestures (3-finger swipe) | ❌ Not implemented | ❌ Defer — requires XInput2 extension, ~200+ lines, entire input subsystem |
-| Minimap position bar | ❌ Not implemented | ✅ Implement now |
+| Minimap position bar | ❌ Removed | ❌ Defer; removed after race/GC issues (see [`minimap.md`](minimap.md), [`lessons.md`](lessons.md)) |
 
-### Minimap design
+### Minimap status
 
-A thin bar (4px tall) at the bottom of the screen shows colored blocks for
-each window in the ribbon. The focused window is highlighted with the active
-border color. Appears for 1.5 seconds after any navigation event.
+The minimap experiment was removed after it introduced timer/event-loop races
+and GC churn. Any reintroduction should be a deliberate redesign, not a quick
+UI patch (details in [`minimap.md`](minimap.md) and [`lessons.md`](lessons.md)).
 
-**Cost:** ~50 lines. X11 `PolyFillRectangle` on root window. GC creation
-per frame (negligible — transient display).
-
-**Risk:** May briefly overlap wallpaper from `feh`/`nitrogen`. Acceptable
-since minimap is transient and wallpaper setters redraw on expose.
-
-**Verdict:** ✅ Implement minimap. ❌ Defer gestures.
+**Verdict:** ❌ Defer gestures and minimap.
 
 ---
 
@@ -166,9 +146,9 @@ Implement after cyclic widths and minimap stabilize.
 
 | Concept | Rationale |
 |---|---|
-| Touchpad gestures (3-finger swipe) | Requires XInput2 extension — entire input subsystem, ~200+ lines. Against PapyrWM's minimalist ethos (~600 lines). |
+| Touchpad gestures (3-finger swipe) | Requires XInput2 extension — entire input subsystem, high complexity for current scope. |
 | Per-window width memory | Windows share column width by design. Per-window memory conflicts with the column model. |
-| GNOME-style compositing (transparency, shadows) | Needs XRender or GLX compositing — 10x code increase. See [`wontdo.md`](wontdo.md). |
+| GNOME-style compositing (transparency, shadows) | Needs XRender/GLX compositing and a larger rendering architecture. See [`wontdo.md`](wontdo.md). |
 
 ---
 

@@ -1,6 +1,7 @@
 # PapyrWM Fix and Enhancement Plan
 
 This document outlines a detailed, step-by-step remediation plan to address concurrency bugs, performance bottlenecks, protocol compliance gaps, debugging limitations, and test suite deficiencies in PapyrWM.
+This page is historical; current execution tracking lives in [`docker_audit_plan.md`](docker_audit_plan.md).
 
 > **Status key:** ✅ Done &nbsp; 🔲 Planned
 
@@ -73,12 +74,12 @@ This document outlines a detailed, step-by-step remediation plan to address conc
 ### 2.6 `sendDeleteWindow` Atom Decoding Bug ✅
 * **Problem:** `WM_DELETE_WINDOW` was never detected due to byte-level iteration over a 32-bit atom property. Every close request force-killed the client.
 * **Fix:** Decode `reply.Value` with `xgb.Get32` in 4-byte strides, respecting `reply.Format == 32`.
-* **Done:** See [`lessons.md#8`](lessons.md).
+* **Done:** See [lesson 1 in `lessons.md`](lessons.md#1-senddeletewindow-atom-decoding-never-iterated-bytes-2026-08-08).
 
 ### 2.7 Double Frame Destruction on Window Removal ✅
 * **Problem:** `removeWindow()` and event handlers both called `destroyFrame()`, causing async BadWindow errors.
 * **Fix:** `removeWindow()` no longer touches frame state. Frame lifecycle ownership rests exclusively with the event handlers.
-* **Done:** See [`lessons.md#7b`](lessons.md).
+* **Done:** See [lesson 2 in `lessons.md`](lessons.md#2-double-frame-destruction-on-window-removal-2026-08-08).
 
 ### 2.8 Graceful Quit with Timeout ✅
 * **Problem:** `Quit()` sent `WM_DELETE_WINDOW` and immediately called `os.Exit(0)` without waiting for windows to close.
@@ -113,9 +114,10 @@ This document outlines a detailed, step-by-step remediation plan to address conc
 * **Fix:** Add a `recover()` defer block in `main()` to trap panics and log the full stack trace to `~/.config/papyrwm/debug.log` before terminating.
 * **Done:** `recover()` with `debug.Stack()` wired in `main()`.
 
-### 3.2 State Inspection Tool / IPC Mechanism 🔲
+### 3.2 State Inspection Tool / IPC Mechanism ✅
 * **Problem:** No way to query the internal state of the running window manager at runtime.
 * **Fix:** Implement a simple UNIX domain socket or FIFO interface (`~/.config/papyrwm/ipc.sock`) allowing CLI queries for active window list, focus index, and current camera offset.
+* **Done:** `ipc.go` + `papyrwm-ctl` provide list/get-focused and mutating commands routed through the main event loop.
 
 ---
 
@@ -131,12 +133,13 @@ This document outlines a detailed, step-by-step remediation plan to address conc
 * **Fix:** Added `-race` to `go test` in Makefile. Added separate `make race` target. Added `go mod verify` target.
 * **Done:** Makefile updated.
 
-### 4.3 Window Geometry Assertions in Integration Tests 🔲
+### 4.3 Window Geometry Assertions in Integration Tests ✅
 * **Problem:** Integration tests only check if calling `Relayout()` runs without panicking.
 * **Fix:** Update `main_integration_test.go` to query window geometries via `win.GetGeometry()` and assert that:
   - Window X coordinates match calculated screen positions (`windowScreenX`).
   - Active and inactive window border pixels match config values.
   - Gaps and borders match configured pixel widths.
+* **Done:** Integration helpers now assert ribbon order/position and visual expectations for mapped mock clients.
 
 ### 4.4 Keybinding and Drag-to-Reorder Unit Tests 🔲
 * **Fix:** Add table-driven unit tests for input event dispatching and window reordering math in `main_test.go`.
@@ -149,7 +152,7 @@ This document outlines a detailed, step-by-step remediation plan to address conc
 2. ~~Step 2: Refactor X11 error handling & remove synchronous `windowExists()` roundtrips.~~ ✅
 3. ~~Step 3: Implement ICCCM `WM_TAKE_FOCUS` and EWMH properties (`_NET_ACTIVE_WINDOW`, `_NET_CLIENT_LIST`).~~ ✅
 4. ~~Step 4: Implement `WM_TRANSIENT_FOR` dialog floating.~~ ✅
-5. Step 5: Add process execution mocking and geometry assertions to `main_integration_test.go`. ✅ (mocking) / 🔲 (geometry assertions)
+5. Step 5: Add process execution mocking and geometry assertions to `main_integration_test.go`. ✅
 6. Step 6: Update `README.md` and documentation with protocol and test updates. ✅
 7. Step 7: Implement `_NET_WM_STATE_FULLSCREEN` and XRandR hotplug. ✅
 8. Step 8: Fix `sendDeleteWindow` atom decoding bug, double-destroy, graceful quit, configurable mouse, session restore exec, config validation, `--version`, `ClearSession` reset, `defaultWidthRatios` rename. ✅

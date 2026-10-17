@@ -55,6 +55,10 @@ sudo make uninstall
 # Or just build locally without installing
 make build
 ./bin/papyrwm
+
+# Runtime flags
+./bin/papyrwm --debug
+./bin/papyrwm --version
 ```
 
 ## Keybindings
@@ -244,14 +248,22 @@ make cover-html
 PapyrWM/
 ├── main.go                       # Core WM
 ├── config.go                     # Config types & loading
+├── config_reload.go              # Hot-reload application logic
 ├── layout.go                     # Layout math, cyclic widths, camera
 ├── frame.go                      # Frame decorations (reparenting, buttons, checkerboard)
 ├── session.go                    # Session persistence
+├── ipc.go                        # IPC server + papyrwm-ctl command routing
+├── wm_animation.go               # Animation tick + reorder helpers
+├── wm_fullscreen.go              # _NET_WM_STATE fullscreen handling
+├── wm_lifecycle.go               # Close/quit/clear lifecycle actions
+├── wm_spawn.go                   # Spawn/env helpers
 ├── main_test.go                  # Unit tests
 ├── main_integration_test.go      # Xvfb integration tests
+├── cmd/papyr-mock/               # Visual mock X11 client used in tests
 ├── anim/                         # Zero-dependency tween engine
 │   ├── anim.go
 │   └── anim_test.go
+├── .github/workflows/ci.yml      # CI pipeline
 ├── Makefile                      # All build targets
 ├── wiki/                         # Design notes & documentation
 ├── AGENTS.md                     # Developer guide
