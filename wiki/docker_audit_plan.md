@@ -36,7 +36,7 @@ Phase 3.
 **Wave 2**
 - [x] WP-T test harness — [x] shared helpers · [x] `-displayfd` Xvfb · [x] event-loop harness · [x] weak/vacuous tests fixed · [x] #45 lint · [x] #47 CI · [x] docs
 - [x] WP-F session + quit — [x] #31 · [x] #32 · [x] #33 · [x] #35 · [x] #36 · [x] tests · [x] docs
-- [ ] Gate 2 — [x] tests current · [x] docs current · [ ] pushed
+- [x] Gate 2 — [x] tests current · [x] docs current · [x] pushed
 
 **Wave 3**
 - [ ] WP-E bindings + config — [ ] #3 · [ ] #9 · [ ] #10 · [ ] #27 · [ ] #28 · [ ] #29 · [ ] #46 · [ ] pinned tests rewritten · [ ] tests · [ ] docs
