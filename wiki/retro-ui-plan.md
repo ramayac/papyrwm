@@ -1,8 +1,9 @@
-# Retro UI implementation: Windows 3.11 first
+# Retro UI implementation: Windows 3.11 and Window Maker
 
-**Status:** Implemented and verified for the approved Windows 3.11 scope.
-`win31` is the default, `papyr` is an explicit legacy option. **Window Maker is
-deferred**, not an implemented or accepted configuration value.
+**Status:** Implemented and verified. `win31` is the default; `windowmaker`
+(phase 2) and the legacy `papyr` are explicit options. All colours live in
+JSON theme files in [`theme/`](../theme/), and button placement is configurable
+(see [§ 5b](#5b-phase-2-window-maker-theme-files-and-button-placement)).
 
 This document replaces the original three-preset proposal with the delivered
 scope confirmed during implementation. No new Go modules or CGo were added.
@@ -23,8 +24,8 @@ scope confirmed during implementation. No new Go modules or CGo were added.
 - A close X and bottom slide controls are deliberate PapyrWM adaptations,
   rather than exact Windows 3.11 control-box reproduction.
 
-Window Maker remains a separate, later NeXTSTEP-inspired visual reference for
-future work. It must not be advertised as available in this release.
+Window Maker was added in phase 2 as a NeXTSTEP-inspired adaptation, without a
+Dock, Clip or free-floating windows.
 
 ## 2. Delivered configuration
 
@@ -41,13 +42,17 @@ Optional settings:
   "appearance": {
     "theme": "win31",
     "titlebar_height": 22,
+    "buttons": {
+      "title_left": ["collapse"], "title_right": ["close"],
+      "bottom_left": ["left"], "bottom_right": ["right"]
+    },
     "colors": {
+      "background": "008080",
       "face": "C0C0C0",
       "title_active": "000080",
       "text_active": "FFFFFF"
     }
   },
-  "colors": {"background": "008080"},
   "animation_duration_ms": 0
 }
 ```
@@ -62,17 +67,18 @@ Run `papyrwm-ctl reload` after editing. Existing frames are updated without
 client reparenting or a restart. Title-bar height is optional, defaults to
 22px, and accepts 18..40px for `win31` with measured font-fit validation.
 Explicit zero is invalid for `win31`; `papyr` accepts zero or omission only.
-Palette roles are `face`, `highlight`, `shadow`, `outline`, `title_active`,
-`title_inactive`, `text_active`, and `text_inactive`. Presets are resolved first,
-then non-empty overrides, with the existing strict six-digit hex parser.
+Palette roles are `background`, `border_active`, `border_inactive`, `face`,
+`highlight`, `shadow`, `outline`, `title_active`, `title_inactive`,
+`text_active`, and `text_inactive`. Every role is defined in the theme file;
+non-empty `appearance.colors` overrides win, then the deprecated top-level
+`colors` block, with the strict six-digit hex parser.
 
-The root color remains controlled by `colors.background`; theme selection
-alone does not change it to teal. The old border colors remain relevant to
-`papyr` and unframed fallback borders, not retro captions. Gaps, animation,
+The root colour comes from the theme's `background` (teal for win31). The
+border colours apply to `papyr` and unframed fallback borders, not retro captions. Gaps, animation,
 keybindings and application/toolkit settings remain independent. See
 [colors](colors.md) and [margins](margins.md).
 
-Unknown themes, including `windowmaker`, are errors. Invalid startup config
+Unknown themes and invalid `buttons` placements are errors. Invalid startup config
 follows the existing logged-default policy. Rejected live reload preserves
 current configuration and returns an IPC error. Core-font preparation happens
 before live commit; startup font failure explicitly logs a fallback to `papyr`.
@@ -146,7 +152,7 @@ synchronously without an unnecessary tween goroutine.
 | Windows 3.11 renderer and titles | Complete | Bevels, core-font titles, property tracking, drawable-compatible rendering |
 | Interaction and reload | Complete | Press/release controls, root-grab compatibility, safe preparation and state preservation |
 | Managed-frame tests and documentation | Complete | Unit/race/integration/matrix checks and docs updated |
-| Window Maker preset | Deferred by user | Not shipped; future palette/composition work can reuse these primitives |
+| Window Maker preset | Complete (phase 2) | `windowmaker` style, JSON theme files, configurable button placement |
 
 ## 5. Actual files changed
 
@@ -184,12 +190,28 @@ hook. Hand-built test states resolve an omitted theme consistently to win31.
 | [main_test.go](../internal/wm/main_test.go) | Old 8px expectations select papyr explicitly; separate tests verify new defaults |
 | [main_integration_test.go](../internal/wm/main_integration_test.go) | Frame resize assertions use the selected asymmetric extents |
 | [crash_integration_test.go](../internal/wm/crash_integration_test.go) | Draw an actual 32-bit retro frame and assert opaque face color/no queued X errors |
-| [theme-win31.json](../testdata/config-matrix/theme-win31.json) (new) | Managed theme matrix fixture |
+| ~~theme-win31.json~~ fixture | Removed in phase 2; tests load [`theme/*.json`](../theme/) directly |
 | [Makefile](../Makefile) | Include ThemeMatrix in matrix/artifact test selectors; existing CI job picks it up |
 
 The old ConfigMatrix remains useful for unframed layout scenarios. It does not
 prove decorations work; the new ThemeMatrix calls manageWindow instead.
 Tests set client title properties directly, so no mock-client flags were added.
+
+## 5b. Phase 2: Window Maker, theme files and button placement
+
+| File | Change |
+|---|---|
+| [theme/embed.go](../theme/embed.go) (new) | Root package embedding `*.json` (`go:embed` cannot reach parent dirs) |
+| [theme/win31.json](../theme/win31.json), [windowmaker.json](../theme/windowmaker.json), [papyr.json](../theme/papyr.json) (new) | Style, titlebar height, button placement and all 11 colour roles |
+| [theme.go](../internal/wm/theme.go) | Theme-file loading (user dir `~/.config/papyrwm/theme/` overrides/extends), merge and precedence, `windowmaker` geometry, `buttons` zones parsed into a comparable array, zone-driven layout and extents |
+| [theme_draw.go](../internal/wm/theme_draw.go) | Window Maker renderer: outline, beveled caption, resize bar with grips (omitted when it holds controls), centered titles |
+| [config.go](../internal/wm/config.go), [config_reload.go](../internal/wm/config_reload.go), [main.go](../internal/wm/main.go), [frame.go](../internal/wm/frame.go), [title.go](../internal/wm/title.go) | No hard-coded colours; `setTheme` applies background/borders; checks use `Theme.Style` |
+| [theme_test.go](../internal/wm/theme_test.go) | Built-in file completeness, user theme files, windowmaker metrics, `TestThemeButtonPlacement` |
+| [theme_integration_test.go](../internal/wm/theme_integration_test.go) | Matrix over win31/windowmaker/papyr and `windowmaker-bottom-arrows`; expected pixels from the palette |
+| [theme_screenshot_integration_test.go](../internal/wm/theme_screenshot_integration_test.go) (new) | One saved and pixel-checked screenshot per built-in theme |
+
+The three remaining `testdata/config-matrix` files cover gap, width and
+animation scenarios for `TestIntegration_ConfigMatrix`, not themes.
 
 ## 6. Documentation updated
 
@@ -261,14 +283,14 @@ appearance still depends on external client/toolkit themes.
 
 ## 9. Deferred and intentional limitations
 
-- Window Maker preset and its future composition/palette.
+- Window Maker Dock/Clip, appicons, root menu and shading.
 - Program Manager, desktop icons, Dock/Clip, taskbar and native system menus.
 - Maximize emulation, title double-click, shading and free-move/resize gestures.
 - Full Unicode shaping, configurable fonts, automatic DPI scaling and themes
   imported from third-party formats.
 - Client-side/toolkit theming, compositing, transparency and new layout modes.
 
-Only win31 and papyr are shipped. Existing configs intentionally change visual
+win31, windowmaker and papyr are shipped. Existing configs intentionally change visual
 appearance unless papyr is selected, but layout/navigation/session semantics
 remain intact. Optional terminal, runner, toolkit, wallpaper and cursor setup
 can deepen the retro feel without turning PapyrWM into a desktop environment.

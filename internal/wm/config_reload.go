@@ -21,15 +21,6 @@ import (
 // restarting the WM.
 func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	// Phase 1: Validate everything before applying anything.
-	if _, err := parseHexColour(newCfg.Colors.Background); err != nil {
-		return fmt.Errorf("invalid colours.background: %w", err)
-	}
-	if _, err := parseHexColour(newCfg.Colors.BorderActive); err != nil {
-		return fmt.Errorf("invalid colours.border_active: %w", err)
-	}
-	if _, err := parseHexColour(newCfg.Colors.BorderInactive); err != nil {
-		return fmt.Errorf("invalid colours.border_inactive: %w", err)
-	}
 	fillConfigDefaults(&newCfg)
 	if err := validateWidthRatios(newCfg.WidthRatios); err != nil {
 		return err
@@ -56,18 +47,11 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	wm.invalidateAnimation()
 	oldFont := wm.titleFont
 	wm.Cfg = newCfg
-	wm.Theme = theme
+	wm.setTheme(theme)
 	wm.titleFont = font
 	if oldFont != nil && oldFont != font && wm.X != nil {
 		xproto.CloseFont(wm.X.Conn(), oldFont.ID)
 	}
-
-	bg, _ := parseHexColour(newCfg.Colors.Background)
-	ba, _ := parseHexColour(newCfg.Colors.BorderActive)
-	bi, _ := parseHexColour(newCfg.Colors.BorderInactive)
-	wm.BgColor = bg
-	wm.BorderActive = ba
-	wm.BorderInactive = bi
 
 	// Clamp per-window ratio indices if the new ratio list is shorter.
 	maxIdx := len(newCfg.WidthRatios) - 1

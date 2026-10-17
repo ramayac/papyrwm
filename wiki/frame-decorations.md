@@ -2,7 +2,9 @@
 
 PapyrWM is a reparenting WM: each client lives in one decorative X11 frame.
 The **default is Windows 3.1/3.11-inspired `win31`**. Select `papyr` explicitly
-for the original 8px checkerboard surround. Window Maker is deferred.
+for the original 8px checkerboard surround, or `windowmaker` for a Window
+Maker/NeXTSTEP-inspired frame. Each theme is a JSON file in [`theme/`](../theme)
+(see [colors](colors.md)); its `style` picks one of the three renderers below.
 
 See [the implementation plan and results](retro-ui-plan.md),
 [colors](colors.md), [margins](margins.md), and [button actions](keyboard-mappings.md).
@@ -20,9 +22,54 @@ See [the implementation plan and results](retro-ui-plan.md),
 
 Existing files without `appearance.theme` now use `win31` too. To retain the
 previous appearance, set `"appearance": {"theme": "papyr"}` and run
-`papyrwm-ctl reload`. Unknown themes, including `windowmaker`, are rejected.
-Theme selection does not alter root background, gaps, ratios, animation,
+`papyrwm-ctl reload`. Unknown themes are rejected. Theme selection changes the
+root background (from the theme file) but not gaps, ratios, animation,
 keybindings, application themes, or sessions.
+
+## Window Maker style
+
+```text
++------------------------------------------------------+   1px black outline
+|[□][◄]        Application title (centered)     [►][✕]|   title bar (20px default)
++------------------------------------------------------+   black separator
+|                    client window                     |   1px side outlines
++------------------------------------------------------+
+|    |          resize bar (decorative)           |    |   8px bar with corner grips
++------------------------------------------------------+
+```
+
+Extents are `{left 1, right 1, top titlebar+2, bottom 8}`. All four controls
+sit in the title bar (raised `face` squares of `titlebar-4` px): miniaturize □
+(collapse), slide ◄, slide ►, close ✕. The focused title bar is black with
+white centered text; unfocused is grey with black text. The resize bar is
+decorative (PapyrWM sizes windows via width ratios), with Window Maker-style
+grip notches 28px from each corner. Collapsed width is `4·(titlebar-4)+12`
+(68px at 20px). Press/release semantics match win31.
+
+## Configurable button placement
+
+Placement comes from `buttons` (theme file or `appearance.buttons` in
+`config.json`). There are four zones, each listed left to right:
+`title_left`, `title_right`, `bottom_left`, `bottom_right`. Each of
+`collapse`, `close`, `left` and `right` must appear exactly once. Defaults:
+
+| Style | title_left | title_right | bottom_left | bottom_right |
+|---|---|---|---|---|
+| `win31` / `papyr` | collapse | close | left | right |
+| `windowmaker` | collapse, left | right, close | – | – |
+
+Geometry stays in `Theme.layout()`. Placement is parsed into a fixed
+`buttonZones` array, so `Theme` stays comparable and reload diffing still
+works. Effects of an empty bottom row:
+
+- `win31` bottom extent shrinks from `titlebar+4` to 4.
+- `windowmaker` keeps its 8px resize bar.
+
+A `windowmaker` bottom row with controls becomes a `titlebar+2` bar without
+grip notches. Collapsed width follows the widest button row. Layout and
+hit-testing iterate the same placed buttons, so clicks always match what is
+drawn. Unit test: `TestThemeButtonPlacement`. Integration test: the
+`windowmaker-bottom-arrows` case of `TestIntegration_ThemeMatrix`.
 
 ## Controls
 

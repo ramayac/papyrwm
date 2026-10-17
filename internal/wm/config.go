@@ -14,11 +14,12 @@ import (
 // Config types
 // ---------------------------------------------------------------------------
 
-// ConfigColors holds the hex colour strings read from config.json.
+// ConfigColors is the deprecated top-level "colors" block. Colours now live in
+// theme files (theme/<name>.json); non-empty values here still override them.
 type ConfigColors struct {
-	Background     string `json:"background"`
-	BorderActive   string `json:"border_active"`
-	BorderInactive string `json:"border_inactive"`
+	Background     string `json:"background,omitempty"`
+	BorderActive   string `json:"border_active,omitempty"`
+	BorderInactive string `json:"border_inactive,omitempty"`
 }
 
 // ConfigKeys holds the keybinding strings.
@@ -49,7 +50,7 @@ type Config struct {
 	BorderWidth         int              `json:"border_width"`
 	WidthRatios         []float64        `json:"width_ratios"`
 	AnimationDurationMs int              `json:"animation_duration_ms"`
-	Colors              ConfigColors     `json:"colors"`
+	Colors              ConfigColors     `json:"colors,omitzero"`
 	Keys                ConfigKeys       `json:"keys"`
 	Mouse               ConfigMouse      `json:"mouse"`
 	Terminals           []string         `json:"terminals"`
@@ -69,11 +70,6 @@ func DefaultConfig() Config {
 		BorderWidth:         3,
 		WidthRatios:         append([]float64(nil), defaultWidthRatios...),
 		AnimationDurationMs: 180,
-		Colors: ConfigColors{
-			Background:     "000000",
-			BorderActive:   "FFD700",
-			BorderInactive: "996515",
-		},
 		Keys: ConfigKeys{
 			Terminal:     "Mod4-Return",
 			Runner:       "Mod4-d",
@@ -166,15 +162,6 @@ func parseConfig(data []byte) (Config, error) {
 	}
 	if cfg.AnimationDurationMs > 5000 {
 		cfg.AnimationDurationMs = 5000
-	}
-	if _, err := parseHexColour(cfg.Colors.Background); err != nil {
-		return Config{}, fmt.Errorf("invalid config colours.background: %q", cfg.Colors.Background)
-	}
-	if _, err := parseHexColour(cfg.Colors.BorderActive); err != nil {
-		return Config{}, fmt.Errorf("invalid config colours.border_active: %q", cfg.Colors.BorderActive)
-	}
-	if _, err := parseHexColour(cfg.Colors.BorderInactive); err != nil {
-		return Config{}, fmt.Errorf("invalid config colours.border_inactive: %q", cfg.Colors.BorderInactive)
 	}
 	return cfg, nil
 }

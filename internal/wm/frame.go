@@ -306,7 +306,7 @@ func (wm *PapyrWM) redrawFrame(f *Frame, active bool, fw, fh int) {
 	if wm.xDead.Load() || wm.X == nil || f.ClientID == wm.FullscreenWin {
 		return
 	}
-	if wm.decorationTheme().Name != "papyr" {
+	if wm.decorationTheme().Style != "papyr" {
 		wm.redrawRetroFrame(f, active)
 		return
 	}
@@ -412,7 +412,7 @@ func (wm *PapyrWM) pressFrame(f *Frame, x, y int, button byte, timestamp xproto.
 	if a == noAction {
 		return nil
 	}
-	if wm.decorationTheme().Name == "papyr" {
+	if wm.decorationTheme().Style == "papyr" {
 		wm.performFrameAction(f, a)
 		return nil
 	}

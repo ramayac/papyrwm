@@ -379,9 +379,13 @@ func Run(version, commit, buildTime string) {
 
 	font, err := wm.prepareTitleFont(wm.Theme)
 	if err != nil {
-		log.Printf("Cannot initialize win31 decorations: %v; using explicit papyr fallback", err)
+		log.Printf("Cannot initialize %s decorations: %v; using explicit papyr fallback", wm.Theme.Name, err)
 		wm.Cfg.Appearance = ConfigAppearance{Theme: "papyr"}
-		wm.Theme, _ = resolveTheme(wm.Cfg)
+		theme, err := resolveTheme(wm.Cfg)
+		if err != nil {
+			theme = mustBuiltinTheme("papyr")
+		}
+		wm.setTheme(theme)
 	} else {
 		wm.titleFont = font
 	}
@@ -879,26 +883,12 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 
 // newWM constructs a PapyrWM instance with default values and standard OS executor.
 func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
-	var bg, ba, bi uint32
-	if b, err := parseHexColour(cfg.Colors.Background); err == nil {
-		bg = b
-	}
-	if b, err := parseHexColour(cfg.Colors.BorderActive); err == nil {
-		ba = b
-	}
-	if b, err := parseHexColour(cfg.Colors.BorderInactive); err == nil {
-		bi = b
-	}
-
 	wm := &PapyrWM{
 		X:                 X,
 		Cfg:               cfg,
 		Exec:              OSExecutor{},
 		ScreenWidth:       sw,
 		ScreenHeight:      sh,
-		BgColor:           bg,
-		BorderActive:      ba,
-		BorderInactive:    bi,
 		widthRatioIdx:     defaultWidthRatioIdx, // start at 50%
 		winWidthRatioIdx:  make(map[xproto.Window]int),
 		restoreOrderByWin: make(map[xproto.Window]int),
@@ -911,9 +901,14 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 	if err != nil {
 		log.Printf("Invalid appearance: %v; using win31 defaults", err)
 		wm.Cfg.Appearance = DefaultConfig().Appearance
-		theme, _ = resolveTheme(wm.Cfg)
+		wm.Cfg.Colors = ConfigColors{}
+		theme, err = resolveTheme(wm.Cfg)
+		if err != nil {
+			// A broken user override of win31.json must not prevent startup.
+			theme = mustBuiltinTheme("win31")
+		}
 	}
-	wm.Theme = theme
+	wm.setTheme(theme)
 	wm.publishIPCSnapshot()
 	return wm
 }

@@ -2,13 +2,30 @@
 
 ## Unreleased
 
+- Added the Window Maker-inspired `windowmaker` theme: black focused title bar
+  with centered title, raised title-bar buttons (□ ◄ ► ✕), 1px outline and a
+  bottom resize bar with grips on a `#505075` desktop.
+- `make theme-snapshots` saves a full screenshot, a focused-frame close-up and
+  a collapsed shot for every `theme/*.json` in `test-artifacts/themes/`.
+- Frame button placement is configurable via `buttons` (theme file or
+  `appearance.buttons`): four zones (`title_left`, `title_right`,
+  `bottom_left`, `bottom_right`) for `collapse`, `close`, `left`, `right`.
+  For example, Window Maker can use the win31 bottom-corner arrows.
+- **All colours now live in JSON theme files** in [`theme/`](theme/)
+  (`papyr.json`, `win31.json`, `windowmaker.json`, embedded via `go:embed`).
+  Users can override or add themes in `~/.config/papyrwm/theme/`. The
+  top-level `colors` block in `config.json` is deprecated (still honoured as an
+  override) and no longer written by default. win31's desktop is now teal.
+- Tests read theme colours from the theme files; added
+  `TestIntegration_ThemeScreenshots` (saves and checks a screenshot per theme)
+  and dropped the `testdata/config-matrix/theme-*.json` fixtures.
 - Windows 3.1/3.11-inspired `win31` decorations are now the default, including
   configurations without `appearance.theme`; select `papyr` for the old look.
 - Added native beveled controls, bitmap-font titles, palette/height overrides,
   and in-place theme reload with preserved clients and fullscreen state.
 - Unified frame geometry and client extents; corrected stipple GC ordering and
   minimized-client mapping transitions. Added managed-frame and 32-bit rendering
-  tests. Window Maker remains deferred. See [the delivery report](wiki/retro-ui-plan.md).
+  tests. See [the delivery report](wiki/retro-ui-plan.md).
 
 - In-flight audit execution and wave tracking: [`wiki/docker_audit_plan.md`](wiki/docker_audit_plan.md).
 - Removed deprecated `toggle_wider` key alias; use `cycle_width` (`Mod4-w`) for width cycling.

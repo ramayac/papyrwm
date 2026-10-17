@@ -1,0 +1,23 @@
+{
+  "style": "papyr",
+  "titlebar_height": 0,
+  "buttons": {
+    "title_left": ["collapse"],
+    "title_right": ["close"],
+    "bottom_left": ["left"],
+    "bottom_right": ["right"]
+  },
+  "colors": {
+    "background": "000000",
+    "border_active": "FFD700",
+    "border_inactive": "996515",
+    "face": "FFD700",
+    "highlight": "FFFFFF",
+    "shadow": "996515",
+    "outline": "000000",
+    "title_active": "FFD700",
+    "title_inactive": "996515",
+    "text_active": "000000",
+    "text_inactive": "000000"
+  }
+}
