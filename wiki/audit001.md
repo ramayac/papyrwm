@@ -52,10 +52,27 @@ factors either already fit or are deliberate desktop-app differences.
 - Run Xvfb integration tests when a phase changes X11 behaviour.
 - Do not change unrelated wiki pages to clear pre-existing wiki lint warnings.
 
+## Code and documentation references
+
+These links point to the current implementation and test locations. Suggested
+changes below are deliberately narrow; inspect the current code again before
+editing because line numbers and surrounding behaviour can change.
+
+- [Configuration](../config.go), [reload](../config_reload.go),
+  [layout defaults](../layout.go), and [config tests](../main_test.go).
+- [Window management and startup](../main.go),
+  [focus handling](../layout.go), [close handling](../wm_lifecycle.go), and
+  [integration tests](../main_integration_test.go).
+- [Docker entrypoint](../docker/entrypoint.sh),
+  [Docker stages](../Dockerfile), [build/run targets](../Makefile), and
+  [Docker documentation](docker.md).
+- [Twelve-Factor guide](https://12factor.net/).
+
 ## Phase A1 — Share config defaults and checks
 
 **Priority:** High  
-**Files:** `config.go`, `config_reload.go`, `layout.go`
+**Files:** [config.go](../config.go), [config_reload.go](../config_reload.go),
+[layout.go](../layout.go), [main_test.go](../main_test.go)
 
 The default width ratios are declared in both `DefaultConfig` and
 `defaultWidthRatios`. Config parsing and hot reload also repeat colour and
@@ -65,6 +82,12 @@ terminals.
 The two paths intentionally differ for animation duration: parsing clamps the
 value, while hot reload rejects an out-of-range value. Preserve that
 difference.
+
+**Suggested code change:** Make `DefaultConfig` use the existing
+`defaultWidthRatios` slice (or move the literal to one clearly named
+definition). Extract only repeated validation or default filling that is
+identical in `parseConfig` and `applyConfig`. Keep the distinct animation
+duration rules at their current call sites.
 
 **Todo**
 
@@ -80,8 +103,10 @@ existing load and reload behaviour unchanged.
 ## Phase A2 — Share ICCCM protocol lookup
 
 **Priority:** High  
-**Files:** `main.go` (`manageWindow`), `layout.go` (`focusWindow`),
-`wm_lifecycle.go` (`sendDeleteWindow`)
+**Files:** [main.go](../main.go) (`manageWindow`),
+[layout.go](../layout.go) (`focusWindow`),
+[wm_lifecycle.go](../wm_lifecycle.go) (`sendDeleteWindow`),
+[main_integration_test.go](../main_integration_test.go)
 
 These functions read the `WM_PROTOCOLS` property and scan its 32-bit atoms.
 `manageWindow` and `focusWindow` both look for `WM_TAKE_FOCUS`;
@@ -90,6 +115,12 @@ These functions read the `WM_PROTOCOLS` property and scan its 32-bit atoms.
 A small helper can remove repeated decoding. Do not add a general property
 framework. Preserve each caller's existing missing-property and close
 fallback behaviour.
+
+**Suggested code change:** Add one unexported method that answers whether a
+client advertises a requested protocol atom. Keep it next to the existing
+protocol helpers in `wm_lifecycle.go` or another file already responsible for
+ICCCM handling. Return false on an absent or malformed property, as the
+current focus check does. Keep `sendDeleteWindow`'s `KillClient` fallback.
 
 **Todo**
 
@@ -104,7 +135,10 @@ behaviour stay unchanged.
 ## Phase A3 — Graceful shutdown on termination
 
 **Priority:** Medium  
-**Files:** `main.go`, `wm_lifecycle.go`, `docker/entrypoint.sh`
+**Files:** [main.go](../main.go), [wm_lifecycle.go](../wm_lifecycle.go),
+[docker/entrypoint.sh](../docker/entrypoint.sh),
+[Dockerfile](../Dockerfile), [Makefile](../Makefile),
+[Docker documentation](docker.md)
 
 The WM has a graceful `Quit` path for its own quit command, but not for an OS
 termination signal. The container entrypoint also needs to clean up Xvfb,
@@ -112,6 +146,13 @@ VNC, and the optional noVNC proxy when it stops.
 
 Keep this narrow. Reuse the existing quit behaviour where possible. Do not
 add a process supervisor or a general lifecycle framework.
+
+**Suggested code change:** In Go, receive termination signals outside the
+event loop, then notify the existing event loop so it can call `Quit`; do not
+call X11 methods from the signal goroutine. In the shell entrypoint, add one
+cleanup/trap path for the child PIDs that are started there, and wait for the
+WM so its exit status is available. Reuse the current two-second close grace
+period unless tests show it is not sufficient.
 
 **Todo**
 
@@ -164,6 +205,10 @@ For each phase:
 
 The full wiki lint currently reports existing issues in other pages. Validate
 this page separately and track unrelated wiki cleanup outside this plan.
+
+Before starting a phase, compare its references with the current branch and
+confirm that the proposed change still removes duplication or improves
+shutdown without adding a layer.
 
 ## Out of scope
 
