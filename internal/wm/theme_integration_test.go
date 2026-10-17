@@ -5,7 +5,6 @@ package wm
 import (
 	"encoding/binary"
 	"fmt"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -80,8 +79,20 @@ func assertThemeExtents(t *testing.T, wm *PapyrWM, f *Frame) {
 }
 
 func TestIntegration_ThemeMatrix(t *testing.T) {
-	for _, name := range []string{"win31", "papyr"} {
-		t.Run(name, func(t *testing.T) {
+	cases := []struct {
+		id, name string
+		buttons  *ConfigButtons
+	}{
+		{"win31", "win31", nil}, {"windowmaker", "windowmaker", nil}, {"papyr", "papyr", nil},
+		// Window Maker with the Windows 3.1 placement: arrows move to a taller bottom bar.
+		{"windowmaker-bottom-arrows", "windowmaker", &ConfigButtons{
+			TitleLeft: []string{"collapse"}, TitleRight: []string{"close"},
+			BottomLeft: []string{"left"}, BottomRight: []string{"right"},
+		}},
+	}
+	for _, tc := range cases {
+		name := tc.name
+		t.Run(tc.id, func(t *testing.T) {
 			display, cleanup := startXvfb(t)
 			defer cleanup()
 			X, err := xgbutil.NewConnDisplay(display)
@@ -96,18 +107,12 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			defer client.Conn().Close()
 			cfg := DefaultConfig()
 			cfg.Appearance.Theme = name
+			cfg.Appearance.Buttons = tc.buttons
 			cfg.AnimationDurationMs = 0
-			if name == "win31" {
-				data, err := os.ReadFile(repoRootPath(t, "testdata/config-matrix/theme-win31.json"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				cfg, err = parseConfig(data)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
 			wm := newWM(X, cfg, 1280, 720)
+			if wm.Theme.Name != name {
+				t.Fatalf("theme %q rejected", tc.id)
+			}
 			wm.internAtoms()
 			wm.initStipple()
 			defer wm.releaseDecorationResources()
@@ -145,10 +150,10 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			if f == nil {
 				t.Fatal("no managed frame")
 			}
-			defer panoramaOnExit(t, X, wm, "theme-"+name)()
-			defer screenshotOnExit(t, X, "theme-"+name)()
+			defer panoramaOnExit(t, X, wm, "theme-"+tc.id)()
+			defer screenshotOnExit(t, X, "theme-"+tc.id)()
 			assertThemeExtents(t, wm, f)
-			screenshotOnExit(t, X, "theme-"+name+"-initial")()
+			screenshotOnExit(t, X, "theme-"+tc.id+"-initial")()
 			g, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(f.ClientID)).Reply()
 			if err != nil {
 				t.Fatal(err)
@@ -157,18 +162,48 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			if int(g.X) != e.Left || int(g.Y) != e.Top || int(g.Width) != wm.windowWidth(0) || int(g.Height) != wm.windowHeight() {
 				t.Fatalf("client geometry %+v extents %+v", g, e)
 			}
-			if name == "win31" {
-				second := wm.Frames[wm.Windows[1]]
-				if got := themePixel(t, X, second, 45, 3) & 0xffffff; got != 0x808080 {
-					t.Fatalf("inactive caption %06x", got)
+			// Expected colours come straight from theme/<name>.json via the resolved palette.
+			pal := wm.Theme.Palette
+			rgb := func(c uint32) uint32 { return c & 0xffffff }
+			l := wm.Theme.layout(f.W, f.H, false)
+			second := wm.Frames[wm.Windows[1]]
+			var checks []struct {
+				x, y int
+				want uint32
+			}
+			switch tc.id {
+			case "windowmaker-bottom-arrows":
+				left := l.Buttons[2].Rect
+				if left.Y < f.H-e.Bottom || left.X > f.W/2 || l.Buttons[3].Rect.X < f.W/2 {
+					t.Fatalf("arrows not in bottom bar %+v", l.Buttons)
 				}
-				for _, p := range []struct {
+				checks = append(checks, []struct {
 					x, y int
 					want uint32
-				}{{1, 1, 0xffffff}, {2, 2, 0xc0c0c0}, {f.W / 2, 3, 0x000080}} {
-					if got := themePixel(t, X, f, p.x, p.y) & 0xffffff; got != p.want {
-						t.Fatalf("pixel %d,%d: %06x want %06x", p.x, p.y, got, p.want)
-					}
+				}{{f.W / 2, f.H - e.Bottom/2, pal.Face}, {f.W / 2, f.H - 1, pal.Outline}}...)
+			case "win31":
+				if got := rgb(themePixel(t, X, second, 45, 3)); got != rgb(pal.TitleInactive) {
+					t.Fatalf("inactive caption %06x", got)
+				}
+				checks = append(checks, []struct {
+					x, y int
+					want uint32
+				}{{1, 1, pal.Highlight}, {2, 2, pal.Face}, {f.W / 2, 3, pal.TitleActive}}...)
+			case "windowmaker":
+				if got := rgb(themePixel(t, X, second, l.Title.X+2, 10)); got != rgb(pal.TitleInactive) {
+					t.Fatalf("inactive title %06x", got)
+				}
+				checks = append(checks, []struct {
+					x, y int
+					want uint32
+				}{
+					{0, 0, pal.Outline}, {1, 1, pal.Highlight}, {l.Title.X + 2, 10, pal.TitleActive}, {f.W / 2, 21, pal.Outline},
+					{0, f.H / 2, pal.Outline}, {f.W / 2, f.H - 4, pal.Face}, {28, f.H - 4, pal.Shadow}, {f.W / 2, f.H - 1, pal.Outline},
+				}...)
+			}
+			for _, p := range checks {
+				if got := rgb(themePixel(t, X, f, p.x, p.y)); got != rgb(p.want) {
+					t.Fatalf("pixel %d,%d: %06x want %06x", p.x, p.y, got, rgb(p.want))
 				}
 			}
 			if err := ewmh.WmNameSet(client, f.ClientID, "Changed 界 title"); err != nil {
@@ -207,12 +242,12 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			rootX, rootY := wm.windowScreenX(0)+button.X+2, wm.windowScreenY()+button.Y+2
 			input(xproto.MotionNotify, 0, rootX, rootY)
 			input(xproto.ButtonPress, 1, 0, 0)
-			if name == "win31" {
-				screenshotOnExit(t, X, "theme-win31-pressed")()
+			if name != "papyr" {
+				screenshotOnExit(t, X, "theme-"+tc.id+"-pressed")()
 				if f.Minimized || f.Pressed != collapseAction {
 					t.Fatal("control fired on press or press not received")
 				}
-				if got := themePixel(t, X, f, button.X, button.Y) & 0xffffff; got != 0x808080 {
+				if got := themePixel(t, X, f, button.X, button.Y) & 0xffffff; got != wm.Theme.Palette.Shadow&0xffffff {
 					t.Fatalf("pressed bevel: %06x", got)
 				}
 			}
@@ -220,7 +255,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			if !f.Minimized {
 				t.Fatal("collapse action not received")
 			}
-			screenshotOnExit(t, X, "theme-"+name+"-collapsed")()
+			screenshotOnExit(t, X, "theme-"+tc.id+"-collapsed")()
 			button = wm.Theme.layout(f.W, f.H, true).Buttons[0].Rect
 			input(xproto.MotionNotify, 0, wm.windowScreenX(0)+button.X+2, wm.windowScreenY()+button.Y+2)
 			input(xproto.ButtonPress, 1, 0, 0)
@@ -228,7 +263,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			if f.Minimized {
 				t.Fatal("restore action not received")
 			}
-			if name == "win31" {
+			if name != "papyr" {
 				button = wm.Theme.layout(f.W, f.H, false).Buttons[0].Rect
 				input(xproto.MotionNotify, 0, wm.windowScreenX(0)+button.X+2, wm.windowScreenY()+button.Y+2)
 				input(xproto.ButtonPress, 1, 0, 0)
@@ -333,7 +368,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			before := append([]xproto.Window(nil), wm.Windows...)
 			ratio := wm.currentWidthRatio()
 			frameID := f.FrameID
-			for _, next := range []string{"papyr", "win31", "papyr"} {
+			for _, next := range []string{"papyr", "win31", "windowmaker", "papyr"} {
 				candidate := wm.Cfg
 				candidate.Appearance = ConfigAppearance{Theme: next}
 				if err := wm.applyConfig(candidate); err != nil {

@@ -23,14 +23,8 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.BorderWidth != 3 {
 		t.Errorf("expected BorderWidth=3, got %d", cfg.BorderWidth)
 	}
-	if cfg.Colors.Background != "000000" {
-		t.Errorf("expected Background=000000, got %s", cfg.Colors.Background)
-	}
-	if cfg.Colors.BorderActive != "FFD700" {
-		t.Errorf("expected BorderActive=FFD700, got %s", cfg.Colors.BorderActive)
-	}
-	if cfg.Colors.BorderInactive != "996515" {
-		t.Errorf("expected BorderInactive=996515, got %s", cfg.Colors.BorderInactive)
+	if cfg.Colors != (ConfigColors{}) {
+		t.Errorf("expected no legacy colour overrides (colours live in theme files), got %+v", cfg.Colors)
 	}
 	if cfg.Keys.Terminal != "Mod4-Return" {
 		t.Errorf("expected Terminal=Mod4-Return, got %s", cfg.Keys.Terminal)
@@ -140,9 +134,9 @@ func TestLoadConfigRoundtrip(t *testing.T) {
 	if cfg.Colors.BorderActive != "FF0000" {
 		t.Errorf("expected BorderActive=FF0000, got %s", cfg.Colors.BorderActive)
 	}
-	// Unspecified fields should keep defaults.
-	if cfg.Colors.Background != "000000" {
-		t.Errorf("expected Background=000000 (default), got %s", cfg.Colors.Background)
+	// Unspecified fields should keep defaults (no legacy background override).
+	if cfg.Colors.Background != "" {
+		t.Errorf("expected empty Background override, got %s", cfg.Colors.Background)
 	}
 }
 
@@ -855,8 +849,8 @@ func TestConfigPartialOverride(t *testing.T) {
 	if cfg.BorderWidth != 3 {
 		t.Errorf("BorderWidth should keep default 3, got %d", cfg.BorderWidth)
 	}
-	if cfg.Colors.Background != "000000" {
-		t.Errorf("Background should keep default, got %s", cfg.Colors.Background)
+	if cfg.Appearance.Theme != "win31" {
+		t.Errorf("Appearance.Theme should keep default, got %s", cfg.Appearance.Theme)
 	}
 }
 

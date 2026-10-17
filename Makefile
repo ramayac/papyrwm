@@ -3,7 +3,7 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration test-matrix test-matrix-ci test-matric-ci test-matrix-artifacts cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration test-matrix test-matrix-ci test-matric-ci test-matrix-artifacts theme-snapshots cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
@@ -82,7 +82,7 @@ test-integration:
 
 test-matrix:
 	@echo "==> Running config matrix + ribbon scenario integration tests..."
-	go test -v -count=1 -tags=integration -run 'TestIntegration_(ThemeMatrix|ThemeDestroyCleanup|ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
+	go test -v -count=1 -tags=integration -run 'TestIntegration_(ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
 
 test-matrix-ci:
 	@echo "==> Running reduced config matrix tests for CI..."
@@ -92,7 +92,12 @@ test-matric-ci: test-matrix-ci
 
 test-matrix-artifacts:
 	@echo "==> Running config matrix + ribbon scenarios with screenshot artifacts..."
-	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run 'TestIntegration_(ThemeMatrix|ThemeDestroyCleanup|ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
+	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run 'TestIntegration_(ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
+
+theme-snapshots:
+	@echo "==> Snapshotting every theme/*.json into test-artifacts/themes/ (requires Xvfb)..."
+	PAPYRWM_TEST_ARTIFACT_DIR=$(CURDIR)/test-artifacts/themes go test -v -count=1 -tags=integration -run 'TestIntegration_ThemeScreenshots' -timeout=120s ./internal/wm/
+	@ls -1 $(CURDIR)/test-artifacts/themes/
 
 cover-integration:
 	@echo "==> Running all tests with coverage (unit + integration)..."

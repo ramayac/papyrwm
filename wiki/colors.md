@@ -1,33 +1,59 @@
 # Colors
 
-**Feature:** Window border and background colour configuration  
-**Implemented:** day one  
-**Files:** [config.go](../internal/wm/config.go), [theme.go](../internal/wm/theme.go), [main.go](../internal/wm/main.go)
+**Feature:** Colour configuration via JSON theme files  
+**Implemented:** day one (legacy keys); theme files with the Window Maker theme  
+**Files:** [theme/](../theme), [theme.go](../internal/wm/theme.go), [config.go](../internal/wm/config.go)
 
 ## Overview
 
-PapyrWM retains three legacy/root colours: a solid **background** fill for the root window,
-an **active border** colour for the focused window, and an **inactive border**
-colour for all other windows. Colours are specified as exactly 6-digit hex
-strings, with an optional leading `#`.
-
-## Config
+**All colours live in theme files**, not in `config.json`. Built-in themes are
+[`theme/papyr.json`](../theme/papyr.json), [`theme/win31.json`](../theme/win31.json)
+and [`theme/windowmaker.json`](../theme/windowmaker.json), compiled into the
+binary with `go:embed`. `config.json` only picks one:
 
 ```json
-{
-  "colors": {
-    "background": "000000",
-    "border_active": "FFD700",
-    "border_inactive": "996515"
-  }
-}
+{"appearance": {"theme": "windowmaker"}}
 ```
 
-| Key | Default | What it colours |
-|---|---|---|
-| `background` | `000000` (black) | Root window fill behind all windows |
-| `border_active` | `FFD700` (gold) | Border of the focused window |
-| `border_inactive` | `996515` (dim gold) | Border of all unfocused windows |
+Users override a built-in theme or add new ones by placing `<name>.json` in
+`~/.config/papyrwm/theme/` (or `$(dirname $PAPYRWM_CONFIG_PATH)/theme/`).
+Missing keys in a user file are inherited from the built-in file of its
+`style`; e.g. a `hotdog.json` with `{"style": "win31", "colors": {"title_active": "FF0000"}}`
+is a red-caption win31.
+
+## Colour roles
+
+Every theme file defines all 11 roles (enforced by `TestBuiltinThemeFilesComplete`):
+
+| Role | papyr | win31 | windowmaker | Use |
+|---|---|---|---|---|
+| `background` | `000000` | `008080` | `505075` | Root window (desktop) and gaps |
+| `border_active` | `FFD700` | `000080` | `000000` | papyr checkerboard / unframed fallback border, focused |
+| `border_inactive` | `996515` | `808080` | `555555` | Same, unfocused |
+| `face` | `FFD700` | `C0C0C0` | `AEAAAE` | Surround, buttons, resize bar |
+| `highlight` | `FFFFFF` | `FFFFFF` | `FFFFFF` | Raised top/left edges |
+| `shadow` | `996515` | `808080` | `555555` | Raised bottom/right edges, grips |
+| `outline` | `000000` | `000000` | `000000` | Outlines, separators, glyphs |
+| `title_active` | `FFD700` | `000080` | `000000` | Focused caption |
+| `title_inactive` | `996515` | `808080` | `BEBEBE` | Unfocused caption |
+| `text_active` | `000000` | `FFFFFF` | `FFFFFF` | Focused title text |
+| `text_inactive` | `000000` | `C0C0C0` | `000000` | Unfocused title text |
+
+The papyr renderer only uses `background`, `border_active` and `border_inactive`;
+its other roles exist so every file is complete.
+
+## Precedence
+
+For each role (first non-empty wins):
+
+1. `appearance.colors.<role>` in `config.json` — per-user tweak without a theme file;
+2. deprecated top-level `colors` block (`background`, `border_active`,
+   `border_inactive` only) — kept so old configs keep working; new default
+   configs no longer write it;
+3. the theme file (user file, then built-in of the same style).
+
+Missing roles, invalid hex, unknown fields or unknown styles are errors;
+`papyrwm-ctl reload` rejects them and keeps the live theme.
 
 ## Colour format
 
@@ -49,69 +75,21 @@ display correctly on both 24-bit and 32-bit (ARGB) visuals.
 
 ## Visual behaviour
 
-### Root background
-
-Set once at startup via `xproto.ChangeWindowAttributes` with `CwBackPixel`.
-This fills the entire root window with a solid colour. If you use a
-wallpaper setter (like `feh`) in your `autostart`, it will paint over this
-background — the WM background only matters if you don't use a wallpaper.
-
-### Focused window
-
-The window with input focus gets the `border_active` colour. This is your
-visual anchor — look for the gold (or your custom) border to know which
-window will receive keystrokes.
-
-With explicit `papyr` decorations (see [frame-decorations.md](frame-decorations.md)),
-the surround uses the active colour with checkerboard/icons in the background
-colour. The default `win31` theme uses its own palette below.
-
-### Unfocused windows
-
-All other tiled windows get the `border_inactive` colour. The default is a
-dimmer shade of gold (`996515` vs `FFD700`) so the active/inactive
-distinction is clear but not harsh.
-
-With `papyr` decorations, unfocused frames use the inactive colour. These
-legacy border settings also apply to unframed fallback windows.
-
-## Windows 3.11 decoration palette
-
-`win31` is the default even when `appearance` is omitted. It supplies:
-
-| `appearance.colors` key | Default | Use |
-|---|---|---|
-| `face` | `C0C0C0` | Surround and buttons |
-| `highlight` | `FFFFFF` | Raised top/left edges |
-| `shadow` | `808080` | Raised bottom/right edges |
-| `outline` | `000000` | Outer outline and button glyphs |
-| `title_active` | `000080` | Focused caption |
-| `title_inactive` | `808080` | Unfocused caption |
-| `text_active` | `FFFFFF` | Focused title |
-| `text_inactive` | `C0C0C0` | Unfocused title |
-
-```json
-{
-  "appearance": {
-    "theme": "win31",
-    "colors": {"title_active": "000080", "face": "C0C0C0"}
-  },
-  "colors": {"background": "008080"}
-}
-```
-
-Resolution is preset first, then non-empty appearance color overrides. Empty
-values retain the preset; invalid non-empty values are errors. The same hex
-parser and opaque alpha apply. These roles do not alter the legacy `papyr`
-renderer. `colors.background` always controls the root; no theme automatically
-changes it or rewrites application/toolkit settings. Existing
-`border_active`/`border_inactive` do not override retro captions.
+- **Root background** is set from `background` at startup and on every reload.
+  A wallpaper setter in `autostart` (e.g. `feh`) paints over it.
+- **papyr** frames draw the checkerboard in `border_active`/`border_inactive`
+  over `background`; unframed fallback windows use the same border colours.
+- **win31/windowmaker** frames paint with the remaining roles; see
+  [frame-decorations.md](frame-decorations.md).
 
 ## Design decisions
 
+- **Colours in theme files** — one place per look, shippable/shareable as a
+  single JSON file; tests read expected colours from the resolved palette so
+  editing a theme file never requires a code change.
 - **No colour for scratch layer** — the scratch layer is deferred (see
   [`paperwm-concepts.md`](paperwm-concepts.md)). When implemented, it would get its own
-  colour config key.
+  colour role.
 - **Exact 6-digit hex only** — optional `#` prefix accepted, but no 3-digit
   shorthand (`FFF`) and no named colours (`"gold"`). This keeps the parser
   strict and the config unambiguous.

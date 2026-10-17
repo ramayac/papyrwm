@@ -39,11 +39,16 @@ internal/wm/config_reload.go
 └── reregisterKeybindings()       (detach + re-attach all grab-based bindings)
 
 internal/wm/theme.go
-├── Theme / ConfigAppearance     (win31 default; explicit papyr legacy)
-├── resolveTheme()               (preset + optional palette/height validation)
-└── layout()                     (shared extents/client/title/control geometry)
+├── Theme / ConfigAppearance     (win31 default; windowmaker; explicit papyr legacy)
+├── loadThemeFile()              (user ~/.config/papyrwm/theme/<name>.json → embedded theme/<name>.json)
+├── resolveTheme()               (style metrics + colour precedence: appearance.colors > legacy colors > theme file)
+├── setTheme()                   (commits palette to BgColor/BorderActive/BorderInactive)
+├── ConfigButtons / buttonZones  (configurable control placement: title/bottom × left/right zones)
+└── layout()                     (shared extents/client/title/control geometry per style)
 
-internal/wm/theme_draw.go         (native bevels, controls and core-font titles)
+internal/wm/theme_draw.go         (native bevels, controls and core-font titles; win31 + windowmaker renderers)
+
+theme/                            (package theme: go:embed of papyr.json, win31.json, windowmaker.json — ALL colours live here)
 internal/wm/title.go              (font lifecycle, title fallback/cache/updates)
 
 internal/wm/frame.go
@@ -124,11 +129,12 @@ anim/
 | Paper-strip layout | Each window = configurable screen width (cyclic: 25%→33%→50%→75%), horizontal ribbon |
 | Camera model | `cameraX()` centers focused window; animation interpolates between positions |
 | Animation engine | Internal `anim/` package — 0 deps, testable, reusable for zoom/flip/pan |
-| Reparenting WM | Windows 3.11-inspired win31 frames by default; explicit papyr retains the 8px checkerboard |
+| Reparenting WM | Windows 3.11-inspired win31 frames by default; Window Maker-inspired windowmaker; explicit papyr retains the 8px checkerboard |
+| Themes as JSON | `theme/*.json` embedded in the binary; users override/add themes in `~/.config/papyrwm/theme/` |
 | Theme implementation | Native X11 bevels, fixed core bitmap font, shared geometry, no additional modules |
 | Stipple fill | Checkerboard drawn via single X11 stipple fill — replaces ~60K per-pixel rectangles per redraw |
 | Native X11 drawing | `PolyFillRectangle`/`PolySegment` for icons — avoids `CopyPlane` depth mismatch |
-| Config as JSON | `~/.config/papyrwm/config.json` — gap, borders, colors, keybindings, terminals, runners, animation |
+| Config as JSON | `~/.config/papyrwm/config.json` — theme name, gap, borders, keybindings, terminals, runners, animation (colours live in theme files) |
 | Session persistence | `~/.config/papyrwm/session.json` — WM_CLASS + exec + width ratios, restored via WM_CLASS matching |
 | Autostart | `~/.config/papyrwm/autostart` — one command per line, `#` comments |
 | Environment sanitization | `buildSpawnEnv()` strips DISPLAY/WAYLAND vars while preserving DBus variables |
@@ -144,6 +150,12 @@ PapyrWM/
 │   └── papyr-mock/
 ├── internal/
 │   └── wm/                       # Themes, frames, layout, configuration and tests
+├── theme/                        # Built-in theme JSON files (go:embed)
+│   ├── embed.go
+│   ├── papyr.json
+│   ├── win31.json
+│   └── windowmaker.json
+├── testdata/config-matrix/       # Gap/width/animation configs for TestIntegration_ConfigMatrix
 ├── anim/
 │   ├── anim.go
 │   └── anim_test.go
@@ -198,6 +210,7 @@ make test-integration   # Xvfb integration tests (needs xvfb)
 make test-matrix        # Config matrix integration tests
 make test-matrix-ci     # Reduced matrix checks for fast CI feedback
 make test-matrix-artifacts # Matrix tests + viewport/panorama screenshot artifacts
+make theme-snapshots    # Screenshot/frame close-up/collapsed PNGs per theme/*.json → test-artifacts/themes/
 make cover-integration  # Combined unit + integration coverage
 
 # Docker desktop & test environment
@@ -272,9 +285,17 @@ for range tw.C {
 2. These are pure math — add tests in `internal/wm/main_test.go` first
 3. Update `Relayout()` if window geometry changes
 
-### Adding a theme preset
+### Adding a theme
 
-1. Add validated preset data and metrics in `internal/wm/theme.go`.
+**New colours only** (no code): add `theme/<name>.json` with an existing
+`style` (`papyr`, `win31`, `windowmaker`), `titlebar_height`, optional `buttons` placement and all 11 colour
+roles. `TestBuiltinThemeFilesComplete` and `TestIntegration_ThemeScreenshots`
+pick it up automatically; run `make theme-snapshots` to eyeball it. Users can do the same in `~/.config/papyrwm/theme/`.
+
+**New style** (new geometry/renderer):
+
+1. Add the style's metrics/validation in `resolveThemeWith()` and its layout in
+   `minWidth()`/`layout()` in `internal/wm/theme.go`; add `theme/<style>.json`.
 2. Use the shared layout for drawing and hit-testing; do not hard-code offsets
    in event closures or synthetic ConfigureNotify.
 3. Reuse native primitives in `internal/wm/theme_draw.go`; prepare resources
@@ -284,7 +305,8 @@ for range tw.C {
 5. Update README, frame/color/margin docs and `wiki/retro-ui-plan.md`.
 
 `win31` is the default for omitted themes, even in existing configurations.
-Only explicit `papyr` selects the legacy appearance. Window Maker is deferred.
+Only explicit `papyr` selects the legacy appearance. Never hard-code colours in
+Go — expected colours in tests come from the resolved palette.
 Titles currently support printable ASCII through the X server's `fixed` font;
 other characters display as `?`. Theme choice never rewrites toolkit settings.
 
