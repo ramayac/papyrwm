@@ -181,6 +181,7 @@ make clean              # Remove bin/
 # Testing & quality
 make test               # Unit tests (no X needed)
 make race               # Run tests with Go data race detector
+make lint               # Run golangci-lint v2 using Docker test image
 make verify             # Verify go.mod integrity
 make coverage           # Unit test coverage report
 make cover-html         # Open coverage in browser

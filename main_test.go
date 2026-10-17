@@ -89,11 +89,13 @@ func TestParseHexColour(t *testing.T) {
 		{"FFFFFF", 0xFFFFFFFF, false},
 		{"FFD700", 0xFFFFD700, false},
 		{"00AFFF", 0xFF00AFFF, false},
+		{"#00AFFF", 0xFF00AFFF, false},
 		{"1a1a2e", 0xFF1A1A2E, false},
 		{"996515", 0xFF996515, false},
 		{"", 0, true},
 		{"GGGGGG", 0, true},
-		{"12345", 0xFF012345, false},
+		{"12345", 0, true},
+		{"1234567", 0, true},
 	}
 
 	for _, tt := range tests {
@@ -1213,8 +1215,7 @@ func TestParseHexColourEdgeCases(t *testing.T) {
 		{"abcdef", 0xFFABCDEF},
 		{"ABCDEF", 0xFFABCDEF},
 		{"AbCdEf", 0xFFABCDEF},
-		{"0", 0xFF000000},
-		{"1", 0xFF000001},
+		{"#abcdef", 0xFFABCDEF},
 		{"ffffff", 0xFFFFFFFF},
 		{"FFFFFF", 0xFFFFFFFF},
 	}
@@ -1225,6 +1226,12 @@ func TestParseHexColourEdgeCases(t *testing.T) {
 		}
 		if got != tt.want {
 			t.Errorf("parseHexColour(%q) = 0x%X, want 0x%X", tt.input, got, tt.want)
+		}
+	}
+
+	for _, input := range []string{"0", "1", "abcd", "1234567", "#12345"} {
+		if _, err := parseHexColour(input); err == nil {
+			t.Errorf("parseHexColour(%q) expected error, got nil", input)
 		}
 	}
 }

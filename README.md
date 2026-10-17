@@ -225,6 +225,9 @@ make test
 # Run race detector (requires cgo toolchain, e.g. gcc)
 make race
 
+# Run linter (golangci-lint v2 in Docker test image)
+make lint
+
 # Run integration tests (needs Xvfb)
 make test-integration
 

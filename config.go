@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // ---------------------------------------------------------------------------
@@ -171,11 +173,15 @@ func loadConfig() Config {
 	return cfg
 }
 
-// parseHexColour converts a hex string like "1a1a2e" or "00AFFF" to a uint32.
+// parseHexColour converts a hex string like "1a1a2e", "00AFFF", or "#00AFFF" to a uint32.
 // The high byte is set to 0xFF (fully opaque) so colours display correctly
 // on both 24-bit and 32-bit (ARGB) visuals.
 func parseHexColour(s string) (uint32, error) {
-	v, err := strconv.ParseUint(s, 16, 32)
+	s = strings.TrimPrefix(s, "#")
+	if len(s) != 6 {
+		return 0, fmt.Errorf("expected 6 hex digits, got %d", len(s))
+	}
+	v, err := strconv.ParseUint(s, 16, 24)
 	if err != nil {
 		return 0, err
 	}

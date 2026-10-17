@@ -1,6 +1,6 @@
 # Configuration Hot-Reload & Session Reliability Plan
 
-**Status:** 🟡 In progress (Part 1 implemented; session reliability partially implemented) | **Date:** 2026-08-08
+**Status:** 🟡 In progress (Wave 2 delivered key reliability fixes; Wave 3 items pending) | **Date:** 2026-10-16
 
 ---
 
@@ -19,13 +19,12 @@ Standard in modern WMs: i3 `reload` (Mod+Shift+R), sway `reload`, bspwm
 
 #### Trigger: IPC `reload` command
 
-Since we're adding IPC (C5), `reload` is the preferred trigger:
+Reload is handled through IPC:
 
 ```
 papyrwm-ctl reload
 ```
-
-A `SIGHUP` handler is a secondary trigger (for users who don't use the CLI).
+There is currently no `SIGHUP` reload path.
 
 #### What gets reloaded
 
@@ -122,7 +121,7 @@ If any validation fails, **no changes are applied** — the WM continues
 running with the old config. This prevents a typo in `config.json` from
 breaking a running session.
 
-### Files touched
+### Files touched (implemented)
 
 | File | Change |
 |---|---|

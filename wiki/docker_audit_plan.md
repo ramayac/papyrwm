@@ -38,8 +38,11 @@ Phase 3.
 - [x] WP-F session + quit — [x] #31 · [x] #32 · [x] #33 · [x] #35 · [x] #36 · [x] tests · [x] docs
 - [x] Gate 2 — [x] tests current · [x] docs current · [x] pushed
 
+**Wave 2.5**
+- [x] update documentation wiki pages to reflect changes in Waves 1 and 2
+
 **Wave 3**
-- [ ] WP-E bindings + config — [ ] #3 · [ ] #9 · [ ] #10 · [ ] #27 · [ ] #28 · [ ] #29 · [ ] #46 · [ ] pinned tests rewritten · [ ] tests · [ ] docs
+- [ ] WP-E bindings + config — [ ] #3 · [ ] #9 · [ ] #10 · [ ] #27 · [ ] #28 · [ ] #29 · [x] #46 · [ ] pinned tests rewritten · [ ] tests · [ ] docs
 - [ ] WP-G window lifecycle — [ ] #11 probe test · [ ] #11 · [ ] #12 · [ ] #13 · [ ] #14 · [ ] #15 · [ ] #16 · [ ] #17 · [ ] #18 · [ ] #19 · [ ] #20 · [ ] #21 · [ ] #22 · [ ] #30 · [ ] #34 · [ ] pinned tests rewritten · [ ] tests · [ ] docs
 - [ ] Opus review of WP-G done, findings resolved
 - [ ] Gate 3 — [ ] tests current · [ ] docs current · [ ] pushed
@@ -48,10 +51,14 @@ Phase 3.
 - [ ] WP-H focus / EWMH / layout — [ ] #23 · [ ] #24 · [ ] #25 · [ ] #26 · [ ] #41 · [ ] #42 · [ ] #43 · [ ] pinned tests rewritten · [ ] tests · [ ] docs
 - [ ] Gate 4 — [ ] tests current · [ ] docs current · [ ] coverage ≥ 60 % · [ ] pushed
 
+**Wave 4.5**
+- [ ] update documentation wiki pages to reflect changes in Waves 3 and 4
+
 **Wave 5**
 - [ ] WP-I docs sweep — every Phase 3 row I item done
 - [ ] Final verification (section below) passed
 - [ ] User checked the noVNC desktop manually
+- [ ] update documentation wiki pages to reflect changes in Waves 5
 - [ ] PR #1 marked ready for review
 
 ---

@@ -32,6 +32,9 @@ make docker-run-vnc
 
 # Run test suite inside Docker
 make docker-test
+
+# Run lint inside Docker test image (golangci-lint v2)
+make lint
 ```
 
 ## Desktop Environment Details

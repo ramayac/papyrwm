@@ -137,82 +137,36 @@ func (s *IPCServer) handleConn(conn net.Conn) {
 
 ### Thread safety model
 
-IPC commands that mutate WM state must execute on the **main event loop
-thread** (same pattern as `PAPYRWM_ANIM_TICK`). We use a second custom
-ClientMessage: `PAPYRWM_IPC_COMMAND`.
+Mutating IPC commands execute on the **main event loop thread** via
+`PAPYRWM_IPC_COMMAND` and return completion over a per-request channel.
 
 ```
-IPC goroutine → ClientMessage → main event loop → execute command → response channel
+IPC goroutine → ClientMessage(reqID+command) → event loop executes → response channel
 ```
 
-```go
-// In main.go event loop:
-xevent.ClientMessageFun(func(X *xgbutil.XUtil, e xevent.ClientMessageEvent) {
-    if e.Type == wm.ipcCommandAtom {
-        wm.handleIPCClientMessage(e)
-    }
-}).Connect(X, root.Id)
-```
-
-Read-only commands (`list-windows`, `list-workspaces`, `get-focused`)
-can execute directly from the IPC goroutine since they only read state.
-They hold `wm.stateMu.RLock()`:
-
-```go
-type PapyrWM struct {
-    // ...
-    stateMu sync.RWMutex // protects Windows, FocusIdx, Workspaces for IPC reads
-}
-```
+Read-only commands (`list-windows`, `get-focused`) do not lock live WM state.
+They read an immutable `atomic.Pointer[ipcSnapshot]` published by the event
+loop (`publishIPCSnapshot`) after relayout and focus changes.
 
 ### CLI client: `papyrwm-ctl`
 
-A lightweight shell script (or Go subcommand):
+The project ships a shell client script at [`papyrwm-ctl`](../papyrwm-ctl).
+It derives the socket from `DISPLAY` and prefers:
 
-```bash
-#!/bin/sh
-# papyrwm-ctl — send commands to running PapyrWM instance
-SOCK="${HOME}/.config/papyrwm/ipc.sock"
-if [ $# -eq 0 ]; then
-    echo "Usage: papyrwm-ctl <command> [args...]"
-    echo ""
-    echo "Commands:"
-    echo "  focus-left          Focus previous window"
-    echo "  focus-right         Focus next window"
-    echo "  cycle-width         Cycle window width ratio"
-    echo "  close-window        Close focused window"
-    echo "  reload              Reload configuration"
-    echo "  save-session        Save current session"
-    echo "  clear-session       Clear session and close all windows"
-    echo "  list-windows        List all windows with classes and widths"
-    echo "  list-workspaces     List all workspaces"
-    echo "  get-focused         Show focused window info"
-    echo "  quit                Quit PapyrWM"
-    exit 1
-fi
+1. `${XDG_RUNTIME_DIR}/papyrwm-<display>.sock`
+2. `~/.config/papyrwm/papyrwm-<display>.sock`
+3. legacy fallback `~/.config/papyrwm/ipc.sock` (compat)
 
-# Build JSON request.
-CMD="$1"
-shift
-if [ $# -gt 0 ]; then
-    printf '{"command":"%s","args":%s}\n' "$CMD" "$*" | nc -U "$SOCK"
-else
-    printf '{"command":"%s"}\n' "$CMD" | nc -U "$SOCK"
-fi
-```
-
-Or as a Go subcommand built into the same binary:
-```bash
-papyrwm --ctl focus-left
-papyrwm --ctl cycle-width
-papyrwm --ctl list-windows
-```
+It validates commands before socket I/O, sends a one-line JSON request, and
+exits non-zero when reply includes `"ok":false`.
 
 ### Session lifecycle
 
-- **Startup:** `IPCServer` is created in `main()` after the X connection is established. The socket path is `configDir()/ipc.sock`. Any stale socket from a previous session is removed before listening.
-- **Shutdown:** `IPCServer.Stop()` is called in `Quit()` before `os.Exit(0)`. The socket file is removed on clean shutdown.
-- **Crash recovery:** The `os.Remove(socketPath)` at startup handles stale sockets from crashes.
+- **Startup:** `main()` computes `ipcSocketPath()` from `DISPLAY` and starts
+  `IPCServer` on that per-display path.
+- **Shutdown:** `Quit()` stops IPC via `ipc.Stop(wm.ipcPath)` during teardown.
+- **Crash recovery:** startup first dials the socket; if no listener answers,
+  stale socket files are removed before binding.
 
 ### Security
 
