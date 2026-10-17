@@ -58,42 +58,6 @@ func (wm *PapyrWM) sendDeleteWindow(winID xproto.Window) {
 	xproto.KillClient(wm.X.Conn(), uint32(winID))
 }
 
-// ensureWMDeleteWindow adds WM_DELETE_WINDOW to the window's WM_PROTOCOLS
-// if it isn't already present, so the WM can gracefully close the client.
-// Called once per window during MapRequest.
-func (wm *PapyrWM) ensureWMDeleteWindow(winID xproto.Window) {
-	if wm.xDead.Load() || wm.X == nil {
-		return
-	}
-	cookie := xproto.GetProperty(wm.X.Conn(), false, winID,
-		wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
-	reply, err := cookie.Reply()
-	if err != nil || reply == nil || reply.Format != 32 {
-		// No protocols set — set WM_DELETE_WINDOW.
-		wm.debugf("ensureWMDeleteWindow: 0x%x has no WM_PROTOCOLS — adding WM_DELETE_WINDOW", winID)
-		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
-			wm.wmProtocolsAtom, xproto.AtomAtom, 32, 1,
-			[]byte{
-				byte(wm.wmDeleteWindowAtom), byte(wm.wmDeleteWindowAtom >> 8),
-				byte(wm.wmDeleteWindowAtom >> 16), byte(wm.wmDeleteWindowAtom >> 24),
-			})
-		return
-	}
-	// Check if WM_DELETE_WINDOW is already present.
-	for i := 0; i+4 <= len(reply.Value); i += 4 {
-		if xproto.Atom(xgb.Get32(reply.Value[i:])) == wm.wmDeleteWindowAtom {
-			return // already present
-		}
-	}
-	// Append WM_DELETE_WINDOW to existing protocols.
-	wm.debugf("ensureWMDeleteWindow: 0x%x missing WM_DELETE_WINDOW — appending", winID)
-	newData := append(reply.Value,
-		byte(wm.wmDeleteWindowAtom), byte(wm.wmDeleteWindowAtom>>8),
-		byte(wm.wmDeleteWindowAtom>>16), byte(wm.wmDeleteWindowAtom>>24))
-	_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
-		wm.wmProtocolsAtom, xproto.AtomAtom, 32, uint32(len(newData)/4), newData)
-}
-
 // ---------------------------------------------------------------------------
 // WM lifecycle (quit, clear session)
 // ---------------------------------------------------------------------------

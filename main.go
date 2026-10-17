@@ -47,7 +47,10 @@ type PapyrWM struct {
 	widthRatioIdx          int // default index into defaultWidthRatios (0=25%, 1=33%, 2=50%, 3=75%)
 	winWidthRatioIdx       map[xproto.Window]int
 	pendingRestoredWindows []SavedWindow
-	eventHooksAttached     map[xproto.Window]bool
+	restoreOrderByWin      map[xproto.Window]int
+	restoreFocusIdx        int
+	restoreFocusApplied    bool
+	suppressUnmap          map[xproto.Window]int
 	Frames                 map[xproto.Window]*Frame        // clientID -> Frame
 	frameToClient          map[xproto.Window]xproto.Window // frameID -> clientID
 
@@ -63,9 +66,10 @@ type PapyrWM struct {
 	BorderInactive uint32
 
 	// Drag state — only accessed from the main event-loop goroutine.
-	IsDragging bool
-	DragStartX int
-	DragWinIdx int
+	IsDragging        bool
+	DragStartX        int
+	DragWinIdx        int
+	lastFocusedWindow xproto.Window
 
 	// quitting is set true during graceful shutdown to suppress
 	// Relayout and animation while windows are closing.
@@ -230,6 +234,7 @@ func main() {
 	err = root.Listen(
 		xproto.EventMaskSubstructureRedirect |
 			xproto.EventMaskSubstructureNotify |
+			xproto.EventMaskStructureNotify |
 			xproto.EventMaskPointerMotion |
 			xproto.EventMaskButtonPress |
 			xproto.EventMaskButtonRelease,
@@ -279,110 +284,17 @@ func main() {
 	// -------------------------------------------------------------------
 
 	xevent.MapRequestFun(func(X *xgbutil.XUtil, e xevent.MapRequestEvent) {
-		wm.debugf("MapRequest: window=0x%x", e.Window)
-		if wm.isOverrideRedirect(e.Window) {
-			wm.debugf("MapRequest: window=0x%x is override-redirect — mapping untitled", e.Window)
-			xwindow.New(X, e.Window).Map()
+		wm.manageWindow(e.Window, true)
+	}).Connect(X, root.Id)
+
+	xevent.ConfigureRequestFun(func(X *xgbutil.XUtil, e xevent.ConfigureRequestEvent) {
+		if _, managed := wm.Frames[e.Window]; managed {
+			wm.sendSyntheticConfigure(e.Window)
 			return
 		}
-		if wm.isTransient(e.Window) {
-			wm.debugf("MapRequest: window=0x%x is transient/dialog — mapping floating", e.Window)
-			xwindow.New(X, e.Window).Map()
-			return
-		}
-		wm.Windows = append(wm.Windows, e.Window)
-		wm.ensureWinWidthMap()
-		if _, ok := wm.winWidthRatioIdx[e.Window]; !ok {
-			ratioIdx := defaultWidthRatioIdx
-			if len(wm.pendingRestoredWindows) > 0 {
-				matchedIdx := -1
-				wmClass, err := icccm.WmClassGet(X, e.Window)
-				if err == nil && wmClass != nil {
-					for i, p := range wm.pendingRestoredWindows {
-						if strings.EqualFold(p.Class, wmClass.Class) {
-							matchedIdx = i
-							break
-						}
-					}
-				}
-				if matchedIdx != -1 {
-					if wm.pendingRestoredWindows[matchedIdx].WidthRatioIdx != nil {
-						ratioIdx = *wm.pendingRestoredWindows[matchedIdx].WidthRatioIdx
-					}
-					// Remove only the matched entry — never fall back to sequential pop.
-					wm.pendingRestoredWindows = append(
-						wm.pendingRestoredWindows[:matchedIdx],
-						wm.pendingRestoredWindows[matchedIdx+1:]...)
-				}
-				// If no WM_CLASS match, keep default ratio and leave entry in queue
-				// for a future window that does match.
-			}
-			wm.winWidthRatioIdx[e.Window] = ratioIdx
-		}
-		idx := len(wm.Windows) - 1
-		frame, err := wm.createFrame(e.Window, 0, 0, wm.windowWidth(idx), wm.windowHeight())
-		if err != nil {
-			wm.debugf("MapRequest: createFrame failed for 0x%x, falling back: %v", e.Window, err)
-			xwindow.New(X, e.Window).Map()
-		} else {
-			wm.Frames[e.Window] = frame
-			wm.frameToClient[frame.FrameID] = e.Window
-		}
-
-		// Set WM_STATE to NormalState (ICCCM §4.1.3.1).
-		if wm.wmStateAtom != 0 {
-			stateData := []byte{1, 0, 0, 0, 0, 0, 0, 0} // NormalState=1, no icon window
-			_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, e.Window,
-				wm.wmStateAtom, wm.wmStateAtom, 32, 2, stateData)
-		}
-
-		// Ensure WM_DELETE_WINDOW is in the window's WM_PROTOCOLS.
-		wm.ensureWMDeleteWindow(e.Window)
-
-		wm.debugf("MapRequest: window=0x%x tiled at index=%d (total=%d)",
-			e.Window, idx, len(wm.Windows))
-
-		if wm.eventHooksAttached == nil {
-			wm.eventHooksAttached = make(map[xproto.Window]bool)
-		}
-		if !wm.eventHooksAttached[e.Window] {
-			wm.eventHooksAttached[e.Window] = true
-
-			xevent.UnmapNotifyFun(func(X *xgbutil.XUtil, ev xevent.UnmapNotifyEvent) {
-				wm.debugf("UnmapNotify: window=0x%x", ev.Window)
-				// Clear WM_STATE (ICCCM §4.1.3.1).
-				if wm.wmStateAtom != 0 {
-					_ = xproto.DeleteProperty(wm.X.Conn(), ev.Window, wm.wmStateAtom)
-				}
-				// Clear fullscreen state if this window was fullscreen.
-				if ev.Window == wm.FullscreenWin {
-					wm.FullscreenWin = 0
-				}
-				if f, ok := wm.Frames[ev.Window]; ok {
-					wm.destroyFrame(f)
-					delete(wm.Frames, ev.Window)
-					delete(wm.frameToClient, f.FrameID)
-				}
-				wm.removeWindow(ev.Window)
-			}).Connect(X, e.Window)
-
-			xevent.DestroyNotifyFun(func(X *xgbutil.XUtil, ev xevent.DestroyNotifyEvent) {
-				wm.debugf("DestroyNotify: window=0x%x", ev.Window)
-				// Clear fullscreen state if this window was fullscreen.
-				if ev.Window == wm.FullscreenWin {
-					wm.FullscreenWin = 0
-				}
-				if f, ok := wm.Frames[ev.Window]; ok {
-					wm.destroyFrame(f)
-					delete(wm.Frames, ev.Window)
-					delete(wm.frameToClient, f.FrameID)
-				}
-				wm.removeWindow(ev.Window)
-				delete(wm.eventHooksAttached, ev.Window)
-			}).Connect(X, e.Window)
-		}
-
-		wm.focusAndAnimate(idx)
+		xwindow.New(X, e.Window).Configure(
+			int(e.ValueMask), int(e.X), int(e.Y), int(e.Width), int(e.Height), e.Sibling, e.StackMode,
+		)
 	}).Connect(X, root.Id)
 
 	// -------------------------------------------------------------------
@@ -394,111 +306,7 @@ func main() {
 	xevent.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("KeyPress: code=%d state=%d (raw — all keys)", e.Detail, e.State)
 	}).Connect(X, root.Id)
-
-	// Terminal
-	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: Terminal (%s)", cfg.Keys.Terminal)
-		for _, term := range cfg.Terminals {
-			if err := wm.Exec.Exec(term); err == nil {
-				log.Printf("Launched terminal: %s", term)
-				return
-			}
-			log.Printf("Terminal '%s' not available: %v", term, err)
-		}
-		log.Println("ERROR: No terminal found")
-	}).Connect(X, root.Id, cfg.Keys.Terminal, true)
-
-	// Runner
-	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: Runner (%s)", cfg.Keys.Runner)
-		for _, r := range cfg.Runners {
-			parts := strings.Fields(r)
-			if err := wm.Exec.Exec(parts[0], parts[1:]...); err == nil {
-				log.Printf("Launched runner: %s", r)
-				return
-			}
-		}
-		log.Println("No runner found — install dmenu, rofi, or wofi")
-	}).Connect(X, root.Id, cfg.Keys.Runner, true)
-
-	// Focus left / right
-	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: FocusLeft (%s)  focusIdx=%d/%d", cfg.Keys.FocusLeft, wm.FocusIdx, len(wm.Windows))
-		wm.ScrollLeft()
-	}).Connect(X, root.Id, cfg.Keys.FocusLeft, true)
-
-	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: FocusRight (%s)  focusIdx=%d/%d", cfg.Keys.FocusRight, wm.FocusIdx, len(wm.Windows))
-		wm.ScrollRight()
-	}).Connect(X, root.Id, cfg.Keys.FocusRight, true)
-
-	// Toggle wider (deprecated — kept for backward compat)
-	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: ToggleWider (deprecated) → CycleWidth")
-		wm.CycleWidth()
-	}).Connect(X, root.Id, cfg.Keys.ToggleWider, true)
-
-	// Cycle width (PaperWM-style cyclic ratios)
-	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: CycleWidth (%s)  current=%.0f%%", cfg.Keys.CycleWidth, wm.currentWidthRatio()*100)
-		wm.CycleWidth()
-	}).Connect(X, root.Id, cfg.Keys.CycleWidth, true)
-
-	// Save session
-	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: SaveSession (%s)", cfg.Keys.SaveSession)
-		if err := wm.SaveSession(); err != nil {
-			log.Printf("SaveSession FAILED: %v", err)
-		}
-	}).Connect(X, root.Id, cfg.Keys.SaveSession, true)
-
-	// Quit PapyrWM
-	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: Quit (%s)", cfg.Keys.Quit)
-		wm.Quit()
-	}).Connect(X, root.Id, cfg.Keys.Quit, true)
-
-	// Clear session & close all windows
-	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: ClearSession (%s)", cfg.Keys.ClearSession)
-		wm.ClearSession()
-	}).Connect(X, root.Id, cfg.Keys.ClearSession, true)
-
-	// Close focused window
-	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: CloseWindow (%s)", cfg.Keys.CloseWindow)
-		wm.CloseFocusedWindow()
-	}).Connect(X, root.Id, cfg.Keys.CloseWindow, true)
-
-	// -------------------------------------------------------------------
-	// 3. Mouse Wheel (configurable bindings)
-	// -------------------------------------------------------------------
-
-	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		wm.debugf("Mouse: ScrollRight (%s)", cfg.Mouse.ScrollRight)
-		wm.ScrollRight()
-	}).Connect(X, root.Id, cfg.Mouse.ScrollRight, false, true)
-
-	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		wm.debugf("Mouse: ScrollLeft (%s)", cfg.Mouse.ScrollLeft)
-		wm.ScrollLeft()
-	}).Connect(X, root.Id, cfg.Mouse.ScrollLeft, false, true)
-
-	// -------------------------------------------------------------------
-	// 4. Drag-to-Reorder (configurable binding)
-	// -------------------------------------------------------------------
-
-	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		clickIdx := wm.findWindowIndexAt(e.RootX)
-		wm.debugf("Mouse: DragStart (%s) rootX=%d → idx=%d", cfg.Mouse.DragReorder, e.RootX, clickIdx)
-		if clickIdx != -1 {
-			wm.IsDragging = true
-			wm.DragStartX = int(e.RootX)
-			wm.DragWinIdx = clickIdx
-			wm.FocusIdx = clickIdx
-			wm.Relayout()
-		}
-	}).Connect(X, root.Id, cfg.Mouse.DragReorder, false, true)
+	wm.registerBindings()
 
 	xevent.MotionNotifyFun(func(X *xgbutil.XUtil, e xevent.MotionNotifyEvent) {
 		if !wm.IsDragging || len(wm.Windows) <= 1 {
@@ -523,50 +331,25 @@ func main() {
 		}
 	}).Connect(X, root.Id)
 
-	mousebind.ButtonReleaseFun(func(X *xgbutil.XUtil, e xevent.ButtonReleaseEvent) {
+	xevent.ButtonReleaseFun(func(X *xgbutil.XUtil, e xevent.ButtonReleaseEvent) {
 		if wm.IsDragging {
-			wm.debugf("Mouse: DragEnd (%s) — drag complete", cfg.Mouse.DragReorder)
+			wm.debugf("Mouse: DragEnd")
+			wm.IsDragging = false
 		}
-		wm.IsDragging = false
-	}).Connect(X, root.Id, cfg.Mouse.DragReorder, false, true)
+	}).Connect(X, root.Id)
 
-	// Safety net: clear drag state on ANY button-1 release, even if Super
-	// was released first (prevents stuck pointer grab / X cursor).
-	// sync=false: don't freeze the pointer — let the event through to the app.
-	mousebind.ButtonReleaseFun(func(X *xgbutil.XUtil, e xevent.ButtonReleaseEvent) {
-		if wm.IsDragging {
-			wm.debugf("Mouse: DragEnd (safety-net bare-1)")
+	xevent.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
+		// Background-only scroll: root receives this only when no child handled it.
+		if e.Child != 0 {
+			return
 		}
-		wm.IsDragging = false
-	}).Connect(X, root.Id, "1", false, false)
-
-	// -------------------------------------------------------------------
-	// 4b. Click-to-focus (configurable binding)
-	// -------------------------------------------------------------------
-	// sync=true: grab synchronously and replay to ensure the app receives the click.
-
-	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		clickIdx := wm.findWindowIndexAt(e.RootX)
-		if clickIdx != -1 && clickIdx != wm.FocusIdx {
-			wm.debugf("Mouse: ClickToFocus (%s) rootX=%d  %d→%d", cfg.Mouse.ClickToFocus, e.RootX, wm.FocusIdx, clickIdx)
-			wm.focusAndAnimate(clickIdx)
+		switch e.Detail {
+		case 4:
+			wm.ScrollLeft()
+		case 5:
+			wm.ScrollRight()
 		}
-		xproto.AllowEvents(X.Conn(), xproto.AllowReplayPointer, 0)
-	}).Connect(X, root.Id, cfg.Mouse.ClickToFocus, true, true)
-
-	// -------------------------------------------------------------------
-	// 4c. Background scroll
-	// -------------------------------------------------------------------
-
-	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		wm.debugf("Mouse: ScrollRight (bare-5)")
-		wm.ScrollRight()
-	}).Connect(X, root.Id, "5", false, true)
-
-	mousebind.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		wm.debugf("Mouse: ScrollLeft (bare-4)")
-		wm.ScrollLeft()
-	}).Connect(X, root.Id, "4", false, true)
+	}).Connect(X, root.Id)
 
 	// -------------------------------------------------------------------
 	// 5. Startup
@@ -574,6 +357,7 @@ func main() {
 
 	wm.initStipple()
 	wm.setupRootBackground()
+	wm.adoptExistingWindows()
 	wm.debugf("Startup: loading session")
 	wm.LoadSession()
 	wm.debugf("Startup: running autostart")
@@ -604,6 +388,9 @@ func main() {
 // ---------------------------------------------------------------------------
 
 func (wm *PapyrWM) ScrollRight() {
+	if wm.FullscreenWin != 0 {
+		wm.setFullscreen(wm.FullscreenWin, false)
+	}
 	if wm.FocusIdx < len(wm.Windows)-1 {
 		wm.debugf("ScrollRight: %d→%d (of %d windows)", wm.FocusIdx, wm.FocusIdx+1, len(wm.Windows))
 		wm.FocusIdx++
@@ -614,6 +401,9 @@ func (wm *PapyrWM) ScrollRight() {
 }
 
 func (wm *PapyrWM) ScrollLeft() {
+	if wm.FullscreenWin != 0 {
+		wm.setFullscreen(wm.FullscreenWin, false)
+	}
 	if wm.FocusIdx > 0 {
 		wm.debugf("ScrollLeft: %d→%d (of %d windows)", wm.FocusIdx, wm.FocusIdx-1, len(wm.Windows))
 		wm.FocusIdx--
@@ -626,6 +416,9 @@ func (wm *PapyrWM) ScrollLeft() {
 func (wm *PapyrWM) focusAndAnimate(idx int) {
 	if idx < 0 || idx >= len(wm.Windows) {
 		return
+	}
+	if wm.FullscreenWin != 0 {
+		wm.setFullscreen(wm.FullscreenWin, false)
 	}
 	wm.FocusIdx = idx
 	wm.animateTo(idx)
@@ -665,7 +458,11 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 	case "quit":
 		wm.Quit()
 	case "reload":
-		newCfg := loadConfig()
+		newCfg, err := reloadConfig()
+		if err != nil {
+			cmdErr = err
+			break
+		}
 		if err := wm.applyConfig(newCfg); err != nil {
 			log.Printf("Config reload FAILED: %v — keeping old config", err)
 			cmdErr = err
@@ -723,6 +520,201 @@ func (wm *PapyrWM) isOverrideRedirect(winID xproto.Window) bool {
 	return attrs.OverrideRedirect
 }
 
+func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
+	for _, w := range wm.Windows {
+		if w == winID {
+			return
+		}
+	}
+	wm.debugf("ManageWindow: window=0x%x", winID)
+	if wm.isOverrideRedirect(winID) {
+		xwindow.New(wm.X, winID).Map()
+		return
+	}
+	if wm.isTransient(winID) {
+		xwindow.New(wm.X, winID).Map()
+		return
+	}
+
+	wm.ensureWinWidthMap()
+	insertAt := len(wm.Windows)
+	ratioIdx := defaultWidthRatioIdx
+	restoredOrder := -1
+
+	if len(wm.pendingRestoredWindows) > 0 {
+		wmClass, err := icccm.WmClassGet(wm.X, winID)
+		if err == nil && wmClass != nil {
+			matchedIdx := -1
+			for i, p := range wm.pendingRestoredWindows {
+				if strings.EqualFold(p.Class, wmClass.Class) {
+					matchedIdx = i
+					break
+				}
+			}
+			if matchedIdx != -1 {
+				p := wm.pendingRestoredWindows[matchedIdx]
+				if p.WidthRatioIdx != nil {
+					ratioIdx = *p.WidthRatioIdx
+				}
+				restoredOrder = p.Index
+				insertAt = wm.insertIndexForRestoredOrder(restoredOrder)
+				wm.pendingRestoredWindows = append(
+					wm.pendingRestoredWindows[:matchedIdx],
+					wm.pendingRestoredWindows[matchedIdx+1:]...,
+				)
+			}
+		}
+	}
+
+	wm.Windows = append(wm.Windows, 0)
+	copy(wm.Windows[insertAt+1:], wm.Windows[insertAt:])
+	wm.Windows[insertAt] = winID
+	if insertAt <= wm.FocusIdx {
+		wm.FocusIdx++
+	}
+	wm.winWidthRatioIdx[winID] = ratioIdx
+	if restoredOrder >= 0 {
+		wm.restoreOrderByWin[winID] = restoredOrder
+	}
+
+	if frame, err := wm.createFrame(winID, 0, 0, wm.windowWidth(insertAt), wm.windowHeight()); err == nil {
+		wm.Frames[winID] = frame
+		wm.frameToClient[frame.FrameID] = winID
+	} else {
+		wm.debugf("ManageWindow: createFrame failed for 0x%x: %v", winID, err)
+		xwindow.New(wm.X, winID).Map()
+	}
+
+	_ = xproto.ChangeWindowAttributesChecked(wm.X.Conn(), winID, xproto.CwEventMask, []uint32{
+		xproto.EventMaskStructureNotify,
+	}).Check()
+
+	if wm.wmStateAtom != 0 {
+		stateData := []byte{1, 0, 0, 0, 0, 0, 0, 0}
+		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
+			wm.wmStateAtom, wm.wmStateAtom, 32, 2, stateData)
+	}
+
+	xevent.UnmapNotifyFun(func(X *xgbutil.XUtil, ev xevent.UnmapNotifyEvent) {
+		wm.handleUnmapNotify(ev)
+	}).Connect(wm.X, winID)
+	xevent.DestroyNotifyFun(func(X *xgbutil.XUtil, ev xevent.DestroyNotifyEvent) {
+		wm.handleDestroyNotify(ev)
+	}).Connect(wm.X, winID)
+
+	if !wm.restoreFocusApplied && len(wm.pendingRestoredWindows) == 0 && wm.restoreFocusIdx >= 0 {
+		target := wm.restoreFocusIdx
+		if target >= len(wm.Windows) {
+			target = len(wm.Windows) - 1
+		}
+		if target < 0 {
+			target = 0
+		}
+		wm.restoreFocusApplied = true
+		wm.focusAndAnimate(target)
+		return
+	}
+	if focus {
+		wm.focusAndAnimate(insertAt)
+	} else {
+		wm.Relayout()
+	}
+}
+
+func (wm *PapyrWM) insertIndexForRestoredOrder(restoredOrder int) int {
+	for i, winID := range wm.Windows {
+		if existingOrder, ok := wm.restoreOrderByWin[winID]; ok && existingOrder > restoredOrder {
+			return i
+		}
+	}
+	return len(wm.Windows)
+}
+
+func (wm *PapyrWM) handleUnmapNotify(ev xevent.UnmapNotifyEvent) {
+	if count := wm.suppressUnmap[ev.Window]; count > 0 {
+		wm.suppressUnmap[ev.Window] = count - 1
+		return
+	}
+	if f, ok := wm.Frames[ev.Window]; ok {
+		if f.ignoreUnmap > 0 {
+			f.ignoreUnmap--
+			return
+		}
+	}
+	if wm.wmStateAtom != 0 {
+		_ = xproto.DeleteProperty(wm.X.Conn(), ev.Window, wm.wmStateAtom)
+	}
+	if ev.Window == wm.FullscreenWin {
+		wm.FullscreenWin = 0
+	}
+	if f, ok := wm.Frames[ev.Window]; ok {
+		wm.destroyFrame(f)
+		delete(wm.Frames, ev.Window)
+		delete(wm.frameToClient, f.FrameID)
+	}
+	wm.removeWindow(ev.Window)
+}
+
+func (wm *PapyrWM) handleDestroyNotify(ev xevent.DestroyNotifyEvent) {
+	if ev.Window == wm.FullscreenWin {
+		wm.FullscreenWin = 0
+	}
+	if f, ok := wm.Frames[ev.Window]; ok {
+		wm.destroyFrame(f)
+		delete(wm.Frames, ev.Window)
+		delete(wm.frameToClient, f.FrameID)
+	}
+	wm.removeWindow(ev.Window)
+}
+
+func (wm *PapyrWM) adoptExistingWindows() {
+	tree, err := xproto.QueryTree(wm.X.Conn(), wm.X.RootWin()).Reply()
+	if err != nil {
+		return
+	}
+	for _, child := range tree.Children {
+		attrs, err := xproto.GetWindowAttributes(wm.X.Conn(), child).Reply()
+		if err != nil {
+			continue
+		}
+		if attrs.OverrideRedirect || attrs.MapState != xproto.MapStateViewable {
+			continue
+		}
+		wm.manageWindow(child, false)
+	}
+}
+
+func (wm *PapyrWM) sendSyntheticConfigure(winID xproto.Window) {
+	var x, y int16
+	var w, h uint16
+	if f, ok := wm.Frames[winID]; ok {
+		reply, err := xproto.GetGeometry(wm.X.Conn(), xproto.Drawable(f.FrameID)).Reply()
+		if err != nil {
+			return
+		}
+		x, y = reply.X+buttonSize, reply.Y+buttonSize
+		w = uint16(max(1, int(reply.Width)-buttonSize*2))
+		h = uint16(max(1, int(reply.Height)-buttonSize*2))
+	} else {
+		reply, err := xproto.GetGeometry(wm.X.Conn(), xproto.Drawable(winID)).Reply()
+		if err != nil {
+			return
+		}
+		x, y, w, h = reply.X, reply.Y, reply.Width, reply.Height
+	}
+	ev := xproto.ConfigureNotifyEvent{
+		Event:            winID,
+		Window:           winID,
+		X:                x,
+		Y:                y,
+		Width:            w,
+		Height:           h,
+		BorderWidth:      0,
+		OverrideRedirect: false,
+	}
+	_ = xproto.SendEventChecked(wm.X.Conn(), false, winID, xproto.EventMaskStructureNotify, string(ev.Bytes())).Check()
+}
+
 // ---------------------------------------------------------------------------
 // Background & autostart
 // ---------------------------------------------------------------------------
@@ -748,11 +740,7 @@ func (wm *PapyrWM) runAutostart() {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		parts := strings.Fields(line)
-		if len(parts) == 0 {
-			continue
-		}
-		if err := wm.Exec.Exec(parts[0], parts[1:]...); err != nil {
+		if err := wm.launch(line); err != nil {
 			wm.debugf("Autostart: FAILED '%s': %v", line, err)
 			log.Printf("autostart: failed to launch '%s': %v", line, err)
 		} else {
@@ -786,6 +774,9 @@ func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
 func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 	if wm.winWidthRatioIdx != nil {
 		delete(wm.winWidthRatioIdx, id)
+	}
+	if wm.restoreOrderByWin != nil {
+		delete(wm.restoreOrderByWin, id)
 	}
 	// Note: Frame destruction is handled by the DestroyNotify/UnmapNotify
 	// event handlers, not here — avoid double-destroy.
@@ -827,18 +818,21 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 	}
 
 	wm := &PapyrWM{
-		X:                X,
-		Cfg:              cfg,
-		Exec:             OSExecutor{},
-		ScreenWidth:      sw,
-		ScreenHeight:     sh,
-		BgColor:          bg,
-		BorderActive:     ba,
-		BorderInactive:   bi,
-		widthRatioIdx:    defaultWidthRatioIdx, // start at 50%
-		winWidthRatioIdx: make(map[xproto.Window]int),
-		Frames:           make(map[xproto.Window]*Frame),
-		frameToClient:    make(map[xproto.Window]xproto.Window),
+		X:                 X,
+		Cfg:               cfg,
+		Exec:              OSExecutor{},
+		ScreenWidth:       sw,
+		ScreenHeight:      sh,
+		BgColor:           bg,
+		BorderActive:      ba,
+		BorderInactive:    bi,
+		widthRatioIdx:     defaultWidthRatioIdx, // start at 50%
+		winWidthRatioIdx:  make(map[xproto.Window]int),
+		restoreOrderByWin: make(map[xproto.Window]int),
+		restoreFocusIdx:   -1,
+		suppressUnmap:     make(map[xproto.Window]int),
+		Frames:            make(map[xproto.Window]*Frame),
+		frameToClient:     make(map[xproto.Window]xproto.Window),
 	}
 	wm.WinWidth = wm.computeWinWidth()
 	wm.publishIPCSnapshot()

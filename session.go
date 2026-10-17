@@ -23,6 +23,7 @@ import (
 type SavedWindow struct {
 	Class         string `json:"class"`
 	Exec          string `json:"exec"`
+	Index         int    `json:"index"`
 	WidthRatioIdx *int   `json:"width_ratio_idx,omitempty"`
 }
 
@@ -52,6 +53,7 @@ func (wm *PapyrWM) SaveSession() error {
 				session.Windows = append(session.Windows, SavedWindow{
 					Class:         wmClass.Class,
 					Exec:          execCmd,
+					Index:         i,
 					WidthRatioIdx: &ratioIdx,
 				})
 			}
@@ -131,6 +133,12 @@ func (wm *PapyrWM) LoadSession() {
 
 	wm.pendingRestoredWindows = make([]SavedWindow, len(session.Windows))
 	copy(wm.pendingRestoredWindows, session.Windows)
+	wm.restoreOrderByWin = make(map[xproto.Window]int)
+	for i := range wm.pendingRestoredWindows {
+		if wm.pendingRestoredWindows[i].Index < 0 {
+			wm.pendingRestoredWindows[i].Index = i
+		}
+	}
 	ratiosLen := len(wm.widthRatios())
 	for i := range wm.pendingRestoredWindows {
 		if wm.pendingRestoredWindows[i].WidthRatioIdx == nil {
@@ -148,13 +156,12 @@ func (wm *PapyrWM) LoadSession() {
 			continue
 		}
 		wm.debugf("LoadSession: spawning '%s'", win.Exec)
-		if err := wm.Exec.Exec(win.Exec); err != nil {
+		if err := wm.launch(win.Exec); err != nil {
 			wm.debugf("LoadSession: FAILED '%s': %v", win.Exec, err)
 			log.Printf("Failed to restore app '%s': %v", win.Exec, err)
 		}
 	}
 	wm.FocusIdx = session.FocusedIdx
-	// Note: FocusIdx is not clamped here — it references the saved session state,
-	// not the current wm.Windows (which haven't been mapped yet). FocusIdx will
-	// be naturally clamped when Relayout runs on the main event loop.
+	wm.restoreFocusIdx = session.FocusedIdx
+	wm.restoreFocusApplied = false
 }
