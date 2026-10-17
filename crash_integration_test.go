@@ -46,10 +46,21 @@ func TestIntegration_SaveSetOnWMExit(t *testing.T) {
 		t.Fatalf("failed to create frame: %v", err)
 	}
 
-	// Verify client parent is frame
-	tree, err := xproto.QueryTree(clientConn.Conn(), clientWin.Id).Reply()
-	if err != nil || tree.Parent != frame.FrameID {
-		t.Fatalf("expected client parent to be frame %d, got %d (err: %v)", frame.FrameID, tree.Parent, err)
+	// Verify client parent is frame. Poll briefly to avoid cross-connection
+	// timing flakes where the reparent request is still in flight.
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for {
+		tree, err := xproto.QueryTree(clientConn.Conn(), clientWin.Id).Reply()
+		if err == nil && tree.Parent == frame.FrameID {
+			break
+		}
+		if time.Now().After(deadline) {
+			if err != nil {
+				t.Fatalf("expected client parent to be frame %d, query failed: %v", frame.FrameID, err)
+			}
+			t.Fatalf("expected client parent to be frame %d, got %d", frame.FrameID, tree.Parent)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	// Simulate WM exit/crash by closing WM connection abruptly
