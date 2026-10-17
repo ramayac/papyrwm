@@ -1,6 +1,6 @@
 # Configuration Hot-Reload & Session Reliability Plan
 
-**Status:** 🔲 Planned | **Target:** Phase 1 (gold release) | **Date:** 2026-08-08
+**Status:** 🟡 In progress (Wave 2 delivered key reliability fixes; Wave 3 items pending) | **Date:** 2026-10-16
 
 ---
 
@@ -19,13 +19,12 @@ Standard in modern WMs: i3 `reload` (Mod+Shift+R), sway `reload`, bspwm
 
 #### Trigger: IPC `reload` command
 
-Since we're adding IPC (C5), `reload` is the preferred trigger:
+Reload is handled through IPC:
 
 ```
 papyrwm-ctl reload
 ```
-
-A `SIGHUP` handler is a secondary trigger (for users who don't use the CLI).
+There is currently no `SIGHUP` reload path.
 
 #### What gets reloaded
 
@@ -100,12 +99,11 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 
 #### Keybinding re-registration
 
-The current `main()` function wires all keybindings inline. For hot-reload,
-extract the wiring into a `registerKeybindings()` function that can be
-called multiple times:
+Implemented: key/mouse grab wiring is centralized in `registerBindings()`,
+which is called at startup and on reload when bindings change.
 
 ```go
-func (wm *PapyrWM) registerKeybindings() {
+func (wm *PapyrWM) registerBindings() {
     // Detach old keybindings by re-initializing.
     keybind.Detach(wm.X, wm.X.RootWin())
     mousebind.Detach(wm.X, wm.X.RootWin())
@@ -122,7 +120,7 @@ If any validation fails, **no changes are applied** — the WM continues
 running with the old config. This prevents a typo in `config.json` from
 breaking a running session.
 
-### Files touched
+### Files touched (implemented)
 
 | File | Change |
 |---|---|
@@ -147,6 +145,12 @@ breaking a running session.
    mapped, `wm.Windows` may be shorter or in a different order.
 3. **Duplicate class ambiguity.** Two windows with the same WM_CLASS
    (e.g., two `konsole` instances) can't be distinguished at map time.
+
+### Implemented reliability fixes (2026-10-16)
+
+- Session writes are now atomic (`session.json.tmp` + `rename`) to prevent partial/truncated files on crash or power loss.
+- `resolveExec()` now prefers `/proc/<pid>/cmdline` (full argv, quoted when needed) and falls back to `/proc/<pid>/comm`.
+- Invalid persisted `width_ratio_idx` values are sanitized during `LoadSession()` to avoid out-of-range panics during restore.
 
 ### Design
 

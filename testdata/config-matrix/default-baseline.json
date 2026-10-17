@@ -1,0 +1,7 @@
+{
+  "gap": 16,
+  "border_width": 3,
+  "width_ratios": [0.25, 0.333, 0.5, 0.75],
+  "animation_duration_ms": 180
+}
+

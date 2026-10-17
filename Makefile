@@ -3,11 +3,11 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration cover-integration verify race
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration test-matrix test-matrix-ci test-matric-ci test-matrix-artifacts cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
-PKG          := .
+PKG          := ./cmd/papyrwm
 TARGET_DISP  := :1
 HOST_DISP    := $(or $(DISPLAY),:0)
 XEPHYR_RES   := 1280x720
@@ -34,6 +34,12 @@ build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) $(PKG)
 	@echo "==> Build complete: $(BINARY) ($(VERSION))"
 
+mock:
+	@echo "==> Building bin/papyr-mock..."
+	@mkdir -p bin
+	go build -o bin/papyr-mock ./cmd/papyr-mock
+	@echo "==> Build complete: bin/papyr-mock"
+
 # ----------------------------------------------------------------------
 # Test targets
 # ----------------------------------------------------------------------
@@ -45,6 +51,11 @@ test:
 race:
 	@echo "==> Running race detector..."
 	go test -v -count=1 -race ./...
+
+lint:
+	@echo "==> Running golangci-lint (Docker test image, v2)..."
+	docker build --target test -t papyrwm:test .
+	docker run --rm -v $(CURDIR):/src -w /src papyrwm:test golangci-lint run
 
 verify:
 	@echo "==> Verifying Go module integrity..."
@@ -68,6 +79,20 @@ cover-html: coverage
 test-integration:
 	@echo "==> Running integration tests (requires Xvfb + xdotool)..."
 	go test -v -count=1 -tags=integration -timeout=60s ./...
+
+test-matrix:
+	@echo "==> Running config matrix + ribbon scenario integration tests..."
+	go test -v -count=1 -tags=integration -run 'TestIntegration_(ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
+
+test-matrix-ci:
+	@echo "==> Running reduced config matrix tests for CI..."
+	go test -v -count=1 -tags=integration -run 'TestIntegration_ConfigMatrix/(default-baseline|wide-gap-fast-anim)' -timeout=60s ./...
+
+test-matric-ci: test-matrix-ci
+
+test-matrix-artifacts:
+	@echo "==> Running config matrix + ribbon scenarios with screenshot artifacts..."
+	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run 'TestIntegration_(ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
 
 cover-integration:
 	@echo "==> Running all tests with coverage (unit + integration)..."
@@ -111,6 +136,30 @@ dev: build test-xephyr run
 dev-debug: build test-xephyr run-debug
 
 # ----------------------------------------------------------------------
+# Docker targets
+# ----------------------------------------------------------------------
+
+docker-build:
+	@echo "==> Building Docker images (novnc, vnc, test targets)..."
+	docker build --target novnc -t papyrwm:novnc --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) .
+	docker build --target vnc -t papyrwm:vnc --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) .
+	docker build --target test -t papyrwm:test --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) .
+	@echo "==> Docker images built successfully."
+
+docker-run:
+	@echo "==> Running PapyrWM desktop (noVNC at http://127.0.0.1:6080/vnc.html)..."
+	docker run --rm -it -p 127.0.0.1:6080:6080 -p 127.0.0.1:5900:5900 --name papyrwm-novnc papyrwm:novnc
+
+docker-run-vnc:
+	@echo "==> Running PapyrWM desktop (plain VNC at 127.0.0.1:5900)..."
+	docker run --rm -it -p 127.0.0.1:5900:5900 --name papyrwm-vnc papyrwm:vnc
+
+docker-test:
+	@echo "==> Running tests in Docker container..."
+	docker build --target test -t papyrwm:test .
+	docker run --rm -v $(CURDIR):/src -w /src papyrwm:test sh -c "go test -v -count=1 ./... && go test -v -count=1 -tags=integration ./... && golangci-lint run"
+
+# ----------------------------------------------------------------------
 # Housekeeping
 # ----------------------------------------------------------------------
 
@@ -126,6 +175,7 @@ clean:
 install: build
 	@echo "==> Installing $(BINARY) to $(INSTALL_DIR)..."
 	install -m 755 $(BINARY) $(INSTALL_DIR)/papyrwm
+	install -m 755 papyrwm-ctl $(INSTALL_DIR)/papyrwm-ctl
 	@echo "==> Creating XSession desktop entry..."
 	@install -d $(XSESSION_DIR)
 	@printf '[Desktop Entry]\nName=PapyrWM\nComment=Minimalist X11 paper-style window manager\nExec=%s/papyrwm\nType=XSession\n' \
@@ -135,6 +185,7 @@ install: build
 install-dev: build
 	@echo "==> Installing $(BINARY) to $(INSTALL_DIR) (debug mode)..."
 	install -m 755 $(BINARY) $(INSTALL_DIR)/papyrwm
+	install -m 755 papyrwm-ctl $(INSTALL_DIR)/papyrwm-ctl
 	@echo "==> Creating XSession desktop entry (--debug)..."
 	@install -d $(XSESSION_DIR)
 	@printf '[Desktop Entry]\nName=PapyrWM (debug)\nComment=Minimalist X11 paper-style window manager [debug mode]\nExec=%s/papyrwm --debug\nType=XSession\n' \
@@ -144,6 +195,7 @@ install-dev: build
 uninstall:
 	@echo "==> Uninstalling PapyrWM..."
 	@rm -f $(INSTALL_DIR)/papyrwm
+	@rm -f $(INSTALL_DIR)/papyrwm-ctl
 	@rm -f $(XSESSION_DIR)/papyrwm.desktop
 	@rm -f $(XSESSION_DIR)/papyrwm-debug.desktop
 	@echo "==> Uninstall complete."

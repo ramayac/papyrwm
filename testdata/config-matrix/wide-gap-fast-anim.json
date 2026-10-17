@@ -1,0 +1,12 @@
+{
+  "gap": 40,
+  "border_width": 4,
+  "width_ratios": [0.5, 0.75],
+  "animation_duration_ms": 20,
+  "colors": {
+    "background": "111111",
+    "border_active": "00AFFF",
+    "border_inactive": "333333"
+  }
+}
+

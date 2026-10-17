@@ -1,3 +1,9 @@
+# Original Idea (Historical v0 Prompt)
+
+This page preserves the initial prompt and early scaffold used to bootstrap PapyrWM.
+It is historical context, not the current implementation spec. Current execution and
+audit tracking live in [`docker_audit_plan.md`](docker_audit_plan.md).
+
 > **Related:** [`paperwm-concepts.md`](paperwm-concepts.md) — concept evaluation · [`frame-decorations.md`](frame-decorations.md) — frame decoration design
 
 Please write a complete, production-ready Go program for a minimalist X11 paper-style window manager named "PapyrWM", along with  

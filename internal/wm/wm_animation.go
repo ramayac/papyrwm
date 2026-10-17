@@ -1,4 +1,4 @@
-package main
+package wm
 
 import (
 	"time"
@@ -43,7 +43,7 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 		return
 	}
 
-	targetCam := float64(wm.ribbonX(targetIdx) - (wm.ScreenWidth/2 - wm.windowStripWidth(targetIdx)/2))
+	targetCam := float64(wm.cameraTarget(targetIdx))
 
 	wm.animMu.Lock()
 	currentCam := float64(wm.cameraXLocked())
@@ -58,11 +58,12 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 	// right from the start of the camera pan sequence.
 	wm.Relayout()
 
-	go func(gen int) {
-		animMs := wm.Cfg.AnimationDurationMs
-		if animMs < 0 {
-			animMs = 0
-		}
+	animMs := wm.Cfg.AnimationDurationMs
+	if animMs < 0 {
+		animMs = 0
+	}
+
+	go func(gen int, animMs int) {
 		tw := anim.New(currentCam, targetCam, time.Duration(animMs)*time.Millisecond, anim.EaseOutCubic)
 		for range tw.C {
 			if wm.xDead.Load() {
@@ -86,7 +87,7 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 		}
 		wm.animMu.Unlock()
 		wm.postAnimTick()
-	}(gen)
+	}(gen, animMs)
 }
 
 // ---------------------------------------------------------------------------

@@ -1,11 +1,13 @@
-package main
+package wm
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // ---------------------------------------------------------------------------
@@ -26,7 +28,6 @@ type ConfigKeys struct {
 	FocusLeft    string `json:"focus_left"`
 	FocusRight   string `json:"focus_right"`
 	CycleWidth   string `json:"cycle_width"`
-	ToggleWider  string `json:"toggle_wider"` // deprecated alias for cycle_width
 	SaveSession  string `json:"save_session"`
 	Quit         string `json:"quit"`
 	ClearSession string `json:"clear_session"`
@@ -54,12 +55,17 @@ type Config struct {
 	Runners             []string     `json:"runners"`
 }
 
+var (
+	defaultTerminals = []string{"konsole", "st", "alacritty", "xterm"}
+	defaultRunners   = []string{"dmenu_run", "rofi -show run", "wofi --show drun"}
+)
+
 // DefaultConfig returns a sensible built-in configuration.
 func DefaultConfig() Config {
 	return Config{
 		Gap:                 16,
 		BorderWidth:         3,
-		WidthRatios:         []float64{0.25, 0.333, 0.50, 0.75},
+		WidthRatios:         append([]float64(nil), defaultWidthRatios...),
 		AnimationDurationMs: 180,
 		Colors: ConfigColors{
 			Background:     "000000",
@@ -72,7 +78,6 @@ func DefaultConfig() Config {
 			FocusLeft:    "Mod4-h",
 			FocusRight:   "Mod4-l",
 			CycleWidth:   "Mod4-w",
-			ToggleWider:  "Mod4-f",
 			SaveSession:  "Mod4-Shift-s",
 			Quit:         "Mod4-Shift-q",
 			ClearSession: "Mod4-Shift-Delete",
@@ -84,8 +89,8 @@ func DefaultConfig() Config {
 			DragReorder:  "Mod4-1",
 			ClickToFocus: "1",
 		},
-		Terminals: []string{"konsole", "st", "alacritty", "xterm"},
-		Runners:   []string{"dmenu_run", "rofi -show run", "wofi --show drun"},
+		Terminals: append([]string(nil), defaultTerminals...),
+		Runners:   append([]string(nil), defaultRunners...),
 	}
 }
 
@@ -101,56 +106,78 @@ func configDir() string {
 	return d
 }
 
+func configPath() string {
+	if p := os.Getenv("PAPYRWM_CONFIG_PATH"); p != "" {
+		return p
+	}
+	return filepath.Join(configDir(), "config.json")
+}
+
 // loadConfig reads config.json from the config directory, creating a default
 // config.json with user-only permissions (0600) if missing, or falling back to DefaultConfig if invalid.
 func loadConfig() Config {
 	cfg := DefaultConfig()
-	configPath := filepath.Join(configDir(), "config.json")
-	data, err := os.ReadFile(configPath)
+	cfgPath := configPath()
+	_ = os.MkdirAll(filepath.Dir(cfgPath), 0700)
+	data, err := os.ReadFile(cfgPath)
 	if err != nil {
 		log.Println("No config.json found — creating default configuration.")
 		if defaultData, err := json.MarshalIndent(cfg, "", "  "); err == nil {
-			_ = os.WriteFile(configPath, defaultData, 0600)
+			_ = os.WriteFile(cfgPath, defaultData, 0600)
 		}
 		return cfg
 	}
 
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	parsed, err := parseConfig(data)
+	if err != nil {
 		log.Printf("Invalid config.json: %v — using defaults.", err)
 		return DefaultConfig()
 	}
-	if len(cfg.WidthRatios) == 0 {
-		cfg.WidthRatios = []float64{0.25, 0.333, 0.50, 0.75}
+	cfg = parsed
+	log.Println("Loaded config.json")
+	return cfg
+}
+
+func reloadConfig() (Config, error) {
+	cfgPath := configPath()
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return Config{}, err
 	}
-	// Validate width ratios: must be in (0.0, 1.0].
-	for i, r := range cfg.WidthRatios {
-		if r <= 0.0 || r > 1.0 {
-			log.Printf("Invalid width_ratios[%d]=%.2f — must be in (0.0, 1.0]. Using defaults.", i, r)
-			cfg.WidthRatios = []float64{0.25, 0.333, 0.50, 0.75}
-			break
-		}
+	return parseConfig(data)
+}
+
+func parseConfig(data []byte) (Config, error) {
+	cfg := DefaultConfig()
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return Config{}, err
 	}
-	// Ensure animation duration is reasonable.
+	fillConfigDefaults(&cfg)
+	if err := validateWidthRatios(cfg.WidthRatios); err != nil {
+		return Config{}, err
+	}
 	if cfg.AnimationDurationMs < 0 {
 		cfg.AnimationDurationMs = 0
 	}
 	if cfg.AnimationDurationMs > 5000 {
 		cfg.AnimationDurationMs = 5000
 	}
-	// Validate colour strings.
 	if _, err := parseHexColour(cfg.Colors.Background); err != nil {
-		log.Printf("Invalid config colours.background: %q — using default", cfg.Colors.Background)
-		cfg.Colors.Background = DefaultConfig().Colors.Background
+		return Config{}, fmt.Errorf("invalid config colours.background: %q", cfg.Colors.Background)
 	}
 	if _, err := parseHexColour(cfg.Colors.BorderActive); err != nil {
-		log.Printf("Invalid config colours.border_active: %q — using default", cfg.Colors.BorderActive)
-		cfg.Colors.BorderActive = DefaultConfig().Colors.BorderActive
+		return Config{}, fmt.Errorf("invalid config colours.border_active: %q", cfg.Colors.BorderActive)
 	}
 	if _, err := parseHexColour(cfg.Colors.BorderInactive); err != nil {
-		log.Printf("Invalid config colours.border_inactive: %q — using default", cfg.Colors.BorderInactive)
-		cfg.Colors.BorderInactive = DefaultConfig().Colors.BorderInactive
+		return Config{}, fmt.Errorf("invalid config colours.border_inactive: %q", cfg.Colors.BorderInactive)
 	}
-	// Ensure mouse bindings have sensible defaults.
+	return cfg, nil
+}
+
+func fillConfigDefaults(cfg *Config) {
+	if len(cfg.WidthRatios) == 0 {
+		cfg.WidthRatios = append([]float64(nil), defaultWidthRatios...)
+	}
 	if cfg.Mouse.ScrollRight == "" {
 		cfg.Mouse.ScrollRight = "Mod4-5"
 	}
@@ -163,19 +190,32 @@ func loadConfig() Config {
 	if cfg.Mouse.ClickToFocus == "" {
 		cfg.Mouse.ClickToFocus = "1"
 	}
-	// Ensure runners has sensible defaults.
 	if len(cfg.Runners) == 0 {
-		cfg.Runners = []string{"dmenu_run", "rofi -show run", "wofi --show drun"}
+		cfg.Runners = append([]string(nil), defaultRunners...)
 	}
-	log.Println("Loaded config.json")
-	return cfg
+	if len(cfg.Terminals) == 0 {
+		cfg.Terminals = append([]string(nil), defaultTerminals...)
+	}
 }
 
-// parseHexColour converts a hex string like "1a1a2e" or "00AFFF" to a uint32.
+func validateWidthRatios(ratios []float64) error {
+	for i, r := range ratios {
+		if r <= 0.0 || r > 1.0 {
+			return fmt.Errorf("invalid width_ratios[%d]=%.2f — must be in (0.0, 1.0]", i, r)
+		}
+	}
+	return nil
+}
+
+// parseHexColour converts a hex string like "1a1a2e", "00AFFF", or "#00AFFF" to a uint32.
 // The high byte is set to 0xFF (fully opaque) so colours display correctly
 // on both 24-bit and 32-bit (ARGB) visuals.
 func parseHexColour(s string) (uint32, error) {
-	v, err := strconv.ParseUint(s, 16, 32)
+	s = strings.TrimPrefix(s, "#")
+	if len(s) != 6 {
+		return 0, fmt.Errorf("expected 6 hex digits, got %d", len(s))
+	}
+	v, err := strconv.ParseUint(s, 16, 24)
 	if err != nil {
 		return 0, err
 	}

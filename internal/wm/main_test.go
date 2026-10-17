@@ -1,4 +1,4 @@
-package main
+package wm
 
 import (
 	"encoding/json"
@@ -47,9 +47,6 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Keys.CycleWidth != "Mod4-w" {
 		t.Errorf("expected CycleWidth=Mod4-w, got %s", cfg.Keys.CycleWidth)
 	}
-	if cfg.Keys.ToggleWider != "Mod4-f" {
-		t.Errorf("expected ToggleWider=Mod4-f, got %s", cfg.Keys.ToggleWider)
-	}
 	if cfg.Keys.SaveSession != "Mod4-Shift-s" {
 		t.Errorf("expected SaveSession=Mod4-Shift-s, got %s", cfg.Keys.SaveSession)
 	}
@@ -89,11 +86,13 @@ func TestParseHexColour(t *testing.T) {
 		{"FFFFFF", 0xFFFFFFFF, false},
 		{"FFD700", 0xFFFFD700, false},
 		{"00AFFF", 0xFF00AFFF, false},
+		{"#00AFFF", 0xFF00AFFF, false},
 		{"1a1a2e", 0xFF1A1A2E, false},
 		{"996515", 0xFF996515, false},
 		{"", 0, true},
 		{"GGGGGG", 0, true},
-		{"12345", 0xFF012345, false},
+		{"12345", 0, true},
+		{"1234567", 0, true},
 	}
 
 	for _, tt := range tests {
@@ -190,6 +189,37 @@ func TestLoadConfigEmptyWidthRatios(t *testing.T) {
 	}
 }
 
+func TestFillConfigDefaults(t *testing.T) {
+	cfg := Config{
+		Mouse: ConfigMouse{},
+	}
+
+	fillConfigDefaults(&cfg)
+
+	if len(cfg.WidthRatios) != len(defaultWidthRatios) {
+		t.Fatalf("expected %d width ratios, got %d", len(defaultWidthRatios), len(cfg.WidthRatios))
+	}
+	if cfg.Mouse.ScrollRight != "Mod4-5" || cfg.Mouse.ScrollLeft != "Mod4-4" ||
+		cfg.Mouse.DragReorder != "Mod4-1" || cfg.Mouse.ClickToFocus != "1" {
+		t.Fatalf("expected default mouse bindings, got %+v", cfg.Mouse)
+	}
+	if len(cfg.Runners) != len(defaultRunners) {
+		t.Fatalf("expected %d runners, got %d", len(defaultRunners), len(cfg.Runners))
+	}
+	if len(cfg.Terminals) != len(defaultTerminals) {
+		t.Fatalf("expected %d terminals, got %d", len(defaultTerminals), len(cfg.Terminals))
+	}
+}
+
+func TestValidateWidthRatios(t *testing.T) {
+	if err := validateWidthRatios([]float64{0.25, 0.5, 1.0}); err != nil {
+		t.Fatalf("expected valid ratios, got %v", err)
+	}
+	if err := validateWidthRatios([]float64{0, 0.5}); err == nil {
+		t.Fatal("expected invalid ratio error for zero value")
+	}
+}
+
 // mockExecutor is a simple test double for the Executor interface.
 type mockExecutor struct{}
 
@@ -231,72 +261,6 @@ func TestLoadConfigMissingFileGetsDefaults(t *testing.T) {
 // Session persistence tests
 // ---------------------------------------------------------------------------
 
-func TestSaveAndLoadSession(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	// We need a minimal PapyrWM with no X connection for SaveSession.
-	// But SaveSession uses icccm.WmClassGet which requires X.
-	// Test the serialization layer directly instead.
-
-	ratio0 := 0
-	ratio3 := 3
-	session := SessionState{
-		FocusedIdx: 2,
-		Windows: []SavedWindow{
-			{Class: "Konsole", Exec: "konsole", WidthRatioIdx: &ratio0},
-			{Class: "Firefox", Exec: "firefox", WidthRatioIdx: &ratio3},
-			{Class: "Gedit", Exec: "gedit"},
-		},
-	}
-
-	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
-	os.MkdirAll(cfgDir, 0755)
-
-	data, err := json.MarshalIndent(session, "", "  ")
-	if err != nil {
-		t.Fatalf("failed to marshal session: %v", err)
-	}
-
-	sessionPath := filepath.Join(cfgDir, "session.json")
-	if err := os.WriteFile(sessionPath, data, 0644); err != nil {
-		t.Fatalf("failed to write session: %v", err)
-	}
-
-	// Read back.
-	readData, err := os.ReadFile(sessionPath)
-	if err != nil {
-		t.Fatalf("failed to read session: %v", err)
-	}
-
-	var restored SessionState
-	if err := json.Unmarshal(readData, &restored); err != nil {
-		t.Fatalf("failed to unmarshal session: %v", err)
-	}
-
-	if restored.FocusedIdx != 2 {
-		t.Errorf("expected FocusedIdx=2, got %d", restored.FocusedIdx)
-	}
-	if len(restored.Windows) != 3 {
-		t.Errorf("expected 3 windows, got %d", len(restored.Windows))
-	}
-	if restored.Windows[0].Class != "Konsole" {
-		t.Errorf("expected Konsole, got %s", restored.Windows[0].Class)
-	}
-	if restored.Windows[0].WidthRatioIdx == nil || *restored.Windows[0].WidthRatioIdx != 0 {
-		t.Errorf("expected Konsole WidthRatioIdx=0, got %v", restored.Windows[0].WidthRatioIdx)
-	}
-	if restored.Windows[1].WidthRatioIdx == nil || *restored.Windows[1].WidthRatioIdx != 3 {
-		t.Errorf("expected Firefox WidthRatioIdx=3, got %v", restored.Windows[1].WidthRatioIdx)
-	}
-	if restored.Windows[2].WidthRatioIdx != nil {
-		t.Errorf("expected Gedit WidthRatioIdx=nil, got %v", restored.Windows[2].WidthRatioIdx)
-	}
-}
-
 func TestSessionEmptyWindows(t *testing.T) {
 	session := SessionState{FocusedIdx: 0, Windows: nil}
 	data, _ := json.Marshal(session)
@@ -323,7 +287,6 @@ func newTestWM(windows []xproto.Window, focusIdx int) *PapyrWM {
 	for _, w := range windows {
 		wm.winWidthRatioIdx[w] = defaultWidthRatioIdx
 	}
-	wm.WinWidth = wm.computeWinWidth()
 	return wm
 }
 
@@ -547,7 +510,7 @@ func TestRemoveWindow(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestFindWindowIndexAt(t *testing.T) {
-	// Setup: ScreenWidth=1280, WinWidth=608, Gap=16, BorderWidth=3
+	// Setup: ScreenWidth=1280, default 50% window width=608, Gap=16, BorderWidth=3
 	// totalStripWidth = 608 + 16*2 + 3*2 = 646
 	// With 3 windows, FocusIdx=1:
 	//   cameraX = 1*646 - (1280/2 - 646/2) = 646 - (640 - 323) = 646 - 317 = 329
@@ -559,7 +522,6 @@ func TestFindWindowIndexAt(t *testing.T) {
 	wm := newTestWM([]xproto.Window{100, 200, 300}, 1)
 	wm.ScreenWidth = 1280
 	wm.ScreenHeight = 720
-	wm.WinWidth = (1280 / 2) - (16 * 2) // 608
 
 	// Click at rootX=400 should hit win1 (screenX=333..333+608=941)
 	idx := wm.findWindowIndexAt(400)
@@ -592,7 +554,6 @@ func TestFindWindowIndexAtSingleWindow(t *testing.T) {
 	wm := newTestWM([]xproto.Window{42}, 0)
 	wm.ScreenWidth = 1280
 	wm.ScreenHeight = 720
-	wm.WinWidth = 608
 
 	// With one window focused, it should be centered.
 	// cameraX = 0*646 - (640 - 323) = -317
@@ -616,35 +577,35 @@ func TestFindWindowIndexAtNoWindows(t *testing.T) {
 // Pure layout math tests (extracted functions)
 // ---------------------------------------------------------------------------
 
-func TestStripWidth(t *testing.T) {
-	wm := newTestWM(nil, 0)
+func TestWindowStripWidth(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
 	wm.Cfg = DefaultConfig() // Gap=16, BorderWidth=3
-	wm.WinWidth = 608
-	// stripWidth = 608 + 16*2 + 3*2 = 646
-	if wm.stripWidth() != 646 {
-		t.Errorf("expected 646, got %d", wm.stripWidth())
+	wm.ScreenWidth = 1280
+	// 50% ratio at 1280: client=608, outer=614, strip=630.
+	if wm.windowStripWidth(0) != 630 {
+		t.Errorf("expected 630, got %d", wm.windowStripWidth(0))
 	}
 
 	wm.Cfg.Gap = 0
 	wm.Cfg.BorderWidth = 0
-	// stripWidth = 608 + 0 + 0 = 608
-	if wm.stripWidth() != 608 {
-		t.Errorf("expected 608, got %d", wm.stripWidth())
+	// 50% ratio at 1280: client=640, outer=640, strip=640.
+	if wm.windowStripWidth(0) != 640 {
+		t.Errorf("expected 640, got %d", wm.windowStripWidth(0))
 	}
 }
 
 func TestCameraX(t *testing.T) {
 	// With 3 windows, focus on index 1:
-	// stripWidth = 608 + 32 + 6 = 646
-	// cameraX = 1*646 - (1280/2 - 646/2) = 646 - (640 - 323) = 646 - 317 = 329
+	// windowOuterWidth = 608 + 2*border(3) = 614
+	// windowStripWidth = 614 + gap(16) = 630
+	// cameraX = gap + 1*630 - (1280/2 - 614/2) = 16 + 630 - (640 - 307) = 313
 	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 	wm.Cfg = DefaultConfig()
 
 	cx := wm.cameraX()
-	if cx != 329 {
-		t.Errorf("expected cameraX=329, got %d", cx)
+	if cx != 313 {
+		t.Errorf("expected cameraX=313, got %d", cx)
 	}
 
 	// Focus on index 0:
@@ -656,11 +617,11 @@ func TestCameraX(t *testing.T) {
 	}
 
 	// Focus on index 2 (last):
-	// cameraX = 2*646 - 317 = 1292 - 317 = 975
+	// cameraX = gap + 2*630 - (640 - 307) = 16 + 1260 - 333 = 943
 	wm.FocusIdx = 2
 	cx = wm.cameraX()
-	if cx != 975 {
-		t.Errorf("expected cameraX=975, got %d", cx)
+	if cx != 943 {
+		t.Errorf("expected cameraX=943, got %d", cx)
 	}
 }
 
@@ -670,15 +631,14 @@ func TestCameraXCentersFocusedWindow(t *testing.T) {
 
 	tests := []struct {
 		screenWidth int
-		winWidth    int
 		focusIdx    int
 		numWindows  int
 	}{
-		{1920, 928, 0, 3},
-		{1280, 608, 1, 5},
-		{1024, 480, 2, 4},
-		{800, 368, 0, 1},
-		{3840, 1888, 7, 10},
+		{1920, 0, 3},
+		{1280, 1, 5},
+		{1024, 2, 4},
+		{800, 0, 1},
+		{3840, 7, 10},
 	}
 
 	for _, tt := range tests {
@@ -688,39 +648,35 @@ func TestCameraXCentersFocusedWindow(t *testing.T) {
 		}
 		wm := newTestWM(ids, tt.focusIdx)
 		wm.ScreenWidth = tt.screenWidth
-		wm.WinWidth = tt.winWidth
 		wm.Cfg = DefaultConfig()
 
-		// Visual center = screenX + BorderWidth + WinWidth/2
-		// (borders extend outward from the configured position).
 		windowVisualCenter := wm.windowScreenX(tt.focusIdx) +
-			wm.Cfg.BorderWidth + wm.WinWidth/2
+			wm.windowOuterWidth(tt.focusIdx)/2
 		screenCenter := wm.ScreenWidth / 2
 		if windowVisualCenter != screenCenter {
-			t.Errorf("screen=%d win=%d focus=%d: visual center %d != screen center %d",
-				tt.screenWidth, tt.winWidth, tt.focusIdx, windowVisualCenter, screenCenter)
+			t.Errorf("screen=%d focus=%d: visual center %d != screen center %d",
+				tt.screenWidth, tt.focusIdx, windowVisualCenter, screenCenter)
 		}
 	}
 }
 
 func TestWindowScreenX(t *testing.T) {
-	// stripWidth=646, 3 windows, focus=1, cameraX=329
+	// stripWidth=630, 3 windows, focus=1, cameraX=313
 	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 	wm.Cfg = DefaultConfig()
 
-	// win0: 16 + 0*646 - 329 = -313
-	if x := wm.windowScreenX(0); x != -313 {
-		t.Errorf("win0 screenX: expected -313, got %d", x)
+	// win0: 16 + 0*630 - 313 = -297
+	if x := wm.windowScreenX(0); x != -297 {
+		t.Errorf("win0 screenX: expected -297, got %d", x)
 	}
-	// win1: 16 + 1*646 - 329 = 333
+	// win1: 16 + 1*630 - 313 = 333
 	if x := wm.windowScreenX(1); x != 333 {
 		t.Errorf("win1 screenX: expected 333, got %d", x)
 	}
-	// win2: 16 + 2*646 - 329 = 979
-	if x := wm.windowScreenX(2); x != 979 {
-		t.Errorf("win2 screenX: expected 979, got %d", x)
+	// win2: 16 + 2*630 - 313 = 963
+	if x := wm.windowScreenX(2); x != 963 {
+		t.Errorf("win2 screenX: expected 963, got %d", x)
 	}
 }
 
@@ -733,6 +689,27 @@ func TestWindowScreenY(t *testing.T) {
 	wm.Cfg.Gap = 0
 	if y := wm.windowScreenY(); y != 0 {
 		t.Errorf("expected 0, got %d", y)
+	}
+}
+
+func TestWindowStripWidthTwoHalfWindowsFillScreen(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2}, 0)
+	wm.Cfg = DefaultConfig()
+	wm.ScreenWidth = 1280
+	wm.ScreenHeight = 720
+	wm.widthRatioIdx = 2
+	wm.winWidthRatioIdx = map[xproto.Window]int{
+		1: 2,
+		2: 2,
+	}
+	wm.Frames = map[xproto.Window]*Frame{
+		1: {ClientID: 1},
+		2: {ClientID: 2},
+	}
+
+	total := wm.windowStripWidth(0) + wm.windowStripWidth(1)
+	if total != wm.ScreenWidth {
+		t.Fatalf("two half-width strips should fill screen: got %d want %d", total, wm.ScreenWidth)
 	}
 }
 
@@ -770,19 +747,9 @@ func TestWindowWidthMinimized(t *testing.T) {
 	}
 }
 
-func TestBitmapDataValid(t *testing.T) {
-	// Bitmap data has been replaced with native X11 drawing primitives
-	// (PolyFillRectangle, PolySegment). This test verifies the constants
-	// used in the new drawing code are sensible.
-	if buttonSize != 8 {
-		t.Errorf("expected buttonSize=8, got %d", buttonSize)
-	}
-}
-
 func TestFindWindowIndexAtBoundaries(t *testing.T) {
 	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 	wm.Cfg = DefaultConfig()
 
 	// win1: screenX=333..333+608=941
@@ -809,7 +776,6 @@ func TestCameraXForManyWindows(t *testing.T) {
 	}
 	wm := newTestWM(ids, 25)
 	wm.ScreenWidth = 3840
-	wm.WinWidth = 1888
 	wm.Cfg = DefaultConfig()
 
 	cx := wm.cameraX()
@@ -817,7 +783,7 @@ func TestCameraXForManyWindows(t *testing.T) {
 		t.Errorf("cameraX should not be negative for middle focus, got %d", cx)
 	}
 	// Focused window (idx 25) should be centered (visual center).
-	windowVisualCenter := wm.windowScreenX(25) + wm.Cfg.BorderWidth + wm.WinWidth/2
+	windowVisualCenter := wm.windowScreenX(25) + wm.windowOuterWidth(25)/2
 	screenCenter := wm.ScreenWidth / 2
 	if windowVisualCenter != screenCenter {
 		t.Errorf("large set: visual center %d != screen center %d", windowVisualCenter, screenCenter)
@@ -887,29 +853,6 @@ func TestConfigPartialOverride(t *testing.T) {
 	}
 	if cfg.Colors.Background != "000000" {
 		t.Errorf("Background should keep default, got %s", cfg.Colors.Background)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// spawn env stripping tests
-// ---------------------------------------------------------------------------
-
-func TestSpawnEnvStripping(t *testing.T) {
-	// spawn() is hard to test without mocking exec.Command.
-	// Instead verify the stripping logic by checking that the env
-	// construction does what we expect.
-
-	// Set up a known environment.
-	os.Setenv("DISPLAY", ":1")
-	os.Setenv("WAYLAND_DISPLAY", "wayland-0")
-	os.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/bus")
-	os.Setenv("HOME", "/home/test")
-	os.Setenv("PATH", "/usr/bin")
-
-	// We can't easily test spawn() directly since it calls exec.
-	// But we can verify the environment variables are set correctly.
-	if os.Getenv("DISPLAY") != ":1" {
-		t.Error("DISPLAY should be :1 for testing")
 	}
 }
 
@@ -1311,8 +1254,7 @@ func TestParseHexColourEdgeCases(t *testing.T) {
 		{"abcdef", 0xFFABCDEF},
 		{"ABCDEF", 0xFFABCDEF},
 		{"AbCdEf", 0xFFABCDEF},
-		{"0", 0xFF000000},
-		{"1", 0xFF000001},
+		{"#abcdef", 0xFFABCDEF},
 		{"ffffff", 0xFFFFFFFF},
 		{"FFFFFF", 0xFFFFFFFF},
 	}
@@ -1323,6 +1265,12 @@ func TestParseHexColourEdgeCases(t *testing.T) {
 		}
 		if got != tt.want {
 			t.Errorf("parseHexColour(%q) = 0x%X, want 0x%X", tt.input, got, tt.want)
+		}
+	}
+
+	for _, input := range []string{"0", "1", "abcd", "1234567", "#12345"} {
+		if _, err := parseHexColour(input); err == nil {
+			t.Errorf("parseHexColour(%q) expected error, got nil", input)
 		}
 	}
 }
@@ -1360,7 +1308,6 @@ func TestDuplicateWindows(t *testing.T) {
 func TestCycleWidth(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1, 2, 3}, 1)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = wm.computeWinWidth()
 
 	// Default should be 50% (index 2).
 	if wm.widthRatioIdx != 2 {
@@ -1395,34 +1342,20 @@ func TestCycleWidth(t *testing.T) {
 func TestCycleWidthRecalculatesWinWidth(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1}, 0)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = wm.computeWinWidth() // 50% → 608
-
-	win50 := wm.WinWidth
+	win50 := wm.windowWidth(0)
 
 	// Cycle to 75%.
 	wm.CycleWidth()
-	win75 := wm.WinWidth
+	win75 := wm.windowWidth(0)
 	if win75 <= win50 {
 		t.Errorf("75%% width (%d) should be > 50%% width (%d)", win75, win50)
 	}
 
 	// Cycle to 25%.
 	wm.CycleWidth()
-	win25 := wm.WinWidth
+	win25 := wm.windowWidth(0)
 	if win25 >= win75 {
 		t.Errorf("25%% width (%d) should be < 75%% width (%d)", win25, win75)
-	}
-}
-
-func TestToggleWiderBackwardCompat(t *testing.T) {
-	wm := newTestWM([]xproto.Window{1}, 0)
-	wm.ScreenWidth = 1280
-	wm.WinWidth = wm.computeWinWidth()
-
-	oldIdx := wm.widthRatioIdx
-	wm.ToggleWider()
-	if wm.widthRatioIdx != (oldIdx+1)%len(defaultWidthRatios) {
-		t.Errorf("ToggleWider should advance widthRatioIdx")
 	}
 }
 
@@ -1508,7 +1441,6 @@ func TestFocusAndAnimateNilX(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1, 2, 3}, 0)
 	wm.ScreenWidth = 1280
 	wm.ScreenHeight = 720
-	wm.WinWidth = 608
 	// X is nil — should just relayout without animation.
 	wm.focusAndAnimate(1)
 	if wm.FocusIdx != 1 {
@@ -1534,7 +1466,6 @@ func TestAnimateToNilX(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1, 2, 3}, 0)
 	wm.ScreenWidth = 1280
 	wm.ScreenHeight = 720
-	wm.WinWidth = 608
 	// X is nil — should just call Relayout and return.
 	// Relayout returns early when wm.X is nil, so no panic.
 	wm.animateTo(1)
@@ -1551,11 +1482,10 @@ func TestCameraXDuringAnimation(t *testing.T) {
 	// Simulate animation state: cameraX should return the animated value.
 	wm := newTestWM([]xproto.Window{1, 2, 3}, 1)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 	wm.Cfg = DefaultConfig()
 
 	// Without animation, cameraX uses FocusIdx.
-	expected := (1 * wm.stripWidth()) - (wm.ScreenWidth/2 - wm.stripWidth()/2)
+	expected := wm.Cfg.Gap + wm.ribbonX(wm.FocusIdx) - (wm.ScreenWidth/2 - wm.windowOuterWidth(wm.FocusIdx)/2)
 	if wm.cameraX() != expected {
 		t.Errorf("expected %d, got %d", expected, wm.cameraX())
 	}
@@ -1571,6 +1501,21 @@ func TestCameraXDuringAnimation(t *testing.T) {
 	wm.animating = false
 	if wm.cameraX() != expected {
 		t.Errorf("after animation, expected %d, got %d", expected, wm.cameraX())
+	}
+}
+
+func TestCameraMatchesTargetAfterAnimationEnds(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2, 3}, 2)
+	wm.ScreenWidth = 1280
+	wm.Cfg = DefaultConfig()
+
+	// Simulate animation reaching its final tween value.
+	wm.animating = true
+	wm.animCameraX = float64(wm.cameraTarget(wm.FocusIdx))
+	wm.animating = false
+
+	if got, want := wm.cameraX(), wm.cameraTarget(wm.FocusIdx); got != want {
+		t.Fatalf("cameraX after animation end = %d, want %d", got, want)
 	}
 }
 
@@ -1713,7 +1658,6 @@ func TestCameraXLockedEmptyWindows(t *testing.T) {
 func TestCameraXLockedWhileAnimating(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1, 2, 3}, 1)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 	wm.Cfg = DefaultConfig()
 
 	// Set animating + manual cameraX.
@@ -1730,13 +1674,6 @@ func TestCameraXLockedWhileAnimating(t *testing.T) {
 	}
 }
 
-func TestButtonBarHeight(t *testing.T) {
-	wm := newTestWM(nil, 0)
-	if h := wm.buttonBarHeight(); h != buttonSize {
-		t.Errorf("buttonBarHeight should be %d, got %d", buttonSize, h)
-	}
-}
-
 func TestWindowStripWidthMinimized(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1}, 0)
 	wm.ScreenWidth = 1280
@@ -1744,9 +1681,9 @@ func TestWindowStripWidthMinimized(t *testing.T) {
 	wm.Frames = map[xproto.Window]*Frame{
 		1: {Minimized: true},
 	}
-	// Minimized: windowWidth = buttonSize*2, so stripWidth = 16 + 16*2 + 3*2 = 54
+	// Minimized framed strip: client=16, frame outer=32, strip=32+gap(16)=48.
 	sw := wm.windowStripWidth(0)
-	expected := buttonSize*2 + wm.Cfg.Gap*2 + wm.Cfg.BorderWidth*2
+	expected := buttonSize*4 + wm.Cfg.Gap
 	if sw != expected {
 		t.Errorf("minimized stripWidth: expected %d, got %d", expected, sw)
 	}
@@ -1762,7 +1699,6 @@ func TestRibbonXEmpty(t *testing.T) {
 func TestRibbonXPastEnd(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1, 2, 3}, 1)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 	wm.Cfg = DefaultConfig()
 	// ribbonX past end should sum all strips.
 	rx := wm.ribbonX(100)
@@ -1810,15 +1746,13 @@ func TestCycleWidthOutOfRangeFocusIdx(t *testing.T) {
 	}
 }
 
-func TestComputeWinWidthConsistency(t *testing.T) {
-	// computeWinWidth should match windowWidth for an uninitialized window.
-	wm := newTestWM(nil, 0)
+func TestWindowWidthConsistency(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1}, 0)
 	wm.ScreenWidth = 1920
 	wm.Cfg = DefaultConfig()
-	ww := wm.computeWinWidth()
 	// 1920 * 0.50 - 32 = 928
-	if ww != 928 {
-		t.Errorf("computeWinWidth: expected 928, got %d", ww)
+	if w0 := wm.windowWidth(0); w0 != 928 {
+		t.Errorf("windowWidth(0): expected 928, got %d", w0)
 	}
 }
 
@@ -1917,13 +1851,6 @@ func TestIsTransientNilX(t *testing.T) {
 	}
 }
 
-func TestIsOverrideRedirectRequiresX(t *testing.T) {
-	// isOverrideRedirect does not guard against nil X — it calls X.Conn() directly.
-	// This is intentional: it is only called from the MapRequest handler in the
-	// main event loop where X is always available.
-	t.Skip("isOverrideRedirect requires a live X connection")
-}
-
 func TestCloseFocusedWindowOutOfRange(t *testing.T) {
 	// FocusIdx negative.
 	wm := newTestWM([]xproto.Window{1, 2}, 0)
@@ -1941,17 +1868,6 @@ func TestCloseFocusedWindowEmptyWindows(t *testing.T) {
 	wm.CloseFocusedWindow() // should not panic
 }
 
-func TestCloseFocusedWindowWithNilX(t *testing.T) {
-	wm := newTestWM([]xproto.Window{1}, 0)
-	wm.X = nil
-	// Calls sendDeleteWindow which will try to use X — but we're testing
-	// that CloseFocusedWindow itself doesn't panic.
-	// sendDeleteWindow accesses wm.X.Conn() which will panic on nil X.
-	// So we can't test this without a mock, but CloseFocusedWindow guard is testable.
-	// Actually it goes to sendDeleteWindow which does xproto.GetProperty on wm.X.Conn().
-	// Let's skip the nil-X path for this one since sendDeleteWindow has its own X calls.
-}
-
 func TestPostAnimTickNilX(t *testing.T) {
 	wm := &PapyrWM{X: nil}
 	// Should return early without panic.
@@ -1963,13 +1879,6 @@ func TestPostAnimTickXDead(t *testing.T) {
 	wm.xDead.Store(true)
 	// Should return early without panic.
 	wm.postAnimTick()
-}
-
-func TestSetupRootBackgroundRequiresX(t *testing.T) {
-	// setupRootBackground has no nil-X guard — it requires a live X connection.
-	// This is intentional: it is only called once at startup from main().
-	// The function panics with nil X, so we skip direct testing here.
-	t.Skip("setupRootBackground requires a live X connection")
 }
 
 func TestClearSessionNoSessionFile(t *testing.T) {
@@ -2059,7 +1968,6 @@ func TestRemoveWindowEdgeCase(t *testing.T) {
 func TestFocusAndAnimateValidIdxNilX(t *testing.T) {
 	wm := newTestWM([]xproto.Window{10, 20, 30}, 0)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 	// X is nil — focusAndAnimate should just update FocusIdx and call animateTo
 	// which falls through to Relayout which returns early on nil X.
 	wm.focusAndAnimate(2)
@@ -2071,7 +1979,6 @@ func TestFocusAndAnimateValidIdxNilX(t *testing.T) {
 func TestAnimateToXDead(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1, 2}, 0)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 	wm.xDead.Store(true)
 	// Should return early — just call Relayout (which also returns early for xDead).
 	wm.animateTo(1)
@@ -2113,7 +2020,6 @@ func TestSlideWindowLeft(t *testing.T) {
 	winIDs := []xproto.Window{10, 20, 30, 40}
 	wm := newTestWM(winIDs, 2) // focus on 30 (idx 2)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 
 	// Slide window 30 left — should swap with 20 (idx 1).
 	wm.slideWindowLeft(30)
@@ -2147,7 +2053,6 @@ func TestSlideWindowRight(t *testing.T) {
 	winIDs := []xproto.Window{10, 20, 30, 40}
 	wm := newTestWM(winIDs, 1) // focus on 20 (idx 1)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 
 	// Slide window 20 right — should swap with 30 (idx 2).
 	wm.slideWindowRight(20)
@@ -2180,7 +2085,6 @@ func TestSlideWindowRight(t *testing.T) {
 func TestSlideWindowNotFound(t *testing.T) {
 	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 
 	// Client ID not in the list — should be no-op.
 	wm.slideWindowLeft(999)
@@ -2198,7 +2102,6 @@ func TestFindWindowIndexAtWithFrame(t *testing.T) {
 	winIDs := []xproto.Window{10, 20, 30}
 	wm := newTestWM(winIDs, 1)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 	wm.Cfg = DefaultConfig()
 	wm.Frames = map[xproto.Window]*Frame{
 		10: {FrameID: 110, ClientID: 10},
@@ -2206,30 +2109,29 @@ func TestFindWindowIndexAtWithFrame(t *testing.T) {
 		30: {FrameID: 130, ClientID: 30},
 	}
 
-	// frame width = windowWidth + buttonSize*2 = 608 + 16 = 624
-	// stripWidth = 608 + 32 + 6 = 646
-	// cameraX for focus=1: 1*646 - (640 - 323) = 329
-	// win0 screenX (frame): 16 + 0 - 329 = -313, frame spans -313..311
-	// win1 screenX (frame): 16 + 646 - 329 = 333, frame spans 333..957
-	// win2 screenX (frame): 16 + 1292 - 329 = 979, frame spans 979..1603
+	// frame width = 624, stripWidth = 624 + gap(16) = 640
+	// cameraX for focus=1: 16 + 640 - (640 - 312) = 328
+	// win0 frame spans -312..312
+	// win1 frame spans 328..952
+	// win2 frame spans 968..1592
 
 	// Click on the right side of win1's frame (inside frame border, past client edge).
-	// Client edge ends at 333+608=941. Frame edge ends at 333+624=957.
+	// Client edge ends at 328+608=936. Frame edge ends at 328+624=952.
 	idx := wm.findWindowIndexAt(950)
 	if idx != 1 {
 		t.Errorf("click at x=950 (frame right border): expected win 1, got %d", idx)
 	}
 
 	// Click on left side of win2's frame border.
-	// Frame starts at 979, client starts at 979+8=987.
-	idx = wm.findWindowIndexAt(983)
+	// Frame starts at 968, client starts at 976.
+	idx = wm.findWindowIndexAt(972)
 	if idx != 2 {
 		t.Errorf("click at x=983 (frame left border): expected win 2, got %d", idx)
 	}
 
 	// Click in the gap between frames should fall back to FocusIdx.
-	// Gap between win1 right frame edge (957) and win2 left frame edge (979) = 22px.
-	idx = wm.findWindowIndexAt(968)
+	// Gap between win1 right frame edge (952) and win2 left frame edge (968) = 16px.
+	idx = wm.findWindowIndexAt(960)
 	if idx != wm.FocusIdx {
 		t.Errorf("click in gap at x=968: should fall back to FocusIdx=%d, got %d", wm.FocusIdx, idx)
 	}
@@ -2239,19 +2141,15 @@ func TestFindWindowIndexAtMinimizedFrame(t *testing.T) {
 	winIDs := []xproto.Window{10, 20}
 	wm := newTestWM(winIDs, 0)
 	wm.ScreenWidth = 1280
-	wm.WinWidth = 608
 	wm.Cfg = DefaultConfig()
 	wm.Frames = map[xproto.Window]*Frame{
 		10: {FrameID: 110, ClientID: 10, Minimized: true},
 		20: {FrameID: 120, ClientID: 20},
 	}
 
-	// Minimized window: width should be just buttonSize*2 (16px), NOT +16 frame.
-	// windowWidth for minimized is already 16. With frame, we DON'T add buttonSize*2.
-	// cameraX for focus=0: 0*646 - (640-323) = -317
-	// win0 screenX: 16 + 0 - (-317) = 333, client spans 333..349 (16px minimized)
-	//              frame spans 333..349 (no extra since minimized check prevents it)
-	idx := wm.findWindowIndexAt(340)
+	// Minimized window: client width 16, framed outer width 32.
+	// Hit-testing must include the full framed width.
+	idx := wm.findWindowIndexAt(630)
 	if idx != 0 {
 		t.Errorf("click on minimized window: expected 0, got %d", idx)
 	}
@@ -2402,7 +2300,6 @@ func BenchmarkFindWindowIndexAt(b *testing.B) {
 	wm := newTestWM(ids, 10)
 	wm.ScreenWidth = 1920
 	wm.ScreenHeight = 1080
-	wm.WinWidth = (1920 / 2) - (16 * 2)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -2443,38 +2340,6 @@ func BenchmarkSwapWindows(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		wm.swapWindows(0, 4)
 		wm.swapWindows(4, 0)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Helper to verify test file syntax
-// ---------------------------------------------------------------------------
-
-func TestAllExportedTypesExist(t *testing.T) {
-	// Compile-time check that all exported types are accessible.
-	var _ Config
-	var _ ConfigColors
-	var _ ConfigKeys
-	var _ SavedWindow
-	var _ SessionState
-	var _ *PapyrWM
-
-	// Verify spawn is callable (compile check).
-	_ = spawn
-	// Verify DefaultConfig is callable.
-	_ = DefaultConfig()
-	// Verify parseHexColour is callable.
-	_, _ = parseHexColour("000000")
-	// Verify configDir is callable.
-	_ = configDir()
-
-	// Test succeeds if it compiles.
-}
-
-// Test that strings package is used (ensures import stays).
-func TestStringsUsage(t *testing.T) {
-	if !strings.Contains("papyrwm", "papyr") {
-		t.Error("strings package should work")
 	}
 }
 
@@ -2533,7 +2398,6 @@ func TestRemoveWindowWinWidthRatioIdxNilMap(t *testing.T) {
 		widthRatioIdx:    defaultWidthRatioIdx,
 		winWidthRatioIdx: nil, // nil map
 	}
-	wm.WinWidth = wm.computeWinWidth()
 
 	removed := wm.removeWindow(1)
 	if !removed {
@@ -2889,43 +2753,5 @@ func TestSlideWindowRightEdgeCases(t *testing.T) {
 	}
 	if wm.FocusIdx != 2 {
 		t.Errorf("focus should follow slide: got %d, want 2", wm.FocusIdx)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Version info test
-// ---------------------------------------------------------------------------
-
-func TestVersionVarsExist(t *testing.T) {
-	if Version == "" {
-		t.Error("Version should not be empty")
-	}
-	if Commit == "" {
-		t.Error("Commit should not be empty")
-	}
-	if BuildTime == "" {
-		t.Error("BuildTime should not be empty")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Fullscreen state tracking (pure logic, no X needed)
-// ---------------------------------------------------------------------------
-
-func TestFullscreenStateTracking(t *testing.T) {
-	wm := newTestWM([]xproto.Window{1, 2, 3}, 0)
-
-	if wm.FullscreenWin != 0 {
-		t.Error("no window should be fullscreen initially")
-	}
-
-	wm.FullscreenWin = 2
-	if wm.FullscreenWin != 2 {
-		t.Error("window 2 should be tracked as fullscreen")
-	}
-
-	wm.FullscreenWin = 0
-	if wm.FullscreenWin != 0 {
-		t.Error("fullscreen should be cleared")
 	}
 }

@@ -1,0 +1,17 @@
+{
+  "gap": 8,
+  "border_width": 2,
+  "width_ratios": [0.333, 0.5, 0.75],
+  "animation_duration_ms": 260,
+  "keys": {
+    "terminal": "Mod4-Return",
+    "runner": "Mod4-r",
+    "focus_left": "Mod4-Left",
+    "focus_right": "Mod4-Right",
+    "cycle_width": "Mod4-w",
+    "save_session": "Mod4-Shift-s",
+    "quit": "Mod4-Shift-q",
+    "clear_session": "Mod4-Shift-Delete",
+    "close_window": "Mod4-Shift-c"
+  }
+}

@@ -1,9 +1,11 @@
-package main
+package wm
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 )
 
 // ---------------------------------------------------------------------------
@@ -25,7 +27,12 @@ type OSExecutor struct{}
 func (OSExecutor) Exec(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Env = buildSpawnEnv(os.Environ(), os.Getenv("DISPLAY"))
-	return cmd.Start()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 // envVarStripped lists environment variable prefixes that are stripped from
@@ -63,9 +70,51 @@ func buildSpawnEnv(parentEnv []string, targetDisplay string) []string {
 	return env
 }
 
-// spawn runs a command using the default OS executor.
-// This is the package-level fallback; the WM typically uses wm.Exec.Exec().
-func spawn(name string, args ...string) error {
-	var e OSExecutor
-	return e.Exec(name, args...)
+func splitCommandLine(cmdline string) ([]string, error) {
+	var parts []string
+	var b strings.Builder
+	var quote rune
+	escaped := false
+	for _, r := range cmdline {
+		switch {
+		case escaped:
+			b.WriteRune(r)
+			escaped = false
+		case r == '\\':
+			escaped = true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				b.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote = r
+		case r == ' ' || r == '\t':
+			if b.Len() > 0 {
+				parts = append(parts, b.String())
+				b.Reset()
+			}
+		default:
+			b.WriteRune(r)
+		}
+	}
+	if escaped || quote != 0 {
+		return nil, fmt.Errorf("unterminated escape/quote in %q", cmdline)
+	}
+	if b.Len() > 0 {
+		parts = append(parts, b.String())
+	}
+	if len(parts) == 0 {
+		return nil, fmt.Errorf("empty command")
+	}
+	return parts, nil
+}
+
+func (wm *PapyrWM) launch(cmdline string) error {
+	parts, err := splitCommandLine(cmdline)
+	if err != nil {
+		return err
+	}
+	return wm.Exec.Exec(parts[0], parts[1:]...)
 }

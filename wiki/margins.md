@@ -7,9 +7,9 @@
 ## Overview
 
 PapyrWM uses two configurable spacing values to separate windows visually:
-a **gap** (margin around each window) and a **border width** (colored frame
-drawn by the X server around each window). Together they define the negative
-space between the screen edges, the windows, and each other.
+a **gap** and a **border width**. For framed windows, the visible outer size
+is the client content plus frame decorations (8px on each side), and the gap
+is applied between neighboring strips.
 
 ## Visual layout
 
@@ -59,13 +59,13 @@ the screen edge and the border, giving each window breathing room.
 ### Horizontal space
 
 ```
-stripWidth = WinWidth + (gap × 2) + (border_width × 2)
+frameOuterWidth = contentWidth + (2 × buttonSize)   // framed windows
+stripWidth      = frameOuterWidth + gap
 ```
 
-Each window occupies a "strip" in the ribbon. The strip width includes the
-window content width plus gaps and borders on both sides. Adjacent windows
-are separated by `2 × gap` (the right gap of one window plus the left gap
-of the next).
+Each window occupies a strip in the ribbon. For framed windows, strip width
+uses the frame's true outer width plus one trailing gap. With two 50% windows,
+`stripWidth(0) + stripWidth(1) == ScreenWidth`.
 
 ### Window positioning
 
@@ -75,7 +75,8 @@ screenY = gap
 ```
 
 - **X position:** starts at `gap` from the left screen edge, then each
-  subsequent window is offset by `stripWidth`, minus the camera offset
+  subsequent window is offset by cumulative strip widths, minus the camera
+  offset
 - **Y position:** always starts at `gap` from the top — windows are
   top-aligned
 
