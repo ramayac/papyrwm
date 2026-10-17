@@ -3,7 +3,7 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration cover-integration verify race mock docker-build docker-run docker-run-vnc docker-test
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
@@ -51,6 +51,11 @@ test:
 race:
 	@echo "==> Running race detector..."
 	go test -v -count=1 -race ./...
+
+lint:
+	@echo "==> Running golangci-lint (Docker test image, v2)..."
+	docker build --target test -t papyrwm:test .
+	docker run --rm -v $(CURDIR):/src -w /src papyrwm:test golangci-lint run
 
 verify:
 	@echo "==> Verifying Go module integrity..."
