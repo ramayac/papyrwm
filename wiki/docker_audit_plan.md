@@ -63,6 +63,8 @@ Phase 3.
 - [x] screenshot artifacts for integration runs (`make test-matrix-artifacts`)
 - [x] CI screenshot artifact upload wiring
 - [x] configurable config path for CLI-driven matrix scenarios (`PAPYRWM_CONFIG_PATH`)
+- [x] extra ribbon scenarios: 4-window smallest width, 4-window largest width, 7-color rainbow reorder from shuffled start
+- [x] full-ribbon panorama screenshot capability for “whole papyr length” capture
 
 ---
 

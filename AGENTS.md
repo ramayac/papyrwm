@@ -200,7 +200,7 @@ make cover-html         # Open coverage in browser
 make test-integration   # Xvfb integration tests (needs xvfb)
 make test-matrix        # Config matrix integration tests
 make test-matrix-ci     # Reduced matrix checks for fast CI feedback
-make test-matrix-artifacts # Matrix tests + screenshot artifacts
+make test-matrix-artifacts # Matrix tests + viewport/panorama screenshot artifacts
 make cover-integration  # Combined unit + integration coverage
 
 # Docker desktop & test environment

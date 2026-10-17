@@ -210,6 +210,56 @@ func TestIntegration_RainbowShuffleThenOrder(t *testing.T) {
 	assertRibbonOrder(t, X, rainbow...)
 }
 
+func TestIntegration_RainbowCloseAllKeepGreen(t *testing.T) {
+	display, cleanup := startXvfb(t)
+	defer cleanup()
+	X, err := xgbutil.NewConnDisplay(display)
+	if err != nil {
+		t.Fatalf("connect display %s: %v", display, err)
+	}
+	defer X.Conn().Close()
+
+	cfg := DefaultConfig()
+	wm := newWM(X, cfg, 1280, 720)
+	wm.internAtoms()
+	defer screenshotOnExit(t, X, "rainbow-close-keep-green")()
+	defer panoramaOnExit(t, X, wm, "rainbow-close-keep-green")()
+
+	rainbow := []string{"red", "orange", "yellow", "green", "blue", "indigo", "violet"}
+	for _, n := range rainbow {
+		spawnMock(t, n)
+	}
+	time.Sleep(300 * time.Millisecond)
+
+	wm.Windows = orderedMockWindows(t, X, rainbow)
+	wm.Relayout()
+	time.Sleep(120 * time.Millisecond)
+	assertRibbonOrder(t, X, rainbow...)
+
+	for _, colorName := range rainbow {
+		if colorName == "green" {
+			continue
+		}
+		idx := indexOfWindowByName(t, X, wm.Windows, colorName)
+		winID := wm.Windows[idx]
+		if err := xproto.DestroyWindowChecked(X.Conn(), winID).Check(); err != nil {
+			t.Fatalf("destroy %s: %v", colorName, err)
+		}
+		wm.removeWindow(winID)
+	}
+	wm.Relayout()
+	time.Sleep(150 * time.Millisecond)
+
+	if len(wm.Windows) != 1 {
+		t.Fatalf("expected 1 window after close sequence, got %d", len(wm.Windows))
+	}
+	name, _ := icccm.WmNameGet(X, wm.Windows[0])
+	if name != "green" {
+		t.Fatalf("expected remaining window to be green, got %q", name)
+	}
+	assertRibbonOrder(t, X, "green")
+}
+
 func indexOfWindowByName(t *testing.T, X *xgbutil.XUtil, wins []xproto.Window, want string) int {
 	t.Helper()
 	for i, w := range wins {
