@@ -571,16 +571,17 @@ func TestStripWidth(t *testing.T) {
 
 func TestCameraX(t *testing.T) {
 	// With 3 windows, focus on index 1:
-	// stripWidth = 608 + 32 + 6 = 646
-	// cameraX = 1*646 - (1280/2 - 646/2) = 646 - (640 - 323) = 646 - 317 = 329
+	// windowOuterWidth = 608 + 2*border(3) = 614
+	// windowStripWidth = 614 + gap(16) = 630
+	// cameraX = gap + 1*630 - (1280/2 - 614/2) = 16 + 630 - (640 - 307) = 313
 	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
 	wm.ScreenWidth = 1280
 	wm.WinWidth = 608
 	wm.Cfg = DefaultConfig()
 
 	cx := wm.cameraX()
-	if cx != 329 {
-		t.Errorf("expected cameraX=329, got %d", cx)
+	if cx != 313 {
+		t.Errorf("expected cameraX=313, got %d", cx)
 	}
 
 	// Focus on index 0:
@@ -592,11 +593,11 @@ func TestCameraX(t *testing.T) {
 	}
 
 	// Focus on index 2 (last):
-	// cameraX = 2*646 - 317 = 1292 - 317 = 975
+	// cameraX = gap + 2*630 - (640 - 307) = 16 + 1260 - 333 = 943
 	wm.FocusIdx = 2
 	cx = wm.cameraX()
-	if cx != 975 {
-		t.Errorf("expected cameraX=975, got %d", cx)
+	if cx != 943 {
+		t.Errorf("expected cameraX=943, got %d", cx)
 	}
 }
 
@@ -627,10 +628,8 @@ func TestCameraXCentersFocusedWindow(t *testing.T) {
 		wm.WinWidth = tt.winWidth
 		wm.Cfg = DefaultConfig()
 
-		// Visual center = screenX + BorderWidth + WinWidth/2
-		// (borders extend outward from the configured position).
 		windowVisualCenter := wm.windowScreenX(tt.focusIdx) +
-			wm.Cfg.BorderWidth + wm.WinWidth/2
+			wm.windowOuterWidth(tt.focusIdx)/2
 		screenCenter := wm.ScreenWidth / 2
 		if windowVisualCenter != screenCenter {
 			t.Errorf("screen=%d win=%d focus=%d: visual center %d != screen center %d",
@@ -640,23 +639,23 @@ func TestCameraXCentersFocusedWindow(t *testing.T) {
 }
 
 func TestWindowScreenX(t *testing.T) {
-	// stripWidth=646, 3 windows, focus=1, cameraX=329
+	// stripWidth=630, 3 windows, focus=1, cameraX=313
 	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
 	wm.ScreenWidth = 1280
 	wm.WinWidth = 608
 	wm.Cfg = DefaultConfig()
 
-	// win0: 16 + 0*646 - 329 = -313
-	if x := wm.windowScreenX(0); x != -313 {
-		t.Errorf("win0 screenX: expected -313, got %d", x)
+	// win0: 16 + 0*630 - 313 = -297
+	if x := wm.windowScreenX(0); x != -297 {
+		t.Errorf("win0 screenX: expected -297, got %d", x)
 	}
-	// win1: 16 + 1*646 - 329 = 333
+	// win1: 16 + 1*630 - 313 = 333
 	if x := wm.windowScreenX(1); x != 333 {
 		t.Errorf("win1 screenX: expected 333, got %d", x)
 	}
-	// win2: 16 + 2*646 - 329 = 979
-	if x := wm.windowScreenX(2); x != 979 {
-		t.Errorf("win2 screenX: expected 979, got %d", x)
+	// win2: 16 + 2*630 - 313 = 963
+	if x := wm.windowScreenX(2); x != 963 {
+		t.Errorf("win2 screenX: expected 963, got %d", x)
 	}
 }
 
@@ -669,6 +668,27 @@ func TestWindowScreenY(t *testing.T) {
 	wm.Cfg.Gap = 0
 	if y := wm.windowScreenY(); y != 0 {
 		t.Errorf("expected 0, got %d", y)
+	}
+}
+
+func TestWindowStripWidthTwoHalfWindowsFillScreen(t *testing.T) {
+	wm := newTestWM([]xproto.Window{1, 2}, 0)
+	wm.Cfg = DefaultConfig()
+	wm.ScreenWidth = 1280
+	wm.ScreenHeight = 720
+	wm.widthRatioIdx = 2
+	wm.winWidthRatioIdx = map[xproto.Window]int{
+		1: 2,
+		2: 2,
+	}
+	wm.Frames = map[xproto.Window]*Frame{
+		1: {ClientID: 1},
+		2: {ClientID: 2},
+	}
+
+	total := wm.windowStripWidth(0) + wm.windowStripWidth(1)
+	if total != wm.ScreenWidth {
+		t.Fatalf("two half-width strips should fill screen: got %d want %d", total, wm.ScreenWidth)
 	}
 }
 
@@ -1464,7 +1484,7 @@ func TestCameraXDuringAnimation(t *testing.T) {
 	wm.Cfg = DefaultConfig()
 
 	// Without animation, cameraX uses FocusIdx.
-	expected := (1 * wm.stripWidth()) - (wm.ScreenWidth/2 - wm.stripWidth()/2)
+	expected := wm.Cfg.Gap + wm.ribbonX(wm.FocusIdx) - (wm.ScreenWidth/2 - wm.windowOuterWidth(wm.FocusIdx)/2)
 	if wm.cameraX() != expected {
 		t.Errorf("expected %d, got %d", expected, wm.cameraX())
 	}
@@ -1653,9 +1673,9 @@ func TestWindowStripWidthMinimized(t *testing.T) {
 	wm.Frames = map[xproto.Window]*Frame{
 		1: {Minimized: true},
 	}
-	// Minimized: windowWidth = buttonSize*2, so stripWidth = 16 + 16*2 + 3*2 = 54
+	// Minimized framed strip: client=16, frame outer=32, strip=32+gap(16)=48.
 	sw := wm.windowStripWidth(0)
-	expected := buttonSize*2 + wm.Cfg.Gap*2 + wm.Cfg.BorderWidth*2
+	expected := buttonSize*4 + wm.Cfg.Gap
 	if sw != expected {
 		t.Errorf("minimized stripWidth: expected %d, got %d", expected, sw)
 	}
@@ -2090,30 +2110,29 @@ func TestFindWindowIndexAtWithFrame(t *testing.T) {
 		30: {FrameID: 130, ClientID: 30},
 	}
 
-	// frame width = windowWidth + buttonSize*2 = 608 + 16 = 624
-	// stripWidth = 608 + 32 + 6 = 646
-	// cameraX for focus=1: 1*646 - (640 - 323) = 329
-	// win0 screenX (frame): 16 + 0 - 329 = -313, frame spans -313..311
-	// win1 screenX (frame): 16 + 646 - 329 = 333, frame spans 333..957
-	// win2 screenX (frame): 16 + 1292 - 329 = 979, frame spans 979..1603
+	// frame width = 624, stripWidth = 624 + gap(16) = 640
+	// cameraX for focus=1: 16 + 640 - (640 - 312) = 328
+	// win0 frame spans -312..312
+	// win1 frame spans 328..952
+	// win2 frame spans 968..1592
 
 	// Click on the right side of win1's frame (inside frame border, past client edge).
-	// Client edge ends at 333+608=941. Frame edge ends at 333+624=957.
+	// Client edge ends at 328+608=936. Frame edge ends at 328+624=952.
 	idx := wm.findWindowIndexAt(950)
 	if idx != 1 {
 		t.Errorf("click at x=950 (frame right border): expected win 1, got %d", idx)
 	}
 
 	// Click on left side of win2's frame border.
-	// Frame starts at 979, client starts at 979+8=987.
-	idx = wm.findWindowIndexAt(983)
+	// Frame starts at 968, client starts at 976.
+	idx = wm.findWindowIndexAt(972)
 	if idx != 2 {
 		t.Errorf("click at x=983 (frame left border): expected win 2, got %d", idx)
 	}
 
 	// Click in the gap between frames should fall back to FocusIdx.
-	// Gap between win1 right frame edge (957) and win2 left frame edge (979) = 22px.
-	idx = wm.findWindowIndexAt(968)
+	// Gap between win1 right frame edge (952) and win2 left frame edge (968) = 16px.
+	idx = wm.findWindowIndexAt(960)
 	if idx != wm.FocusIdx {
 		t.Errorf("click in gap at x=968: should fall back to FocusIdx=%d, got %d", wm.FocusIdx, idx)
 	}
@@ -2130,12 +2149,9 @@ func TestFindWindowIndexAtMinimizedFrame(t *testing.T) {
 		20: {FrameID: 120, ClientID: 20},
 	}
 
-	// Minimized window: width should be just buttonSize*2 (16px), NOT +16 frame.
-	// windowWidth for minimized is already 16. With frame, we DON'T add buttonSize*2.
-	// cameraX for focus=0: 0*646 - (640-323) = -317
-	// win0 screenX: 16 + 0 - (-317) = 333, client spans 333..349 (16px minimized)
-	//              frame spans 333..349 (no extra since minimized check prevents it)
-	idx := wm.findWindowIndexAt(340)
+	// Minimized window: client width 16, framed outer width 32.
+	// Hit-testing must include the full framed width.
+	idx := wm.findWindowIndexAt(630)
 	if idx != 0 {
 		t.Errorf("click on minimized window: expected 0, got %d", idx)
 	}

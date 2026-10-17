@@ -13,12 +13,14 @@ const buttonSize = 8
 // Frame wraps a client window with decorations.
 // Buttons are drawn directly on the frame window — no sub-windows.
 type Frame struct {
-	FrameID     xproto.Window // The outer frame window (parent)
-	ClientID    xproto.Window // The original client window (reparented child)
-	Minimized   bool          // True if collapsed to narrow strip
-	W           int
-	H           int
-	ignoreUnmap int
+	FrameID        xproto.Window // The outer frame window (parent)
+	ClientID       xproto.Window // The original client window (reparented child)
+	Minimized      bool          // True if collapsed to narrow strip
+	W              int
+	H              int
+	ignoreUnmap    int
+	CanInput       bool
+	WantsTakeFocus bool
 }
 
 // ---------------------------------------------------------------------------
@@ -77,6 +79,7 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 		Minimized: false,
 		W:         frameW,
 		H:         frameH,
+		CanInput:  true,
 	}
 
 	// 4. Map the frame (client is mapped separately via Relayout).
