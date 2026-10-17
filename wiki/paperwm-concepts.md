@@ -71,7 +71,6 @@ more users and column workflows can be validated.
 **Current state:** ✅ Implemented.
 
 PapyrWM cycles width ratios (25% → 33% → 50% → 75%) with `CycleWidth`.
-`toggle_wider` remains as a compatibility alias.
 
 **Verdict:** Done.
 
@@ -161,7 +160,7 @@ Implement after cyclic widths and minimap stabilize.
 1. Replace `wideMode bool` with `widthRatioIdx int` tracking position in the preset ratios array
 2. Replace `ToggleWider()` with `CycleWidth()` cycling through `[0.25, 0.333, 0.50, 0.75]`
 3. Add `cycle_width` to `ConfigKeys` (default: `Mod4-w`)
-4. Keep `toggle_wider` as deprecated alias mapping to same handler
+4. Keep one width-cycling key (`cycle_width`) mapped to the same handler
 5. Wire `CycleWidth` keybinding in `main.go`
 
 ### Phase B: Minimap Position Bar (~30 min)

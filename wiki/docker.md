@@ -44,6 +44,7 @@ make lint
 - **Autostart**: Seeded with three mock windows (`red`, `green`, `blue`)
 - **Display**: Virtual X server running at `1280x720x24`
 - **Cursor**: Standard `left_ptr` cursor initialized via `xsetroot`
+- **Shutdown**: Entrypoint traps `INT`/`TERM`/`HUP`, requests PapyrWM shutdown, and cleans up Xvfb/VNC/noVNC child processes
 
 ## Test Windows (`papyr-mock`)
 

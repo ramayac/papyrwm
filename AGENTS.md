@@ -7,7 +7,7 @@ Windows are arranged in an infinite horizontal ribbon (1D strip). The
 "camera" pans to keep the focused window centered on screen — like scrolling
 through sheets of paper.
 
-- **Language:** Go 1.26+
+- **Language:** Go 1.27+
 - **Display protocol:** X11 (via `jezek/xgb` + `jezek/xgbutil`)
 - **Dependencies:** 2 external modules, 0 CGo
 - **License:** MIT
@@ -54,10 +54,10 @@ frame.go
 └── toggleMinimize() / frameForIndex()
 
 layout.go
-├── computeWinWidth / CycleWidth  (cyclic width ratios: 25%→33%→50%→75%)
-├── ToggleWider                   (deprecated alias for CycleWidth)
+├── CycleWidth                    (cyclic width ratios: 25%→33%→50%→75%)
+├── cameraTarget / cameraX        (single camera formula for static + animated pan)
 ├── windowWidth / windowStripWidth / ribbonX (per-window dynamic ribbon geometry)
-├── Layout helpers                 (stripWidth, cameraX, windowScreenX — pure math)
+├── Layout helpers                 (windowScreenX/windowScreenY/windowHeight — pure math)
 ├── Fullscreen support             (Relayout handles fullscreenWin specially)
 ├── EWMH desktop hints             (setEWMHDesktopHints: viewport, workarea, geometry)
 ├── findWindowIndexAt()

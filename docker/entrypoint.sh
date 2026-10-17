@@ -3,6 +3,22 @@ set -e
 
 GEOMETRY="${GEOMETRY:-1280x720x24}"
 export DISPLAY=:0
+TERM_REQUESTED=0
+WS_PID=""
+
+cleanup_children() {
+    kill "$VNC_PID" 2>/dev/null || true
+    if [ -n "$WS_PID" ]; then
+        kill "$WS_PID" 2>/dev/null || true
+    fi
+    kill "$XVFB_PID" 2>/dev/null || true
+}
+
+on_term() {
+    TERM_REQUESTED=1
+    kill "$WM_PID" 2>/dev/null || true
+    cleanup_children
+}
 
 # Start Xvfb
 Xvfb :0 -screen 0 "$GEOMETRY" &
@@ -33,15 +49,20 @@ if command -v websockify >/dev/null 2>&1 && [ -d /usr/share/novnc ]; then
     WS_PID=$!
 fi
 
-# Exit when papyrwm exits
-while kill -0 "$WM_PID" 2>/dev/null; do
-    sleep 1
-done
+trap on_term INT TERM HUP
 
-# Cleanup processes
-kill "$VNC_PID" 2>/dev/null || true
+# Exit when papyrwm exits and preserve its status where practical.
+WM_STATUS=0
+wait "$WM_PID" || WM_STATUS=$?
+
+cleanup_children
+wait "$VNC_PID" 2>/dev/null || true
 if [ -n "$WS_PID" ]; then
-    kill "$WS_PID" 2>/dev/null || true
+    wait "$WS_PID" 2>/dev/null || true
 fi
-kill "$XVFB_PID" 2>/dev/null || true
-wait "$WM_PID" 2>/dev/null || true
+wait "$XVFB_PID" 2>/dev/null || true
+
+if [ "$TERM_REQUESTED" -ne 0 ] && [ "$WM_STATUS" -eq 0 ]; then
+    exit 143
+fi
+exit "$WM_STATUS"

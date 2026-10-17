@@ -1,12 +1,12 @@
 package main
 
 import (
+	"encoding/binary"
 	"log"
 	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil/xevent"
 )
@@ -32,30 +32,44 @@ func (wm *PapyrWM) CloseFocusedWindow() {
 // to KillClient. Uses proper 32-bit atom decoding (4-byte strides).
 func (wm *PapyrWM) sendDeleteWindow(winID xproto.Window) {
 	wm.debugf("sendDeleteWindow: window=0x%x", winID)
-	// Check if the window supports WM_DELETE_WINDOW.
-	cookie := xproto.GetProperty(wm.X.Conn(), false, winID,
-		wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
-	reply, err := cookie.Reply()
-	if err == nil && reply != nil && reply.Format == 32 {
-		// Decode atoms from raw bytes (4 bytes per atom).
-		for i := 0; i+4 <= len(reply.Value); i += 4 {
-			atom := xproto.Atom(xgb.Get32(reply.Value[i:]))
-			if atom == wm.wmDeleteWindowAtom {
-				cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmDeleteWindowAtom))
-				if err == nil {
-					xproto.SendEvent(wm.X.Conn(), false, winID,
-						xproto.EventMaskNoEvent, string(cm.Bytes()))
-					wm.debugf("sendDeleteWindow: sent WM_DELETE_WINDOW to 0x%x", winID)
-					log.Printf("Sent WM_DELETE_WINDOW to window %d", winID)
-					return
-				}
-			}
+	if wm.supportsWMProtocol(winID, wm.wmDeleteWindowAtom) {
+		cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmDeleteWindowAtom))
+		if err == nil {
+			xproto.SendEvent(wm.X.Conn(), false, winID,
+				xproto.EventMaskNoEvent, string(cm.Bytes()))
+			wm.debugf("sendDeleteWindow: sent WM_DELETE_WINDOW to 0x%x", winID)
+			log.Printf("Sent WM_DELETE_WINDOW to window %d", winID)
+			return
 		}
 	}
 	// Fallback: kill the client forcefully.
 	wm.debugf("sendDeleteWindow: 0x%x lacks WM_DELETE_WINDOW — KillClient", winID)
 	log.Printf("Window %d does not support WM_DELETE_WINDOW — killing client", winID)
 	xproto.KillClient(wm.X.Conn(), uint32(winID))
+}
+
+func (wm *PapyrWM) supportsWMProtocol(winID xproto.Window, protocol xproto.Atom) bool {
+	if wm.X == nil || wm.wmProtocolsAtom == 0 || protocol == 0 {
+		return false
+	}
+	cookie := xproto.GetProperty(wm.X.Conn(), false, winID, wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
+	reply, err := cookie.Reply()
+	if err != nil {
+		return false
+	}
+	return hasProtocolAtom(reply, protocol)
+}
+
+func hasProtocolAtom(reply *xproto.GetPropertyReply, protocol xproto.Atom) bool {
+	if reply == nil || reply.Format != 32 {
+		return false
+	}
+	for i := 0; i+4 <= len(reply.Value); i += 4 {
+		if xproto.Atom(binary.LittleEndian.Uint32(reply.Value[i:])) == protocol {
+			return true
+		}
+	}
+	return false
 }
 
 // ---------------------------------------------------------------------------

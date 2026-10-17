@@ -28,7 +28,6 @@ type ConfigKeys struct {
 	FocusLeft    string `json:"focus_left"`
 	FocusRight   string `json:"focus_right"`
 	CycleWidth   string `json:"cycle_width"`
-	ToggleWider  string `json:"toggle_wider"` // deprecated alias for cycle_width
 	SaveSession  string `json:"save_session"`
 	Quit         string `json:"quit"`
 	ClearSession string `json:"clear_session"`
@@ -56,12 +55,17 @@ type Config struct {
 	Runners             []string     `json:"runners"`
 }
 
+var (
+	defaultTerminals = []string{"konsole", "st", "alacritty", "xterm"}
+	defaultRunners   = []string{"dmenu_run", "rofi -show run", "wofi --show drun"}
+)
+
 // DefaultConfig returns a sensible built-in configuration.
 func DefaultConfig() Config {
 	return Config{
 		Gap:                 16,
 		BorderWidth:         3,
-		WidthRatios:         []float64{0.25, 0.333, 0.50, 0.75},
+		WidthRatios:         append([]float64(nil), defaultWidthRatios...),
 		AnimationDurationMs: 180,
 		Colors: ConfigColors{
 			Background:     "000000",
@@ -74,7 +78,6 @@ func DefaultConfig() Config {
 			FocusLeft:    "Mod4-h",
 			FocusRight:   "Mod4-l",
 			CycleWidth:   "Mod4-w",
-			ToggleWider:  "Mod4-f",
 			SaveSession:  "Mod4-Shift-s",
 			Quit:         "Mod4-Shift-q",
 			ClearSession: "Mod4-Shift-Delete",
@@ -86,8 +89,8 @@ func DefaultConfig() Config {
 			DragReorder:  "Mod4-1",
 			ClickToFocus: "1",
 		},
-		Terminals: []string{"konsole", "st", "alacritty", "xterm"},
-		Runners:   []string{"dmenu_run", "rofi -show run", "wofi --show drun"},
+		Terminals: append([]string(nil), defaultTerminals...),
+		Runners:   append([]string(nil), defaultRunners...),
 	}
 }
 
@@ -149,13 +152,9 @@ func parseConfig(data []byte) (Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Config{}, err
 	}
-	if len(cfg.WidthRatios) == 0 {
-		cfg.WidthRatios = append([]float64(nil), defaultWidthRatios...)
-	}
-	for i, r := range cfg.WidthRatios {
-		if r <= 0.0 || r > 1.0 {
-			return Config{}, fmt.Errorf("invalid width_ratios[%d]=%.2f — must be in (0.0, 1.0]", i, r)
-		}
+	fillConfigDefaults(&cfg)
+	if err := validateWidthRatios(cfg.WidthRatios); err != nil {
+		return Config{}, err
 	}
 	if cfg.AnimationDurationMs < 0 {
 		cfg.AnimationDurationMs = 0
@@ -172,6 +171,13 @@ func parseConfig(data []byte) (Config, error) {
 	if _, err := parseHexColour(cfg.Colors.BorderInactive); err != nil {
 		return Config{}, fmt.Errorf("invalid config colours.border_inactive: %q", cfg.Colors.BorderInactive)
 	}
+	return cfg, nil
+}
+
+func fillConfigDefaults(cfg *Config) {
+	if len(cfg.WidthRatios) == 0 {
+		cfg.WidthRatios = append([]float64(nil), defaultWidthRatios...)
+	}
 	if cfg.Mouse.ScrollRight == "" {
 		cfg.Mouse.ScrollRight = "Mod4-5"
 	}
@@ -185,12 +191,20 @@ func parseConfig(data []byte) (Config, error) {
 		cfg.Mouse.ClickToFocus = "1"
 	}
 	if len(cfg.Runners) == 0 {
-		cfg.Runners = []string{"dmenu_run", "rofi -show run", "wofi --show drun"}
+		cfg.Runners = append([]string(nil), defaultRunners...)
 	}
 	if len(cfg.Terminals) == 0 {
-		cfg.Terminals = []string{"konsole", "st", "alacritty", "xterm"}
+		cfg.Terminals = append([]string(nil), defaultTerminals...)
 	}
-	return cfg, nil
+}
+
+func validateWidthRatios(ratios []float64) error {
+	for i, r := range ratios {
+		if r <= 0.0 || r > 1.0 {
+			return fmt.Errorf("invalid width_ratios[%d]=%.2f — must be in (0.0, 1.0]", i, r)
+		}
+	}
+	return nil
 }
 
 // parseHexColour converts a hex string like "1a1a2e", "00AFFF", or "#00AFFF" to a uint32.
