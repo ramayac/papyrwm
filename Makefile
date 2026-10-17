@@ -7,7 +7,7 @@
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
-PKG          := .
+PKG          := ./cmd/papyrwm
 TARGET_DISP  := :1
 HOST_DISP    := $(or $(DISPLAY),:0)
 XEPHYR_RES   := 1280x720

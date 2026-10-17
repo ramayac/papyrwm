@@ -18,7 +18,7 @@ There is a `wiki/` folder with design notes, evaluation of Wayland, and other do
 ## Architecture
 
 ```
-main.go
+cmd/papyrwm/main.go
 ├── Version var                   (injected via -ldflags at build time)
 ├── PapyrWM struct                (core WM state + FullscreenWin + stipplePixmap)
 ├── main()                        (X connection, event loop, keybinding wiring)
@@ -28,17 +28,17 @@ main.go
 ├── removeWindow                  (slice management + quitting guard)
 └── debugf                        (thread-safe debug logging)
 
-config.go
+internal/wm/config.go
 ├── Config / ConfigColors / ConfigKeys / ConfigMouse types
 ├── DefaultConfig()
 ├── loadConfig() / configDir()
 └── parseHexColour()             (prepends 0xFF alpha for 32-bit visuals)
 
-config_reload.go
+internal/wm/config_reload.go
 ├── applyConfig()                 (hot-reload: validate → apply colours/gaps → re-grab keys)
 └── reregisterKeybindings()       (detach + re-attach all grab-based bindings)
 
-frame.go
+internal/wm/frame.go
 ├── Frame struct                 (FrameID, ClientID, Minimized)
 ├── framePattern [8]byte         (checkerboard texture — edit to customise)
 ├── createFrame()                (create frame window, reparent client, wire events, set _NET_FRAME_EXTENTS)
@@ -53,7 +53,7 @@ frame.go
 ├── gcSolid()                    (helper: GC with foreground colour)
 └── toggleMinimize() / frameForIndex()
 
-layout.go
+internal/wm/layout.go
 ├── CycleWidth                    (cyclic width ratios: 25%→33%→50%→75%)
 ├── cameraTarget / cameraX        (single camera formula for static + animated pan)
 ├── windowWidth / windowStripWidth / ribbonX (per-window dynamic ribbon geometry)
@@ -64,13 +64,13 @@ layout.go
 ├── focusWindow()                  (ICCCM WM_TAKE_FOCUS + WM_STATE compliance)
 └── Relayout()                     (applies positions/borders via X protocol)
 
-session.go
+internal/wm/session.go
 ├── SavedWindow / SessionState types
 ├── SaveSession()              (saves WM_CLASS + exec + width ratios)
 ├── LoadSession()              (restores via WM_CLASS matching with bounds-checked FocusIdx)
 └── resolveExec()              (_NET_WM_PID → /proc/PID/comm fallback)
 
-ipc.go
+internal/wm/ipc.go
 ├── IPCServer struct             (Unix socket listener + accept loop)
 ├── StartIPC() / Stop()          (lifecycle — remove stale socket, chmod 0600)
 ├── dispatch()                   (routes read-only vs mutating commands)
@@ -79,23 +79,23 @@ ipc.go
 ├── postIPCCommand()             (packs command into PAPYRWM_IPC_COMMAND ClientMessage)
 └── marshalResp()                (JSON response encoding)
 
-wm_animation.go
+internal/wm/wm_animation.go
 ├── postAnimTick()               (ClientMessage back to main thread)
 ├── animateTo()                  (spawns background goroutine, EaseOutCubic tween)
 └── swapWindows / slideWindowLeft / slideWindowRight
 
-wm_fullscreen.go
+internal/wm/wm_fullscreen.go
 ├── handleNetWMState()           (_NET_WM_STATE_ADD/REMOVE/TOGGLE dispatch)
 └── setFullscreen()              (hide/show other windows on toggle)
 
-wm_lifecycle.go
+internal/wm/wm_lifecycle.go
 ├── CloseFocusedWindow()         (sends WM_DELETE_WINDOW)
 ├── sendDeleteWindow()           (WM_PROTOCOLS check → graceful or KillClient)
 ├── ensureWMDeleteWindow()       (adds WM_DELETE_WINDOW to WM_PROTOCOLS)
 ├── Quit()                       (async grace period — AfterFunc 2s timer)
 └── ClearSession()               (close all, delete session.json, reset)
 
-wm_spawn.go
+internal/wm/wm_spawn.go
 ├── Executor interface           (Exec method — mockable for tests)
 ├── OSExecutor                   (real exec.Command with cleaned env)
 ├── buildSpawnEnv()              (strips WAYLAND/DISPLAY leaks, preserves DBUS)
@@ -130,24 +130,11 @@ anim/
 
 ```
 PapyrWM/
-├── main.go
-├── config.go
-├── config_reload.go
-├── layout.go
-├── frame.go
-├── session.go
-├── ipc.go
-├── wm_animation.go
-├── wm_fullscreen.go
-├── wm_lifecycle.go
-├── wm_spawn.go
-├── main_test.go
-├── main_integration_test.go
-├── ipc_test.go
-├── session_test.go
-├── wm_lifecycle_test.go
 ├── cmd/
+│   ├── papyrwm/
 │   └── papyr-mock/
+├── internal/
+│   └── wm/
 ├── anim/
 │   ├── anim.go
 │   └── anim_test.go
@@ -219,37 +206,37 @@ sudo make uninstall     # Remove installation
 
 ### Adding a new keybinding
 
-1. Add the key string to `ConfigKeys` in `config.go`
-2. Add a default in `DefaultConfig()` in `config.go`
-3. Register the binding in `registerBindings()` (`config_reload.go`)
+1. Add the key string to `ConfigKeys` in `internal/wm/config.go`
+2. Add a default in `DefaultConfig()` in `internal/wm/config.go`
+3. Register the binding in `registerBindings()` (`internal/wm/config_reload.go`)
 4. Update the keybinding table in `README.md`
 
 ### Adding a new width ratio
 
-1. Add the ratio to the `widthRatios` slice in `layout.go`
+1. Add the ratio to the `widthRatios` slice in `internal/wm/layout.go`
 2. Update `wiki/cyclic-width.md` with the new preset
 3. Add a test in `TestCycleWidth` verifying the new position
 
 ### Adding a new IPC command
 
-1. Add the command to the `switch` in `ipc.go`'s `dispatch()` method (read-only) or `main.go`'s `handleIPCCommand()` (mutating)
+1. Add the command to the `switch` in `internal/wm/ipc.go`'s `dispatch()` method (read-only) or `internal/wm/main.go`'s `handleIPCCommand()` (mutating)
 2. For read-only commands: add a handler method on `IPCServer`, read from `wm.ipcSnap.Load()`, marshal JSON response
 3. For mutating commands: pack the command and request ID into `PAPYRWM_IPC_COMMAND` via `postIPCCommand()` — the main event loop executes it safely and returns results
 4. Add the command to `papyrwm-ctl`'s help text and case statement
-5. Add a test in `ipc_test.go` (or `main_test.go` for event-loop commands)
+5. Add a test in `internal/wm/ipc_test.go` (or `internal/wm/main_test.go` for event-loop commands)
 
 ### Adding a new config option (with hot-reload support)
 
-1. Add field to `Config` struct in `config.go`
+1. Add field to `Config` struct in `internal/wm/config.go`
 2. Set default in `DefaultConfig()`
-3. Add validation in `applyConfig()` in `config_reload.go`
+3. Add validation in `applyConfig()` in `internal/wm/config_reload.go`
 4. Add re-application logic in `applyConfig()` (update `wm.Cfg.Xxx`, trigger side effects)
 5. If the option affects keybindings, add to `ConfigKeys` and `reregisterKeybindings()`
 6. Document in `README.md`
 
 ### Changing the config reload behaviour
 
-1. Edit `applyConfig()` in `config_reload.go` — the phased approach (validate → apply → re-grab keys) is the standard
+1. Edit `applyConfig()` in `internal/wm/config_reload.go` — the phased approach (validate → apply → re-grab keys) is the standard
 2. If a new setting requires re-grabbing keys, set `keysChanged = true`
 3. If a new setting requires visual refresh, add to the Phase 3/4 sections
 4. Config reload is triggered by `papyrwm-ctl reload` (IPC command → ClientMessage → event loop)
@@ -271,13 +258,13 @@ for range tw.C {
 
 ### Adding a new layout mode
 
-1. Modify `windowStripWidth()`, `ribbonX()`, and related geometry helpers in `layout.go`
-2. These are pure math — add tests in `main_test.go` first
+1. Modify `windowStripWidth()`, `ribbonX()`, and related geometry helpers in `internal/wm/layout.go`
+2. These are pure math — add tests in `internal/wm/main_test.go` first
 3. Update `Relayout()` if window geometry changes
 
 ### Changing the frame checkerboard pattern
 
-1. Edit the `framePattern` array in `frame.go`
+1. Edit the `framePattern` array in `internal/wm/frame.go`
 2. Each byte is one row of 8 pixels (MSB left, 1 = foreground colour)
 3. The pattern tiles across all 4 frame border strips
 

@@ -59,11 +59,11 @@ These links point to the current implementation and test locations. Suggested
 changes below are deliberately narrow; inspect the current code again before
 editing because line numbers and surrounding behaviour can change.
 
-- [Configuration](../config.go), [reload](../config_reload.go),
-  [layout defaults](../layout.go), and [config tests](../main_test.go).
-- [Window management and startup](../main.go),
-  [focus handling](../layout.go), [close handling](../wm_lifecycle.go), and
-  [integration tests](../main_integration_test.go).
+- [Configuration](../internal/wm/config.go), [reload](../internal/wm/config_reload.go),
+  [layout defaults](../internal/wm/layout.go), and [config tests](../internal/wm/main_test.go).
+- [Window management and startup](../internal/wm/main.go),
+  [focus handling](../internal/wm/layout.go), [close handling](../internal/wm/wm_lifecycle.go), and
+  [integration tests](../internal/wm/main_integration_test.go).
 - [Docker entrypoint](../docker/entrypoint.sh),
   [Docker stages](../Dockerfile), [build/run targets](../Makefile), and
   [Docker documentation](docker.md).
@@ -72,8 +72,8 @@ editing because line numbers and surrounding behaviour can change.
 ## Phase A1 — Share config defaults and checks
 
 **Priority:** High  
-**Files:** [config.go](../config.go), [config_reload.go](../config_reload.go),
-[layout.go](../layout.go), [main_test.go](../main_test.go)
+**Files:** [config.go](../internal/wm/config.go), [config_reload.go](../internal/wm/config_reload.go),
+[layout.go](../internal/wm/layout.go), [main_test.go](../internal/wm/main_test.go)
 
 The default width ratios are declared in both `DefaultConfig` and
 `defaultWidthRatios`. Config parsing and hot reload also repeat colour and
@@ -104,10 +104,10 @@ existing load and reload behaviour unchanged.
 ## Phase A2 — Share ICCCM protocol lookup
 
 **Priority:** High  
-**Files:** [main.go](../main.go) (`manageWindow`),
-[layout.go](../layout.go) (`focusWindow`),
-[wm_lifecycle.go](../wm_lifecycle.go) (`sendDeleteWindow`),
-[main_integration_test.go](../main_integration_test.go)
+**Files:** [main.go](../internal/wm/main.go) (`manageWindow`),
+[layout.go](../internal/wm/layout.go) (`focusWindow`),
+[wm_lifecycle.go](../internal/wm/wm_lifecycle.go) (`sendDeleteWindow`),
+[main_integration_test.go](../internal/wm/main_integration_test.go)
 
 These functions read the `WM_PROTOCOLS` property and scan its 32-bit atoms.
 `manageWindow` and `focusWindow` both look for `WM_TAKE_FOCUS`;
@@ -136,7 +136,7 @@ behaviour stay unchanged.
 ## Phase A3 — Graceful shutdown on termination
 
 **Priority:** Medium  
-**Files:** [main.go](../main.go), [wm_lifecycle.go](../wm_lifecycle.go),
+**Files:** [main.go](../internal/wm/main.go), [wm_lifecycle.go](../internal/wm/wm_lifecycle.go),
 [docker/entrypoint.sh](../docker/entrypoint.sh),
 [Dockerfile](../Dockerfile), [Makefile](../Makefile),
 [Docker documentation](docker.md)
@@ -172,9 +172,9 @@ not leave its managed child processes running.
 **Problem 1: two camera formulas.** The camera position is calculated in two
 places with two different formulas:
 
-- [`cameraXLocked`](../layout.go) uses
+- [`cameraXLocked`](../internal/wm/layout.go) uses
   `Gap + ribbonX(i) - (ScreenWidth/2 - windowOuterWidth(i)/2)`.
-- [`animateTo`](../wm_animation.go) uses
+- [`animateTo`](../internal/wm/wm_animation.go) uses
   `ribbonX(i) - (ScreenWidth/2 - windowStripWidth(i)/2)`.
 
 `windowStripWidth` is `windowOuterWidth + Gap`. Thus the animation target is
@@ -184,9 +184,9 @@ ribbon can move by this difference. Write a test that shows this before you
 change the code.
 
 **Problem 2: dead width state.** Production code writes `wm.WinWidth` in
-[`main.go`](../main.go) (`newWM`, RandR handler),
-[`config_reload.go`](../config_reload.go) (`applyConfig`), and
-[`layout.go`](../layout.go) (`CycleWidth`). Only `stripWidth` reads it, and
+[`main.go`](../internal/wm/main.go) (`newWM`, RandR handler),
+[`config_reload.go`](../internal/wm/config_reload.go) (`applyConfig`), and
+[`layout.go`](../internal/wm/layout.go) (`CycleWidth`). Only `stripWidth` reads it, and
 only tests call `stripWidth`. All real geometry uses the per-window helpers
 `windowWidth`, `windowOuterWidth`, and `windowStripWidth`.
 
@@ -195,13 +195,13 @@ selected preset.
 
 **Files:**
 
-- [layout.go](../layout.go): `cameraXLocked`, `computeWinWidth`,
+- [layout.go](../internal/wm/layout.go): `cameraXLocked`, `computeWinWidth`,
   `stripWidth`, `buttonBarHeight`.
-- [wm_animation.go](../wm_animation.go): `animateTo`.
-- [main.go](../main.go): `PapyrWM.WinWidth`, `newWM`, RandR handler.
-- [config_reload.go](../config_reload.go): `applyConfig`.
-- [main_test.go](../main_test.go) and
-  [mock_helpers_integration_test.go](../mock_helpers_integration_test.go):
+- [wm_animation.go](../internal/wm/wm_animation.go): `animateTo`.
+- [main.go](../internal/wm/main.go): `PapyrWM.WinWidth`, `newWM`, RandR handler.
+- [config_reload.go](../internal/wm/config_reload.go): `applyConfig`.
+- [main_test.go](../internal/wm/main_test.go) and
+  [mock_helpers_integration_test.go](../internal/wm/mock_helpers_integration_test.go):
   tests that set `wm.WinWidth` or call `stripWidth`/`computeWinWidth`.
 
 **Suggested code change:**
@@ -260,11 +260,11 @@ Go's JSON decoder ignores the old unknown key, so old config files still load.
 
 **Files:**
 
-- [config.go](../config.go): `ConfigKeys.ToggleWider` and its default.
-- [config_reload.go](../config_reload.go): the `ToggleWider` key binding in
+- [config.go](../internal/wm/config.go): `ConfigKeys.ToggleWider` and its default.
+- [config_reload.go](../internal/wm/config_reload.go): the `ToggleWider` key binding in
   `registerBindings`.
-- [layout.go](../layout.go): `ToggleWider` method.
-- [main_test.go](../main_test.go): `TestToggleWiderBackwardCompat` and the
+- [layout.go](../internal/wm/layout.go): `ToggleWider` method.
+- [main_test.go](../internal/wm/main_test.go): `TestToggleWiderBackwardCompat` and the
   default-key check.
 - [README.md](../README.md), [keyboard-mappings.md](keyboard-mappings.md),
   [cyclic-width.md](cyclic-width.md), [CHANGELOG.md](../CHANGELOG.md).

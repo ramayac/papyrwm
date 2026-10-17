@@ -18,7 +18,7 @@ ARG BUILD_TIME=unknown
 
 RUN CGO_ENABLED=0 go build \
     -ldflags "-X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}" \
-    -o /out/papyrwm .
+    -o /out/papyrwm ./cmd/papyrwm
 
 RUN CGO_ENABLED=0 go build \
     -o /out/papyr-mock ./cmd/papyr-mock
