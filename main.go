@@ -210,6 +210,7 @@ func main() {
 		"_NET_ACTIVE_WINDOW",
 		"_NET_CLIENT_LIST",
 		"_NET_WM_NAME",
+		"_NET_SUPPORTING_WM_CHECK",
 		"_NET_WM_STATE",
 		"_NET_WM_STATE_FULLSCREEN",
 		"_NET_FRAME_EXTENTS",
@@ -220,6 +221,12 @@ func main() {
 		"_NET_NUMBER_OF_DESKTOPS",
 	})
 	_ = ewmh.WmNameSet(X, X.RootWin(), "PapyrWM")
+	if check, err := xwindow.Generate(X); err == nil {
+		check.Create(X.RootWin(), -1, -1, 1, 1, 0)
+		_ = ewmh.SupportingWmCheckSet(X, X.RootWin(), check.Id)
+		_ = ewmh.SupportingWmCheckSet(X, check.Id, check.Id)
+		_ = ewmh.WmNameSet(X, check.Id, "PapyrWM")
+	}
 
 	// Set basic desktop properties.
 	_ = xproto.ChangeProperty(X.Conn(), xproto.PropModeReplace, X.RootWin(),
@@ -246,7 +253,7 @@ func main() {
 	// Listen for custom animation tick client messages on root window.
 	xevent.ClientMessageFun(func(X *xgbutil.XUtil, e xevent.ClientMessageEvent) {
 		if e.Type == wm.animTickAtom {
-			wm.Relayout()
+			wm.applyGeometry(false)
 		}
 	}).Connect(X, root.Id)
 
@@ -312,8 +319,14 @@ func main() {
 		if !wm.IsDragging || len(wm.Windows) <= 1 {
 			return
 		}
-		threshold := wm.stripWidth() / 2
 		deltaX := int(e.RootX) - wm.DragStartX
+		threshold := wm.windowStripWidth(wm.DragWinIdx) / 2
+		if deltaX > 0 && wm.DragWinIdx < len(wm.Windows)-1 {
+			threshold = wm.windowStripWidth(wm.DragWinIdx+1) / 2
+		}
+		if deltaX < 0 && wm.DragWinIdx > 0 {
+			threshold = wm.windowStripWidth(wm.DragWinIdx-1) / 2
+		}
 
 		if deltaX > threshold && wm.DragWinIdx < len(wm.Windows)-1 {
 			wm.swapWindows(wm.DragWinIdx, wm.DragWinIdx+1)
@@ -578,6 +591,20 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	}
 
 	if frame, err := wm.createFrame(winID, 0, 0, wm.windowWidth(insertAt), wm.windowHeight()); err == nil {
+		if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 {
+			frame.CanInput = hints.Input != 0
+		}
+		if wm.wmTakeFocusAtom != 0 {
+			cookie := xproto.GetProperty(wm.X.Conn(), false, winID, wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
+			if reply, err := cookie.Reply(); err == nil && reply != nil && reply.Format == 32 {
+				for i := 0; i+4 <= len(reply.Value); i += 4 {
+					if xproto.Atom(xgb.Get32(reply.Value[i:])) == wm.wmTakeFocusAtom {
+						frame.WantsTakeFocus = true
+						break
+					}
+				}
+			}
+		}
 		wm.Frames[winID] = frame
 		wm.frameToClient[frame.FrameID] = winID
 	} else {

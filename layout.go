@@ -56,7 +56,15 @@ func (wm *PapyrWM) windowWidth(idx int) int {
 // windowStripWidth returns the total on-screen width occupied by the window strip at idx,
 // including gaps and borders on both sides.
 func (wm *PapyrWM) windowStripWidth(idx int) int {
-	return wm.windowWidth(idx) + (wm.Cfg.Gap * 2) + (wm.Cfg.BorderWidth * 2)
+	return wm.windowOuterWidth(idx) + wm.Cfg.Gap
+}
+
+func (wm *PapyrWM) windowOuterWidth(idx int) int {
+	w := wm.windowWidth(idx)
+	if wm.frameForIndex(idx) != nil {
+		return w + buttonSize*2
+	}
+	return w + (wm.Cfg.BorderWidth * 2)
 }
 
 // ribbonX returns the cumulative X coordinate along the 1D ribbon prior to window idx.
@@ -138,9 +146,9 @@ func (wm *PapyrWM) cameraXLocked() int {
 	if len(wm.Windows) == 0 {
 		return 0
 	}
-	fw := wm.windowStripWidth(wm.FocusIdx)
+	fw := wm.windowOuterWidth(wm.FocusIdx)
 	fx := wm.ribbonX(wm.FocusIdx)
-	return fx - (wm.ScreenWidth/2 - fw/2)
+	return wm.Cfg.Gap + fx - (wm.ScreenWidth/2 - fw/2)
 }
 
 // windowScreenX returns the on-screen X coordinate for the window at the
@@ -177,12 +185,7 @@ func (wm *PapyrWM) findWindowIndexAt(rootX int16) int {
 	wmx := wm.cameraX()
 	for i := range wm.Windows {
 		screenX := wm.Cfg.Gap + wm.ribbonX(i) - wmx
-		w := wm.windowWidth(i)
-		// Account for the frame border on both sides when a frame exists.
-		// The frame extends buttonSize pixels beyond the client on each side.
-		if f := wm.frameForIndex(i); f != nil && !f.Minimized {
-			w += buttonSize * 2
-		}
+		w := wm.windowOuterWidth(i)
 		if int(rootX) >= screenX && int(rootX) <= screenX+w {
 			return i
 		}
@@ -199,23 +202,36 @@ func (wm *PapyrWM) focusWindow(winID xproto.Window) {
 	if wm.X == nil {
 		return
 	}
-	if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 && hints.Input != 0 {
+	canInput := true
+	wantsTakeFocus := false
+	if f, ok := wm.Frames[winID]; ok {
+		canInput = f.CanInput
+		wantsTakeFocus = f.WantsTakeFocus
+	} else {
+		if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 {
+			canInput = hints.Input != 0
+		}
+		if wm.wmTakeFocusAtom != 0 {
+			cookie := xproto.GetProperty(wm.X.Conn(), false, winID, wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
+			if reply, err := cookie.Reply(); err == nil && reply != nil && reply.Format == 32 {
+				for i := 0; i+4 <= len(reply.Value); i += 4 {
+					if xproto.Atom(xgb.Get32(reply.Value[i:])) == wm.wmTakeFocusAtom {
+						wantsTakeFocus = true
+						break
+					}
+				}
+			}
+		}
+	}
+
+	if canInput {
 		xwindow.New(wm.X, winID).Focus()
 	}
 
-	if wm.wmTakeFocusAtom != 0 {
-		cookie := xproto.GetProperty(wm.X.Conn(), false, winID, wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
-		if reply, err := cookie.Reply(); err == nil && reply != nil && reply.Format == 32 {
-			for i := 0; i+4 <= len(reply.Value); i += 4 {
-				if xproto.Atom(xgb.Get32(reply.Value[i:])) != wm.wmTakeFocusAtom {
-					continue
-				}
-				cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmTakeFocusAtom), int(xproto.TimeCurrentTime))
-				if err == nil {
-					_ = xproto.SendEvent(wm.X.Conn(), false, winID, xproto.EventMaskNoEvent, string(cm.Bytes()))
-				}
-				break
-			}
+	if wm.wmTakeFocusAtom != 0 && wantsTakeFocus {
+		cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmTakeFocusAtom), int(xproto.TimeCurrentTime))
+		if err == nil {
+			_ = xproto.SendEvent(wm.X.Conn(), false, winID, xproto.EventMaskNoEvent, string(cm.Bytes()))
 		}
 	}
 }
@@ -223,10 +239,17 @@ func (wm *PapyrWM) focusWindow(winID xproto.Window) {
 // Relayout recalculates and applies positions, sizes, and borders for all
 // windows asynchronously without blocking network roundtrips.
 func (wm *PapyrWM) Relayout() {
-	if wm.xDead.Load() || len(wm.Windows) == 0 || wm.X == nil {
+	if wm.xDead.Load() || wm.X == nil {
 		return
 	}
+	wm.applyGeometry(true)
+	wm.applyState()
+}
 
+func (wm *PapyrWM) applyGeometry(redraw bool) {
+	if len(wm.Windows) == 0 {
+		return
+	}
 	bbh := wm.buttonBarHeight()
 
 	for i, clientID := range wm.Windows {
@@ -257,15 +280,17 @@ func (wm *PapyrWM) Relayout() {
 			frameH := clientH + bbh*2
 			wm.resizeFrame(frame, screenX, screenY, frameW, frameH)
 
-			active := i == wm.FocusIdx
-			if active {
-				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
-					xproto.CwBackPixel, []uint32{wm.BorderActive})
-			} else {
-				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
-					xproto.CwBackPixel, []uint32{wm.BorderInactive})
+			if redraw {
+				active := i == wm.FocusIdx
+				if active {
+					_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
+						xproto.CwBackPixel, []uint32{wm.BorderActive})
+				} else {
+					_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
+						xproto.CwBackPixel, []uint32{wm.BorderInactive})
+				}
+				wm.redrawFrame(frame, active, frameW, frameH)
 			}
-			wm.redrawFrame(frame, active, frameW, frameH)
 
 			if frame.Minimized {
 				frame.ignoreUnmap++
@@ -290,6 +315,9 @@ func (wm *PapyrWM) Relayout() {
 		}
 	}
 
+}
+
+func (wm *PapyrWM) applyState() {
 	_ = ewmh.ClientListSet(wm.X, wm.Windows)
 	if wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) {
 		_ = ewmh.ActiveWindowSet(wm.X, wm.Windows[wm.FocusIdx])
@@ -316,37 +344,15 @@ func (wm *PapyrWM) setEWMHDesktopHints() {
 		return
 	}
 	// _NET_DESKTOP_VIEWPORT: current viewport (x, y) on desktop 0.
-	if wm.netDesktopViewportAtom != 0 {
-		vp := make([]byte, 8)
-		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, wm.X.RootWin(),
-			wm.netDesktopViewportAtom, xproto.AtomCardinal, 32, 2, vp)
-	}
-
-	// _NET_WORKAREA: usable screen area (full screen for now — no panels).
-	if wm.netWorkareaAtom != 0 {
-		wa := []uint32{0, 0, uint32(wm.ScreenWidth), uint32(wm.ScreenHeight)}
-		waBytes := make([]byte, 16)
-		for i, v := range wa {
-			waBytes[i*4] = byte(v)
-			waBytes[i*4+1] = byte(v >> 8)
-			waBytes[i*4+2] = byte(v >> 16)
-			waBytes[i*4+3] = byte(v >> 24)
-		}
-		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, wm.X.RootWin(),
-			wm.netWorkareaAtom, xproto.AtomCardinal, 32, 4, waBytes)
-	}
-
-	// _NET_DESKTOP_GEOMETRY: total desktop geometry.
-	if wm.netDesktopGeometryAtom != 0 {
-		dg := []uint32{uint32(wm.ScreenWidth), uint32(wm.ScreenHeight)}
-		dgBytes := make([]byte, 8)
-		for i, v := range dg {
-			dgBytes[i*4] = byte(v)
-			dgBytes[i*4+1] = byte(v >> 8)
-			dgBytes[i*4+2] = byte(v >> 16)
-			dgBytes[i*4+3] = byte(v >> 24)
-		}
-		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, wm.X.RootWin(),
-			wm.netDesktopGeometryAtom, xproto.AtomCardinal, 32, 2, dgBytes)
-	}
+	_ = ewmh.DesktopViewportSet(wm.X, []ewmh.DesktopViewport{{X: 0, Y: 0}})
+	_ = ewmh.WorkareaSet(wm.X, []ewmh.Workarea{{
+		X:      0,
+		Y:      0,
+		Width:  uint(wm.ScreenWidth),
+		Height: uint(wm.ScreenHeight),
+	}})
+	_ = ewmh.DesktopGeometrySet(wm.X, &ewmh.DesktopGeometry{
+		Width:  wm.ScreenWidth,
+		Height: wm.ScreenHeight,
+	})
 }

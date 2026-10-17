@@ -22,6 +22,9 @@ screen-width ratios in a loop for the currently focused window.
 
 After 75%, the cycle wraps back to 25%.
 
+> The values above are content widths. Framed outer width is content + 16px
+> (`2 × buttonSize`), and ribbon strip width is `outer + gap`.
+
 ## Keybindings
 
 | Shortcut | Action |

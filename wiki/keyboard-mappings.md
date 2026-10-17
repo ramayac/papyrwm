@@ -114,8 +114,9 @@ Hold `Super`, click a window, and drag left or right. When you cross the
 midpoint of an adjacent window's strip, the windows swap positions. Release
 to confirm.
 
-The drag threshold is `stripWidth / 2` — you need to drag past half the
-width of the adjacent window's strip to trigger a swap.
+The drag threshold is dynamic: half of the adjacent window's current strip
+width. This keeps swap behavior consistent when windows have different width
+ratios.
 
 ---
 
