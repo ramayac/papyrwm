@@ -161,6 +161,7 @@ PapyrWM/
     ├── minimap.md
     ├── original-idea.md
     ├── paperwm-concepts.md
+    ├── retro-ui-plan.md
     ├── wontdo.md
     └── workspaces_plan.md
 ```

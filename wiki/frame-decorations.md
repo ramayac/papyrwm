@@ -4,6 +4,11 @@ Add retro Windows 2.x / ratpoison-style window decorations with native X11-drawn
 
 > **Related:** [`colors.md`](colors.md) — colour theming · [`keyboard-mappings.md`](keyboard-mappings.md) — button actions · [`margins.md`](margins.md) — border & gap layout · [`lessons.md`](lessons.md) — CopyPlane depth bug, sub-windows vs direct drawing · [`fixplan.md`](fixplan.md) — reparenting integration plan
 
+> **Proposed evolution:** [Retro UI plan](retro-ui-plan.md) describes opt-in
+> Windows 3.1 and Window Maker-inspired presets with title bars and beveled
+> controls. The current no-title-bar design below remains the default; the
+> proposed theme settings are not implemented yet.
+
 ## Resolved Decisions
 
 - **No title bar** — placeholder structure only, title bar height = 0
