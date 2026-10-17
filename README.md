@@ -239,6 +239,9 @@ make test-integration
 # Run config matrix integration tests
 make test-matrix
 
+# Run reduced matrix for quick CI-style checks
+make test-matrix-ci
+
 # Run config matrix tests and dump screenshots to test-artifacts/screenshots
 make test-matrix-artifacts
 
@@ -252,9 +255,11 @@ make cover-html
 
 - `make test-matrix` runs `TestIntegration_ConfigMatrix` across checked-in config files in
   [`testdata/config-matrix/`](/mnt/plex_media/git/papyrwm/testdata/config-matrix).
-- `make test-matrix-artifacts` captures root-window screenshots per matrix case under
+- `make test-matrix-ci` runs a reduced subset for faster CI feedback.
+- `make test-matrix-artifacts` captures root-window screenshots plus full-ribbon panorama screenshots under
   `test-artifacts/screenshots`.
 - `PAPYRWM_TEST_DUMP_SCREENSHOTS=1` forces screenshot capture even on passing tests.
+- `PAPYRWM_TEST_DUMP_PANORAMA=1` forces full-ribbon panorama capture even on passing tests.
 - `PAPYRWM_TEST_ARTIFACT_DIR=/path` overrides artifact output directory.
 - `PAPYRWM_CONFIG_PATH=/path/to/config.json` overrides the runtime config path
   (used by matrix tests and useful for local CLI-driven config experiments).
