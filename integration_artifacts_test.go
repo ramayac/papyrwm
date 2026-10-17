@@ -26,22 +26,6 @@ func screenshotOnExit(t *testing.T, X *xgbutil.XUtil, label string) func() {
 		if !always && !t.Failed() {
 			return
 		}
-
-		func panoramaOnExit(t *testing.T, X *xgbutil.XUtil, wm *PapyrWM, label string) func() {
-			t.Helper()
-			return func() {
-				always := os.Getenv("PAPYRWM_TEST_DUMP_PANORAMA") == "1"
-				if !always && !t.Failed() {
-					return
-				}
-				path, err := dumpRibbonPanorama(X, wm, label)
-				if err != nil {
-					t.Logf("panorama capture failed (%s): %v", label, err)
-					return
-				}
-				t.Logf("panorama saved: %s", path)
-			}
-		}
 		path, err := dumpRootScreenshot(X, label)
 		if err != nil {
 			t.Logf("screenshot capture failed (%s): %v", label, err)
@@ -51,160 +35,134 @@ func screenshotOnExit(t *testing.T, X *xgbutil.XUtil, label string) func() {
 	}
 }
 
+func panoramaOnExit(t *testing.T, X *xgbutil.XUtil, wm *PapyrWM, label string) func() {
+	t.Helper()
+	return func() {
+		always := os.Getenv("PAPYRWM_TEST_DUMP_PANORAMA") == "1"
+		if !always && !t.Failed() {
+			return
+		}
+		path, err := dumpRibbonPanorama(X, wm, label)
+		if err != nil {
+			t.Logf("panorama capture failed (%s): %v", label, err)
+			return
+		}
+		t.Logf("panorama saved: %s", path)
+	}
+}
+
 func dumpRootScreenshot(X *xgbutil.XUtil, label string) (string, error) {
 	root := X.RootWin()
 	geom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(root)).Reply()
 	if err != nil {
 		return "", fmt.Errorf("get root geometry: %w", err)
 	}
-
-	func dumpRibbonPanorama(X *xgbutil.XUtil, wm *PapyrWM, label string) (string, error) {
-		if wm == nil || len(wm.Windows) == 0 {
-			return "", fmt.Errorf("no managed windows for panorama")
-		}
-		height := wm.windowHeight()
-		if height <= 0 {
-			return "", fmt.Errorf("invalid panorama height: %d", height)
-		}
-
-		type snap struct {
-			img image.Image
-			w   int
-		}
-		snaps := make([]snap, 0, len(wm.Windows))
-		totalWidth := 0
-		for i, winID := range wm.Windows {
-			geom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(winID)).Reply()
-			if err != nil {
-				return "", fmt.Errorf("get geometry for window %d: %w", i, err)
-			}
-			w, h := int(geom.Width), int(geom.Height)
-			if w <= 0 || h <= 0 {
-				return "", fmt.Errorf("invalid geometry for window %d: %dx%d", i, w, h)
-			}
-			reply, err := xproto.GetImage(
-				X.Conn(),
-				xproto.ImageFormatZPixmap,
-				xproto.Drawable(winID),
-				0,
-				0,
-				geom.Width,
-				geom.Height,
-				0xffffffff,
-			).Reply()
-			if err != nil {
-				return "", fmt.Errorf("get image for window %d: %w", i, err)
-			}
-			winImg, err := zPixmapToImage(reply.Data, w, h)
-			if err != nil {
-				return "", fmt.Errorf("decode window %d image: %w", i, err)
-			}
-			snaps = append(snaps, snap{img: winImg, w: w})
-			totalWidth += w
-		}
-
-		pano := image.NewRGBA(image.Rect(0, 0, totalWidth, height))
-		xOff := 0
-		for _, s := range snaps {
-			draw.Draw(pano, image.Rect(xOff, 0, xOff+s.w, height), s.img, image.Point{}, draw.Src)
-			xOff += s.w
-		}
-
-		sanitized := sanitizeArtifactLabel(label)
-		dir := os.Getenv("PAPYRWM_TEST_ARTIFACT_DIR")
-		if dir == "" {
-			dir = filepath.Join("test-artifacts", "screenshots")
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return "", fmt.Errorf("mkdir %s: %w", dir, err)
-		}
-		path := filepath.Join(dir, sanitized+"-panorama.png")
-		f, err := os.Create(path)
-		if err != nil {
-			return "", fmt.Errorf("create %s: %w", path, err)
-		}
-		defer f.Close()
-		if err := png.Encode(f, pano); err != nil {
-			return "", fmt.Errorf("png encode: %w", err)
-		}
-		return path, nil
-	}
-
-	func zPixmapToImage(data []byte, w, h int) (*image.RGBA, error) {
-		pixels := w * h
-		if pixels == 0 {
-			return nil, fmt.Errorf("empty image")
-		}
-		bpp := len(data) / pixels
-		if bpp < 3 {
-			return nil, fmt.Errorf("unsupported pixel format bpp=%d", bpp)
-		}
-		img := image.NewRGBA(image.Rect(0, 0, w, h))
-		for i := 0; i < pixels; i++ {
-			off := i * bpp
-			b := data[off]
-			g := data[off+1]
-			r := data[off+2]
-			a := byte(0xff)
-			if bpp >= 4 {
-				a = data[off+3]
-				if a == 0 {
-					a = 0xff
-				}
-			}
-			x := i % w
-			y := i / w
-			img.SetRGBA(x, y, color.RGBA{R: r, G: g, B: b, A: a})
-		}
-		return img, nil
-	}
-	if geom.Width == 0 || geom.Height == 0 {
-		return "", fmt.Errorf("invalid root geometry %dx%d", geom.Width, geom.Height)
-	}
-
 	reply, err := xproto.GetImage(
 		X.Conn(),
 		xproto.ImageFormatZPixmap,
 		xproto.Drawable(root),
-		0,
-		0,
-		geom.Width,
-		geom.Height,
-		0xffffffff,
+		0, 0, geom.Width, geom.Height, 0xffffffff,
 	).Reply()
 	if err != nil {
 		return "", fmt.Errorf("get image: %w", err)
 	}
+	img, err := zPixmapToImage(reply.Data, int(geom.Width), int(geom.Height))
+	if err != nil {
+		return "", err
+	}
+	return writeArtifactPNG(img, sanitizeArtifactLabel(label)+".png")
+}
 
-	w, h := int(geom.Width), int(geom.Height)
+// dumpRibbonPanorama stitches the "real strip" view: for each ribbon index,
+// we focus that window, capture the actual viewport, then crop just that strip.
+func dumpRibbonPanorama(X *xgbutil.XUtil, wm *PapyrWM, label string) (string, error) {
+	if wm == nil || len(wm.Windows) == 0 {
+		return "", fmt.Errorf("no managed windows for panorama")
+	}
+	rootGeom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(X.RootWin())).Reply()
+	if err != nil {
+		return "", fmt.Errorf("get root geometry: %w", err)
+	}
+	w, h := int(rootGeom.Width), int(rootGeom.Height)
+	if w <= 0 || h <= 0 {
+		return "", fmt.Errorf("invalid root geometry %dx%d", w, h)
+	}
+
+	totalWidth := 0
+	for i := range wm.Windows {
+		totalWidth += wm.windowOuterWidth(i)
+	}
+	if totalWidth <= 0 {
+		return "", fmt.Errorf("invalid ribbon width: %d", totalWidth)
+	}
+
+	pano := image.NewRGBA(image.Rect(0, 0, totalWidth, h))
+	origFocus := wm.FocusIdx
+	xOff := 0
+	for i := range wm.Windows {
+		wm.FocusIdx = i
+		wm.Relayout()
+
+		reply, err := xproto.GetImage(
+			X.Conn(),
+			xproto.ImageFormatZPixmap,
+			xproto.Drawable(X.RootWin()),
+			0, 0, rootGeom.Width, rootGeom.Height, 0xffffffff,
+		).Reply()
+		if err != nil {
+			wm.FocusIdx = origFocus
+			wm.Relayout()
+			return "", fmt.Errorf("get root image at focus %d: %w", i, err)
+		}
+		img, err := zPixmapToImage(reply.Data, w, h)
+		if err != nil {
+			wm.FocusIdx = origFocus
+			wm.Relayout()
+			return "", fmt.Errorf("decode root image at focus %d: %w", i, err)
+		}
+
+		stripW := wm.windowOuterWidth(i)
+		srcX := wm.windowScreenX(i)
+		if srcX < 0 || srcX+stripW > w {
+			wm.FocusIdx = origFocus
+			wm.Relayout()
+			return "", fmt.Errorf("strip crop out of bounds at focus %d: x=%d w=%d rootW=%d", i, srcX, stripW, w)
+		}
+
+		draw.Draw(pano, image.Rect(xOff, 0, xOff+stripW, h), img, image.Point{X: srcX, Y: 0}, draw.Src)
+		xOff += stripW
+	}
+	wm.FocusIdx = origFocus
+	wm.Relayout()
+
+	return writeArtifactPNG(pano, sanitizeArtifactLabel(label)+"-panorama.png")
+}
+
+func zPixmapToImage(data []byte, w, h int) (*image.RGBA, error) {
 	pixels := w * h
 	if pixels == 0 {
-		return "", fmt.Errorf("empty image")
+		return nil, fmt.Errorf("empty image")
 	}
-	bpp := len(reply.Data) / pixels
+	bpp := len(data) / pixels
 	if bpp < 3 {
-		return "", fmt.Errorf("unsupported pixel format bpp=%d", bpp)
+		return nil, fmt.Errorf("unsupported pixel format bpp=%d", bpp)
 	}
-
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for i := 0; i < pixels; i++ {
 		off := i * bpp
-		b := reply.Data[off]
-		g := reply.Data[off+1]
-		r := reply.Data[off+2]
+		b, g, r := data[off], data[off+1], data[off+2]
 		a := byte(0xff)
-		if bpp >= 4 {
-			a = reply.Data[off+3]
-			if a == 0 {
-				a = 0xff
-			}
+		if bpp >= 4 && data[off+3] != 0 {
+			a = data[off+3]
 		}
 		x := i % w
 		y := i / w
 		img.SetRGBA(x, y, color.RGBA{R: r, G: g, B: b, A: a})
 	}
+	return img, nil
+}
 
-	sanitized := sanitizeArtifactLabel(label)
+func writeArtifactPNG(img image.Image, fileName string) (string, error) {
 	dir := os.Getenv("PAPYRWM_TEST_ARTIFACT_DIR")
 	if dir == "" {
 		dir = filepath.Join("test-artifacts", "screenshots")
@@ -212,7 +170,7 @@ func dumpRootScreenshot(X *xgbutil.XUtil, label string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("mkdir %s: %w", dir, err)
 	}
-	path := filepath.Join(dir, sanitized+".png")
+	path := filepath.Join(dir, fileName)
 	f, err := os.Create(path)
 	if err != nil {
 		return "", fmt.Errorf("create %s: %w", path, err)
