@@ -103,16 +103,24 @@ func configDir() string {
 	return d
 }
 
+func configPath() string {
+	if p := os.Getenv("PAPYRWM_CONFIG_PATH"); p != "" {
+		return p
+	}
+	return filepath.Join(configDir(), "config.json")
+}
+
 // loadConfig reads config.json from the config directory, creating a default
 // config.json with user-only permissions (0600) if missing, or falling back to DefaultConfig if invalid.
 func loadConfig() Config {
 	cfg := DefaultConfig()
-	configPath := filepath.Join(configDir(), "config.json")
-	data, err := os.ReadFile(configPath)
+	cfgPath := configPath()
+	_ = os.MkdirAll(filepath.Dir(cfgPath), 0700)
+	data, err := os.ReadFile(cfgPath)
 	if err != nil {
 		log.Println("No config.json found — creating default configuration.")
 		if defaultData, err := json.MarshalIndent(cfg, "", "  "); err == nil {
-			_ = os.WriteFile(configPath, defaultData, 0600)
+			_ = os.WriteFile(cfgPath, defaultData, 0600)
 		}
 		return cfg
 	}
@@ -128,8 +136,8 @@ func loadConfig() Config {
 }
 
 func reloadConfig() (Config, error) {
-	configPath := filepath.Join(configDir(), "config.json")
-	data, err := os.ReadFile(configPath)
+	cfgPath := configPath()
+	data, err := os.ReadFile(cfgPath)
 	if err != nil {
 		return Config{}, err
 	}

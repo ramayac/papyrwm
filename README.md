@@ -236,11 +236,28 @@ make lint
 # Run integration tests (needs Xvfb)
 make test-integration
 
+# Run config matrix integration tests
+make test-matrix
+
+# Run config matrix tests and dump screenshots to test-artifacts/screenshots
+make test-matrix-artifacts
+
 # Coverage reports
 make coverage
 make cover-integration
 make cover-html
 ```
+
+### Integration test artifacts and config matrix
+
+- `make test-matrix` runs `TestIntegration_ConfigMatrix` across checked-in config files in
+  [`testdata/config-matrix/`](/mnt/plex_media/git/papyrwm/testdata/config-matrix).
+- `make test-matrix-artifacts` captures root-window screenshots per matrix case under
+  `test-artifacts/screenshots`.
+- `PAPYRWM_TEST_DUMP_SCREENSHOTS=1` forces screenshot capture even on passing tests.
+- `PAPYRWM_TEST_ARTIFACT_DIR=/path` overrides artifact output directory.
+- `PAPYRWM_CONFIG_PATH=/path/to/config.json` overrides the runtime config path
+  (used by matrix tests and useful for local CLI-driven config experiments).
 
 ### Project structure
 

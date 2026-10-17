@@ -28,6 +28,17 @@ jobs:
       - name: Run integration tests
         run: go test -v -count=1 -tags=integration -timeout=60s ./...
 
+      - name: Run config matrix integration tests (with screenshots)
+        run: make test-matrix-artifacts
+
+      - name: Upload integration screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-screenshots
+          path: test-artifacts/screenshots
+          if-no-files-found: ignore
+
       - name: Build
         run: go build -o bin/papyrwm .
 
