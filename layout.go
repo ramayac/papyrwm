@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil/ewmh"
 	"github.com/jezek/xgbutil/icccm"
@@ -76,13 +75,6 @@ func (wm *PapyrWM) ribbonX(idx int) int {
 	return x
 }
 
-// computeWinWidth returns the window width based on the global active preset ratio.
-func (wm *PapyrWM) computeWinWidth() int {
-	ratios := wm.widthRatios()
-	ratioIdx := wm.widthRatioIdx % len(ratios)
-	return int(float64(wm.ScreenWidth)*ratios[ratioIdx]) - (wm.Cfg.Gap * 2)
-}
-
 // CycleWidth advances through the preset width ratios for the focused window
 // and animates the camera to keep the focused window centered.
 func (wm *PapyrWM) CycleWidth() {
@@ -102,14 +94,7 @@ func (wm *PapyrWM) CycleWidth() {
 		wm.widthRatioIdx = (wm.widthRatioIdx + 1) % len(ratios)
 	}
 
-	wm.WinWidth = wm.computeWinWidth()
 	wm.animateTo(wm.FocusIdx)
-}
-
-// ToggleWider is retained for backward compatibility (config key
-// "toggle_wider"). It delegates to CycleWidth.
-func (wm *PapyrWM) ToggleWider() {
-	wm.CycleWidth()
 }
 
 // currentWidthRatio returns the ratio value for the focused window preset.
@@ -123,10 +108,8 @@ func (wm *PapyrWM) currentWidthRatio() float64 {
 // Layout (pure math helpers)
 // ---------------------------------------------------------------------------
 
-// stripWidth returns the total on-screen width occupied by one default window strip,
-// including gaps and borders on both sides.
-func (wm *PapyrWM) stripWidth() int {
-	return wm.WinWidth + (wm.Cfg.Gap * 2) + (wm.Cfg.BorderWidth * 2)
+func (wm *PapyrWM) cameraTarget(idx int) int {
+	return wm.Cfg.Gap + wm.ribbonX(idx) - (wm.ScreenWidth/2 - wm.windowOuterWidth(idx)/2)
 }
 
 // cameraX returns the pixel offset of the "camera" such that the focused
@@ -146,9 +129,7 @@ func (wm *PapyrWM) cameraXLocked() int {
 	if len(wm.Windows) == 0 {
 		return 0
 	}
-	fw := wm.windowOuterWidth(wm.FocusIdx)
-	fx := wm.ribbonX(wm.FocusIdx)
-	return wm.Cfg.Gap + fx - (wm.ScreenWidth/2 - fw/2)
+	return wm.cameraTarget(wm.FocusIdx)
 }
 
 // windowScreenX returns the on-screen X coordinate for the window at the
@@ -162,15 +143,10 @@ func (wm *PapyrWM) windowScreenY() int {
 	return wm.Cfg.Gap
 }
 
-// buttonBarHeight returns the height of one button row (top or bottom).
-func (wm *PapyrWM) buttonBarHeight() int {
-	return buttonSize
-}
-
 // windowHeight returns the available height for windows (screen minus
 // vertical gaps, borders, and button bars).
 func (wm *PapyrWM) windowHeight() int {
-	return wm.ScreenHeight - (wm.Cfg.Gap * 2) - (wm.Cfg.BorderWidth * 2) - (wm.buttonBarHeight() * 2)
+	return wm.ScreenHeight - (wm.Cfg.Gap * 2) - (wm.Cfg.BorderWidth * 2) - (buttonSize * 2)
 }
 
 // findWindowIndexAt returns the ribbon index of the window at rootX, or -1.
@@ -211,17 +187,7 @@ func (wm *PapyrWM) focusWindow(winID xproto.Window) {
 		if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 {
 			canInput = hints.Input != 0
 		}
-		if wm.wmTakeFocusAtom != 0 {
-			cookie := xproto.GetProperty(wm.X.Conn(), false, winID, wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
-			if reply, err := cookie.Reply(); err == nil && reply != nil && reply.Format == 32 {
-				for i := 0; i+4 <= len(reply.Value); i += 4 {
-					if xproto.Atom(xgb.Get32(reply.Value[i:])) == wm.wmTakeFocusAtom {
-						wantsTakeFocus = true
-						break
-					}
-				}
-			}
-		}
+		wantsTakeFocus = wm.supportsWMProtocol(winID, wm.wmTakeFocusAtom)
 	}
 
 	if canInput {
@@ -250,7 +216,7 @@ func (wm *PapyrWM) applyGeometry(redraw bool) {
 	if len(wm.Windows) == 0 {
 		return
 	}
-	bbh := wm.buttonBarHeight()
+	bbh := buttonSize
 
 	for i, clientID := range wm.Windows {
 		// Fullscreen window: fill entire screen with no frame/gap/border.

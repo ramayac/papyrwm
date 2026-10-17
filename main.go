@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/jezek/xgb"
@@ -43,7 +45,6 @@ type PapyrWM struct {
 	FocusIdx               int
 	ScreenWidth            int
 	ScreenHeight           int
-	WinWidth               int
 	widthRatioIdx          int // default index into defaultWidthRatios (0=25%, 1=33%, 2=50%, 3=75%)
 	winWidthRatioIdx       map[xproto.Window]int
 	pendingRestoredWindows []SavedWindow
@@ -280,7 +281,6 @@ func main() {
 				wm.debugf("RandR: screen change %dx%d → %dx%d", wm.ScreenWidth, wm.ScreenHeight, newW, newH)
 				wm.ScreenWidth = newW
 				wm.ScreenHeight = newH
-				wm.WinWidth = wm.computeWinWidth()
 				wm.Relayout()
 			}
 		}
@@ -384,6 +384,8 @@ func main() {
 	} else {
 		wm.ipcServer = s
 	}
+	stopSignalHandlers := wm.installSignalShutdown()
+	defer stopSignalHandlers()
 
 	log.Println("PapyrWM running...")
 	wm.debugf("Event loop: entering xevent.Main (blocking)")
@@ -394,6 +396,32 @@ func main() {
 	wm.xDead.Store(true)
 	wm.debugf("Event loop: xevent.Main returned — X connection closed")
 	log.Println("X connection closed — shutting down.")
+}
+
+func (wm *PapyrWM) installSignalShutdown() func() {
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		sig, ok := <-sigCh
+		if !ok {
+			return
+		}
+		wm.debugf("Signal: received %s, requesting graceful quit on event loop", sig)
+		log.Printf("Received %s — requesting graceful shutdown", sig)
+		if ok, errMsg := wm.postIPCCommand("quit"); !ok {
+			wm.debugf("Signal: quit request failed: %s", errMsg)
+			log.Printf("Graceful shutdown request failed: %s", errMsg)
+		}
+	}()
+
+	return func() {
+		signal.Stop(sigCh)
+		close(sigCh)
+		<-done
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -594,17 +622,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 {
 			frame.CanInput = hints.Input != 0
 		}
-		if wm.wmTakeFocusAtom != 0 {
-			cookie := xproto.GetProperty(wm.X.Conn(), false, winID, wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
-			if reply, err := cookie.Reply(); err == nil && reply != nil && reply.Format == 32 {
-				for i := 0; i+4 <= len(reply.Value); i += 4 {
-					if xproto.Atom(xgb.Get32(reply.Value[i:])) == wm.wmTakeFocusAtom {
-						frame.WantsTakeFocus = true
-						break
-					}
-				}
-			}
-		}
+		frame.WantsTakeFocus = wm.supportsWMProtocol(winID, wm.wmTakeFocusAtom)
 		wm.Frames[winID] = frame
 		wm.frameToClient[frame.FrameID] = winID
 	} else {
@@ -861,7 +879,6 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 		Frames:            make(map[xproto.Window]*Frame),
 		frameToClient:     make(map[xproto.Window]xproto.Window),
 	}
-	wm.WinWidth = wm.computeWinWidth()
 	wm.publishIPCSnapshot()
 	return wm
 }

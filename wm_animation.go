@@ -43,7 +43,7 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 		return
 	}
 
-	targetCam := float64(wm.ribbonX(targetIdx) - (wm.ScreenWidth/2 - wm.windowStripWidth(targetIdx)/2))
+	targetCam := float64(wm.cameraTarget(targetIdx))
 
 	wm.animMu.Lock()
 	currentCam := float64(wm.cameraXLocked())

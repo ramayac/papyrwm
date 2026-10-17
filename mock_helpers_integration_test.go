@@ -283,7 +283,6 @@ func TestIntegration_MockRibbonOrder(t *testing.T) {
 		BorderInactive: 0x996515,
 		Windows:        orderedWins,
 	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
 
 	// Layout and position them
 	wm.Relayout()

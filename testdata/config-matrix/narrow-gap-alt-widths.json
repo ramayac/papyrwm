@@ -9,11 +9,9 @@
     "focus_left": "Mod4-Left",
     "focus_right": "Mod4-Right",
     "cycle_width": "Mod4-w",
-    "toggle_wider": "Mod4-f",
     "save_session": "Mod4-Shift-s",
     "quit": "Mod4-Shift-q",
     "clear_session": "Mod4-Shift-Delete",
     "close_window": "Mod4-Shift-c"
   }
 }
-

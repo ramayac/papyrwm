@@ -30,36 +30,12 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	if _, err := parseHexColour(newCfg.Colors.BorderInactive); err != nil {
 		return fmt.Errorf("invalid colours.border_inactive: %w", err)
 	}
-	for i, r := range newCfg.WidthRatios {
-		if r <= 0.0 || r > 1.0 {
-			return fmt.Errorf("invalid width_ratios[%d]=%.2f — must be in (0.0, 1.0]", i, r)
-		}
-	}
-	if len(newCfg.WidthRatios) == 0 {
-		newCfg.WidthRatios = append([]float64(nil), defaultWidthRatios...)
+	fillConfigDefaults(&newCfg)
+	if err := validateWidthRatios(newCfg.WidthRatios); err != nil {
+		return err
 	}
 	if newCfg.AnimationDurationMs < 0 || newCfg.AnimationDurationMs > 5000 {
 		return fmt.Errorf("animation_duration_ms out of range [0, 5000]")
-	}
-
-	// Preserve defaults for empty mouse bindings.
-	if newCfg.Mouse.ScrollRight == "" {
-		newCfg.Mouse.ScrollRight = "Mod4-5"
-	}
-	if newCfg.Mouse.ScrollLeft == "" {
-		newCfg.Mouse.ScrollLeft = "Mod4-4"
-	}
-	if newCfg.Mouse.DragReorder == "" {
-		newCfg.Mouse.DragReorder = "Mod4-1"
-	}
-	if newCfg.Mouse.ClickToFocus == "" {
-		newCfg.Mouse.ClickToFocus = "1"
-	}
-	if len(newCfg.Runners) == 0 {
-		newCfg.Runners = []string{"dmenu_run", "rofi -show run", "wofi --show drun"}
-	}
-	if len(newCfg.Terminals) == 0 {
-		newCfg.Terminals = []string{"konsole", "st", "alacritty", "xterm"}
 	}
 
 	// Phase 2: Check if keybindings changed (requires re-grab).
@@ -92,7 +68,6 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 		wm.registerBindings()
 	}
 
-	wm.WinWidth = wm.computeWinWidth()
 	wm.setupRootBackground()
 	wm.Relayout()
 
@@ -146,11 +121,6 @@ func (wm *PapyrWM) registerBindings() {
 		wm.debugf("Key: FocusRight (%s)", cfg.Keys.FocusRight)
 		wm.ScrollRight()
 	}).Connect(wm.X, root, cfg.Keys.FocusRight, true)
-
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: ToggleWider (deprecated) → CycleWidth")
-		wm.CycleWidth()
-	}).Connect(wm.X, root, cfg.Keys.ToggleWider, true)
 
 	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: CycleWidth (%s)", cfg.Keys.CycleWidth)

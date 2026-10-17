@@ -112,7 +112,6 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
     "focus_left": "Mod4-h",
     "focus_right": "Mod4-l",
     "cycle_width": "Mod4-w",
-    "toggle_wider": "Mod4-f",
     "save_session": "Mod4-Shift-s",
     "quit": "Mod4-Shift-q",
     "clear_session": "Mod4-Shift-Delete",
@@ -294,7 +293,7 @@ PapyrWM/
 
 ## Requirements
 
-- **Go** 1.26+
+- **Go** 1.27+
 - **X11** server (Xorg or Xephyr for testing)
 - **Optional:** `dmenu`, `rofi`, or `wofi` for application runner
 - **Optional:** `feh` (or `nitrogen`/`hsetroot`) for wallpaper
