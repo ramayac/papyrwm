@@ -2,11 +2,11 @@
 
 **Feature:** Window border and background colour configuration  
 **Implemented:** day one  
-**Files:** `config.go`, `main.go`
+**Files:** [config.go](../internal/wm/config.go), [theme.go](../internal/wm/theme.go), [main.go](../internal/wm/main.go)
 
 ## Overview
 
-PapyrWM uses three colours: a solid **background** fill for the root window,
+PapyrWM retains three legacy/root colours: a solid **background** fill for the root window,
 an **active border** colour for the focused window, and an **inactive border**
 colour for all other windows. Colours are specified as exactly 6-digit hex
 strings, with an optional leading `#`.
@@ -62,9 +62,9 @@ The window with input focus gets the `border_active` colour. This is your
 visual anchor — look for the gold (or your custom) border to know which
 window will receive keystrokes.
 
-With frame decorations (see [`frame-decorations.md`](frame-decorations.md)), the entire
-frame background is painted with the active colour, and the button
-icons/checkerboard texture are drawn on top in the `background` colour.
+With explicit `papyr` decorations (see [frame-decorations.md](frame-decorations.md)),
+the surround uses the active colour with checkerboard/icons in the background
+colour. The default `win31` theme uses its own palette below.
 
 ### Unfocused windows
 
@@ -72,8 +72,40 @@ All other tiled windows get the `border_inactive` colour. The default is a
 dimmer shade of gold (`996515` vs `FFD700`) so the active/inactive
 distinction is clear but not harsh.
 
-With frame decorations, unfocused frames use the inactive colour as their
-background.
+With `papyr` decorations, unfocused frames use the inactive colour. These
+legacy border settings also apply to unframed fallback windows.
+
+## Windows 3.11 decoration palette
+
+`win31` is the default even when `appearance` is omitted. It supplies:
+
+| `appearance.colors` key | Default | Use |
+|---|---|---|
+| `face` | `C0C0C0` | Surround and buttons |
+| `highlight` | `FFFFFF` | Raised top/left edges |
+| `shadow` | `808080` | Raised bottom/right edges |
+| `outline` | `000000` | Outer outline and button glyphs |
+| `title_active` | `000080` | Focused caption |
+| `title_inactive` | `808080` | Unfocused caption |
+| `text_active` | `FFFFFF` | Focused title |
+| `text_inactive` | `C0C0C0` | Unfocused title |
+
+```json
+{
+  "appearance": {
+    "theme": "win31",
+    "colors": {"title_active": "000080", "face": "C0C0C0"}
+  },
+  "colors": {"background": "008080"}
+}
+```
+
+Resolution is preset first, then non-empty appearance color overrides. Empty
+values retain the preset; invalid non-empty values are errors. The same hex
+parser and opaque alpha apply. These roles do not alter the legacy `papyr`
+renderer. `colors.background` always controls the root; no theme automatically
+changes it or rewrites application/toolkit settings. Existing
+`border_active`/`border_inactive` do not override retro captions.
 
 ## Design decisions
 

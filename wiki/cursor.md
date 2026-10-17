@@ -130,3 +130,12 @@ to the "X" cursor, which can mask stuck-grab symptoms. Use `xsetroot -cursor_nam
 
 - [`keyboard-mappings.md`](keyboard-mappings.md) — keyboard and mouse bindings
 - [`paperwm-concepts.md`](paperwm-concepts.md) — fluid navigation concept
+
+
+## Matching the retro frame theme
+
+The default `win31` decorations do not replace application cursors or install a
+cursor theme. A locally installed, appropriately licensed retro Xcursor theme
+can be selected using the existing X resources/environment setup above. Keep
+that selection in session setup; `papyrwm-ctl reload` changes decorations, not
+application cursor settings. No proprietary cursor assets are bundled.

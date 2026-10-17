@@ -365,8 +365,8 @@ func TestIntegration_FrameResize(t *testing.T) {
 	wm.Frames[clientWin.Id] = frame
 	wm.frameToClient[frame.FrameID] = clientWin.Id
 
-	// Resize frame: 500x400 -> client area is 500-16=484 x 400-16=384.
-	bs := buttonSize
+	// Resize using the selected theme's asymmetric extents.
+	e := wm.decorationTheme().Extents
 	wm.resizeFrame(frame, 50, 60, 500, 400)
 
 	// Verify frame geometry.
@@ -384,13 +384,13 @@ func TestIntegration_FrameResize(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to get client geometry: %v", err)
 	}
-	expectedClientW := 500 - bs*2
-	expectedClientH := 400 - bs*2
-	if cGeom.X() != bs || cGeom.Y() != bs ||
+	expectedClientW := 500 - e.Left - e.Right
+	expectedClientH := 400 - e.Top - e.Bottom
+	if cGeom.X() != e.Left || cGeom.Y() != e.Top ||
 		cGeom.Width() != expectedClientW || cGeom.Height() != expectedClientH {
 		t.Errorf("unexpected client geometry: x=%d, y=%d, w=%d, h=%d (want x=%d, y=%d, w=%d, h=%d)",
 			cGeom.X(), cGeom.Y(), cGeom.Width(), cGeom.Height(),
-			bs, bs, expectedClientW, expectedClientH)
+			e.Left, e.Top, expectedClientW, expectedClientH)
 	}
 
 	// Clean up

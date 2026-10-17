@@ -82,7 +82,7 @@ test-integration:
 
 test-matrix:
 	@echo "==> Running config matrix + ribbon scenario integration tests..."
-	go test -v -count=1 -tags=integration -run 'TestIntegration_(ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
+	go test -v -count=1 -tags=integration -run 'TestIntegration_(ThemeMatrix|ThemeDestroyCleanup|ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
 
 test-matrix-ci:
 	@echo "==> Running reduced config matrix tests for CI..."
@@ -92,7 +92,7 @@ test-matric-ci: test-matrix-ci
 
 test-matrix-artifacts:
 	@echo "==> Running config matrix + ribbon scenarios with screenshot artifacts..."
-	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run 'TestIntegration_(ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
+	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run 'TestIntegration_(ThemeMatrix|ThemeDestroyCleanup|ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
 
 cover-integration:
 	@echo "==> Running all tests with coverage (unit + integration)..."

@@ -38,12 +38,29 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 		return fmt.Errorf("animation_duration_ms out of range [0, 5000]")
 	}
 
+	theme, err := resolveTheme(newCfg)
+	if err != nil {
+		return err
+	}
+	font, err := wm.prepareTitleFont(theme)
+	if err != nil {
+		return err
+	}
+
 	// Phase 2: Check if keybindings changed (requires re-grab).
 	oldCfg := wm.Cfg
 	keysChanged := oldCfg.Keys != newCfg.Keys || oldCfg.Mouse != newCfg.Mouse
 
 	// Phase 3: Apply non-keybinding changes.
+	wm.cancelFramePress()
+	wm.invalidateAnimation()
+	oldFont := wm.titleFont
 	wm.Cfg = newCfg
+	wm.Theme = theme
+	wm.titleFont = font
+	if oldFont != nil && oldFont != font && wm.X != nil {
+		xproto.CloseFont(wm.X.Conn(), oldFont.ID)
+	}
 
 	bg, _ := parseHexColour(newCfg.Colors.Background)
 	ba, _ := parseHexColour(newCfg.Colors.BorderActive)
