@@ -34,7 +34,7 @@ Phase 3.
 - [x] Gate 1 — [x] tests current · [x] docs current · [x] pushed
 
 **Wave 2**
-- [ ] WP-T test harness — [x] shared helpers · [x] `-displayfd` Xvfb · [ ] event-loop harness · [ ] weak/vacuous tests fixed · [x] #45 lint · [x] #47 CI · [x] docs
+- [x] WP-T test harness — [x] shared helpers · [x] `-displayfd` Xvfb · [x] event-loop harness · [x] weak/vacuous tests fixed · [x] #45 lint · [x] #47 CI · [x] docs
 - [x] WP-F session + quit — [x] #31 · [x] #32 · [x] #33 · [x] #35 · [x] #36 · [x] tests · [x] docs
 - [ ] Gate 2 — [x] tests current · [x] docs current · [ ] pushed
 

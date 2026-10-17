@@ -14,11 +14,12 @@ import (
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
+	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
 )
 
 // ---------------------------------------------------------------------------
-// Xvfb integration tests — require Xvfb and xdotool installed.
+// Xvfb integration tests — require Xvfb installed.
 // Run with: make test-integration
 // ---------------------------------------------------------------------------
 
@@ -53,6 +54,29 @@ func startXvfb(t *testing.T) (string, func()) {
 	}
 }
 
+func newIntegrationWM(X *xgbutil.XUtil) *PapyrWM {
+	wm := newWM(X, DefaultConfig(), 1280, 720)
+	wm.internAtoms()
+	return wm
+}
+
+func runEventLoop(t *testing.T, X *xgbutil.XUtil) func() {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		xevent.Main(X)
+		close(done)
+	}()
+	return func() {
+		X.Conn().Close()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("event loop did not stop after closing X connection")
+		}
+	}
+}
+
 func TestIntegration_WMStartsAndStops(t *testing.T) {
 	display, cleanup := startXvfb(t)
 	defer cleanup()
@@ -71,16 +95,7 @@ func TestIntegration_WMStartsAndStops(t *testing.T) {
 		t.Fatalf("failed to create window: %v", err)
 	}
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
 
 	// Add window and relayout — should not panic.
 	wm.Windows = append(wm.Windows, win.Id)
@@ -114,14 +129,8 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 
 	withTempHome(t)
 
-	wm := &PapyrWM{
-		X:            X,
-		Cfg:          DefaultConfig(),
-		ScreenWidth:  1280,
-		ScreenHeight: 720,
-		Exec:         mockExecutor{},
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
+	wm.Exec = mockExecutor{}
 
 	// Directly create X windows.
 	win1, _ := xwindow.Create(X, X.RootWin())
@@ -165,16 +174,7 @@ func TestIntegration_RelayoutWithWindows(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
 
 	// Create 5 windows.
 	var wins []*xwindow.Window
@@ -243,16 +243,7 @@ func TestIntegration_MultiWindowPanning(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
 
 	// Create 10 windows.
 	for i := 0; i < 10; i++ {
@@ -302,18 +293,7 @@ func TestIntegration_FrameCreation(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-		Frames:         make(map[xproto.Window]*Frame),
-		frameToClient:  make(map[xproto.Window]xproto.Window),
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
 
 	clientWin, err := xwindow.Create(X, X.RootWin())
 	if err != nil {
@@ -368,18 +348,7 @@ func TestIntegration_FrameResize(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-		Frames:         make(map[xproto.Window]*Frame),
-		frameToClient:  make(map[xproto.Window]xproto.Window),
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
 
 	clientWin, err := xwindow.Create(X, X.RootWin())
 	if err != nil {

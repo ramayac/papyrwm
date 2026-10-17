@@ -231,72 +231,6 @@ func TestLoadConfigMissingFileGetsDefaults(t *testing.T) {
 // Session persistence tests
 // ---------------------------------------------------------------------------
 
-func TestSaveAndLoadSession(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	// We need a minimal PapyrWM with no X connection for SaveSession.
-	// But SaveSession uses icccm.WmClassGet which requires X.
-	// Test the serialization layer directly instead.
-
-	ratio0 := 0
-	ratio3 := 3
-	session := SessionState{
-		FocusedIdx: 2,
-		Windows: []SavedWindow{
-			{Class: "Konsole", Exec: "konsole", WidthRatioIdx: &ratio0},
-			{Class: "Firefox", Exec: "firefox", WidthRatioIdx: &ratio3},
-			{Class: "Gedit", Exec: "gedit"},
-		},
-	}
-
-	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
-	os.MkdirAll(cfgDir, 0755)
-
-	data, err := json.MarshalIndent(session, "", "  ")
-	if err != nil {
-		t.Fatalf("failed to marshal session: %v", err)
-	}
-
-	sessionPath := filepath.Join(cfgDir, "session.json")
-	if err := os.WriteFile(sessionPath, data, 0644); err != nil {
-		t.Fatalf("failed to write session: %v", err)
-	}
-
-	// Read back.
-	readData, err := os.ReadFile(sessionPath)
-	if err != nil {
-		t.Fatalf("failed to read session: %v", err)
-	}
-
-	var restored SessionState
-	if err := json.Unmarshal(readData, &restored); err != nil {
-		t.Fatalf("failed to unmarshal session: %v", err)
-	}
-
-	if restored.FocusedIdx != 2 {
-		t.Errorf("expected FocusedIdx=2, got %d", restored.FocusedIdx)
-	}
-	if len(restored.Windows) != 3 {
-		t.Errorf("expected 3 windows, got %d", len(restored.Windows))
-	}
-	if restored.Windows[0].Class != "Konsole" {
-		t.Errorf("expected Konsole, got %s", restored.Windows[0].Class)
-	}
-	if restored.Windows[0].WidthRatioIdx == nil || *restored.Windows[0].WidthRatioIdx != 0 {
-		t.Errorf("expected Konsole WidthRatioIdx=0, got %v", restored.Windows[0].WidthRatioIdx)
-	}
-	if restored.Windows[1].WidthRatioIdx == nil || *restored.Windows[1].WidthRatioIdx != 3 {
-		t.Errorf("expected Firefox WidthRatioIdx=3, got %v", restored.Windows[1].WidthRatioIdx)
-	}
-	if restored.Windows[2].WidthRatioIdx != nil {
-		t.Errorf("expected Gedit WidthRatioIdx=nil, got %v", restored.Windows[2].WidthRatioIdx)
-	}
-}
-
 func TestSessionEmptyWindows(t *testing.T) {
 	session := SessionState{FocusedIdx: 0, Windows: nil}
 	data, _ := json.Marshal(session)
@@ -770,15 +704,6 @@ func TestWindowWidthMinimized(t *testing.T) {
 	}
 }
 
-func TestBitmapDataValid(t *testing.T) {
-	// Bitmap data has been replaced with native X11 drawing primitives
-	// (PolyFillRectangle, PolySegment). This test verifies the constants
-	// used in the new drawing code are sensible.
-	if buttonSize != 8 {
-		t.Errorf("expected buttonSize=8, got %d", buttonSize)
-	}
-}
-
 func TestFindWindowIndexAtBoundaries(t *testing.T) {
 	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
 	wm.ScreenWidth = 1280
@@ -887,29 +812,6 @@ func TestConfigPartialOverride(t *testing.T) {
 	}
 	if cfg.Colors.Background != "000000" {
 		t.Errorf("Background should keep default, got %s", cfg.Colors.Background)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// spawn env stripping tests
-// ---------------------------------------------------------------------------
-
-func TestSpawnEnvStripping(t *testing.T) {
-	// spawn() is hard to test without mocking exec.Command.
-	// Instead verify the stripping logic by checking that the env
-	// construction does what we expect.
-
-	// Set up a known environment.
-	os.Setenv("DISPLAY", ":1")
-	os.Setenv("WAYLAND_DISPLAY", "wayland-0")
-	os.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/bus")
-	os.Setenv("HOME", "/home/test")
-	os.Setenv("PATH", "/usr/bin")
-
-	// We can't easily test spawn() directly since it calls exec.
-	// But we can verify the environment variables are set correctly.
-	if os.Getenv("DISPLAY") != ":1" {
-		t.Error("DISPLAY should be :1 for testing")
 	}
 }
 
@@ -1917,13 +1819,6 @@ func TestIsTransientNilX(t *testing.T) {
 	}
 }
 
-func TestIsOverrideRedirectRequiresX(t *testing.T) {
-	// isOverrideRedirect does not guard against nil X — it calls X.Conn() directly.
-	// This is intentional: it is only called from the MapRequest handler in the
-	// main event loop where X is always available.
-	t.Skip("isOverrideRedirect requires a live X connection")
-}
-
 func TestCloseFocusedWindowOutOfRange(t *testing.T) {
 	// FocusIdx negative.
 	wm := newTestWM([]xproto.Window{1, 2}, 0)
@@ -1941,17 +1836,6 @@ func TestCloseFocusedWindowEmptyWindows(t *testing.T) {
 	wm.CloseFocusedWindow() // should not panic
 }
 
-func TestCloseFocusedWindowWithNilX(t *testing.T) {
-	wm := newTestWM([]xproto.Window{1}, 0)
-	wm.X = nil
-	// Calls sendDeleteWindow which will try to use X — but we're testing
-	// that CloseFocusedWindow itself doesn't panic.
-	// sendDeleteWindow accesses wm.X.Conn() which will panic on nil X.
-	// So we can't test this without a mock, but CloseFocusedWindow guard is testable.
-	// Actually it goes to sendDeleteWindow which does xproto.GetProperty on wm.X.Conn().
-	// Let's skip the nil-X path for this one since sendDeleteWindow has its own X calls.
-}
-
 func TestPostAnimTickNilX(t *testing.T) {
 	wm := &PapyrWM{X: nil}
 	// Should return early without panic.
@@ -1963,13 +1847,6 @@ func TestPostAnimTickXDead(t *testing.T) {
 	wm.xDead.Store(true)
 	// Should return early without panic.
 	wm.postAnimTick()
-}
-
-func TestSetupRootBackgroundRequiresX(t *testing.T) {
-	// setupRootBackground has no nil-X guard — it requires a live X connection.
-	// This is intentional: it is only called once at startup from main().
-	// The function panics with nil X, so we skip direct testing here.
-	t.Skip("setupRootBackground requires a live X connection")
 }
 
 func TestClearSessionNoSessionFile(t *testing.T) {
@@ -2447,38 +2324,6 @@ func BenchmarkSwapWindows(b *testing.B) {
 }
 
 // ---------------------------------------------------------------------------
-// Helper to verify test file syntax
-// ---------------------------------------------------------------------------
-
-func TestAllExportedTypesExist(t *testing.T) {
-	// Compile-time check that all exported types are accessible.
-	var _ Config
-	var _ ConfigColors
-	var _ ConfigKeys
-	var _ SavedWindow
-	var _ SessionState
-	var _ *PapyrWM
-
-	// Verify spawn is callable (compile check).
-	_ = spawn
-	// Verify DefaultConfig is callable.
-	_ = DefaultConfig()
-	// Verify parseHexColour is callable.
-	_, _ = parseHexColour("000000")
-	// Verify configDir is callable.
-	_ = configDir()
-
-	// Test succeeds if it compiles.
-}
-
-// Test that strings package is used (ensures import stays).
-func TestStringsUsage(t *testing.T) {
-	if !strings.Contains("papyrwm", "papyr") {
-		t.Error("strings package should work")
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Tests for recent changes (2026-08-04): removeWindow return value,
 // winWidthRatioIdx cleanup, session WidthRatioIdx persistence
 // ---------------------------------------------------------------------------
@@ -2889,43 +2734,5 @@ func TestSlideWindowRightEdgeCases(t *testing.T) {
 	}
 	if wm.FocusIdx != 2 {
 		t.Errorf("focus should follow slide: got %d, want 2", wm.FocusIdx)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Version info test
-// ---------------------------------------------------------------------------
-
-func TestVersionVarsExist(t *testing.T) {
-	if Version == "" {
-		t.Error("Version should not be empty")
-	}
-	if Commit == "" {
-		t.Error("Commit should not be empty")
-	}
-	if BuildTime == "" {
-		t.Error("BuildTime should not be empty")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Fullscreen state tracking (pure logic, no X needed)
-// ---------------------------------------------------------------------------
-
-func TestFullscreenStateTracking(t *testing.T) {
-	wm := newTestWM([]xproto.Window{1, 2, 3}, 0)
-
-	if wm.FullscreenWin != 0 {
-		t.Error("no window should be fullscreen initially")
-	}
-
-	wm.FullscreenWin = 2
-	if wm.FullscreenWin != 2 {
-		t.Error("window 2 should be tracked as fullscreen")
-	}
-
-	wm.FullscreenWin = 0
-	if wm.FullscreenWin != 0 {
-		t.Error("fullscreen should be cleared")
 	}
 }

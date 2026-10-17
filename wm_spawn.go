@@ -68,10 +68,3 @@ func buildSpawnEnv(parentEnv []string, targetDisplay string) []string {
 	env = append(env, "ELECTRON_NO_ATTACH=1")
 	return env
 }
-
-// spawn runs a command using the default OS executor.
-// This is the package-level fallback; the WM typically uses wm.Exec.Exec().
-func spawn(name string, args ...string) error {
-	var e OSExecutor
-	return e.Exec(name, args...)
-}
