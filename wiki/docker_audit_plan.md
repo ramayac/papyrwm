@@ -49,7 +49,7 @@ Phase 3.
 
 **Wave 4**
 - [x] WP-H focus / EWMH / layout — [x] #23 · [x] #24 · [x] #25 · [x] #26 · [x] #41 · [x] #42 · [x] #43 · [x] pinned tests rewritten · [x] tests · [x] docs
-- [ ] Gate 4 — [x] tests current · [x] docs current · [ ] coverage ≥ 60 % · [ ] pushed
+- [ ] Gate 4 — [x] tests current · [x] docs current · [ ] coverage ≥ 60 % · [x] pushed
 
 **Wave 4.5**
 - [ ] update documentation wiki pages to reflect changes in Waves 3 and 4
