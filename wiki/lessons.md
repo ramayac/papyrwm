@@ -193,7 +193,8 @@ depth-24/32 frame window. The X11 protocol rejects this with `BadMatch`.
 **Fix:** Replaced the entire `CopyPlane`-based bitmap pipeline with native
 X11 drawing primitives that work at any depth:
 
-- Checkerboard → batch `PolyFillRectangle` with 1×1 cells
+- Checkerboard -> native fills initially; now a reusable depth-1 stipple and
+  one opaque stipple fill per strip
 - Minimize dash → `PolyFillRectangle`
 - Close X → `PolySegment` (two diagonal lines)
 - Left/Right arrows → `PolySegment`
@@ -786,3 +787,40 @@ to fill in missing fields.
 
 **Files:** `ipc.go`, `main.go`, `layout.go`, `ipc_test.go`
 
+
+
+## 34. Theme Reload Exposed Stipple GC Ordering
+
+**Symptom:** Managed-frame tests switching from `win31` to `papyr` reported
+`BadPixmap` in ChangeGC, even though unframed configuration tests passed.
+
+**Root cause:** X11 GC value arrays follow ascending mask-bit order. The old
+array supplied stipple before fill style, so the server interpreted fill-style
+value 2 as a pixmap ID. The newly allocated stipple also had undefined unset
+bits.
+
+**Fix:** Supply background, fill style, then stipple; explicitly clear the
+bitmap before drawing set bits. Opaque stipple fill paints both colors.
+
+**Lesson:** Test actual managed frames and drain asynchronous X errors. A
+configuration-only layout test cannot prove decoration rendering works.
+
+**Files:** [frame.go](../internal/wm/frame.go),
+[theme_integration_test.go](../internal/wm/theme_integration_test.go).
+
+## 35. Theme Geometry Must Include Fullscreen and Mapping State
+
+The retro implementation shares extents between drawing, hit-testing, client
+geometry and root-relative ConfigureNotify. `_NET_FRAME_EXTENTS` is published
+on the client, not its frame, and becomes zero in fullscreen. Expose repaint
+is necessary even when an animation tick skips explicit redraw.
+
+Repeated minimized layouts must not increment unmap suppression without
+actually unmapping a mapped client. Track client mapping transitions, show the
+client temporarily in fullscreen, and restore its collapsed state on exit.
+Core-font titles are prepared before live theme commit; a failed fit preserves
+the previous theme rather than applying half of a configuration.
+
+**Files:** [frame.go](../internal/wm/frame.go), [title.go](../internal/wm/title.go),
+[config_reload.go](../internal/wm/config_reload.go),
+[theme_integration_test.go](../internal/wm/theme_integration_test.go).

@@ -90,6 +90,7 @@ func (wm *PapyrWM) Quit() {
 		return
 	}
 	wm.quitting = true
+	wm.releaseDecorationResources()
 	wm.debugf("Quit: saving session then shutting down")
 	// Clear fullscreen state first so all windows are remapped before close.
 	if wm.FullscreenWin != 0 {

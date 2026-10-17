@@ -1,24 +1,30 @@
 package wm
 
 import (
+	"encoding/binary"
+	"fmt"
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
 	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
+	"log"
 )
-
-// buttonSize is the square dimension of the frame border and corner buttons (pixels).
-const buttonSize = 8
 
 // Frame wraps a client window with decorations.
 // Buttons are drawn directly on the frame window — no sub-windows.
 type Frame struct {
+	Title          string
+	Pressed        frameAction
+	PressInside    bool
 	FrameID        xproto.Window // The outer frame window (parent)
 	ClientID       xproto.Window // The original client window (reparented child)
 	Minimized      bool          // True if collapsed to narrow strip
+	X              int
+	Y              int
 	W              int
 	H              int
 	ignoreUnmap    int
+	clientMapped   bool
 	CanInput       bool
 	WantsTakeFocus bool
 }
@@ -27,12 +33,18 @@ type Frame struct {
 // Frame lifecycle
 // ---------------------------------------------------------------------------
 
-// createFrame wraps a client window with an 8px decorative border.
+// createFrame wraps a client window with the configured decorations.
 // Buttons are drawn directly onto the frame — no sub-windows are created.
 // Button hits are detected via coordinate check in the ButtonPress handler.
 func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, error) {
-	bs := buttonSize
-	frameW, frameH := w+bs*2, h+bs*2
+	t := wm.decorationTheme()
+	font, err := wm.prepareTitleFont(t)
+	if err != nil {
+		return nil, err
+	}
+	wm.titleFont = font
+	frameW, frameH := t.outerSize(w, h)
+	e := t.Extents
 
 	// Query client geometry and attributes to match depth, visual, and colormap.
 	geom, err := xproto.GetGeometry(wm.X.Conn(), xproto.Drawable(clientID)).Reply()
@@ -49,19 +61,18 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 	colormap := attrs.Colormap
 
 	// 1. Create frame window (child of root, no X11 border — we draw our own).
-	// Background pixel is BorderInactive so the frame shows the theme colour
-	// immediately even before any drawing commands reach the server.
+	// Match the preset before the first Expose to avoid legacy-color flashes.
 	frameID, err := xproto.NewWindowId(wm.X.Conn())
 	if err != nil {
 		return nil, err
 	}
-	eventMask := uint32(xproto.EventMaskExposure | xproto.EventMaskButtonPress)
+	eventMask := uint32(xproto.EventMaskExposure | xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease | xproto.EventMaskPointerMotion | xproto.EventMaskLeaveWindow)
 	err = xproto.CreateWindowChecked(wm.X.Conn(),
 		depth, frameID, wm.X.RootWin(),
-		int16(x), int16(y), uint16(frameW), uint16(frameH), 0, // borderWidth=0
+		int16(xPosition(x)), int16(xPosition(y)), uint16(frameW), uint16(frameH), 0, // borderWidth=0
 		xproto.WindowClassInputOutput, visual,
 		xproto.CwBackPixel|xproto.CwBorderPixel|xproto.CwEventMask|xproto.CwColormap,
-		[]uint32{wm.BorderInactive, 0, eventMask, uint32(colormap)}).Check()
+		[]uint32{wm.frameBackground(false), 0, eventMask, uint32(colormap)}).Check()
 	if err != nil {
 		return nil, err
 	}
@@ -71,61 +82,36 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 
 	// 3. Add to save-set so client survives WM crash/exit, then reparent client into frame.
 	_ = xproto.ChangeSaveSetChecked(wm.X.Conn(), xproto.SetModeInsert, clientID).Check()
-	xproto.ReparentWindow(wm.X.Conn(), clientID, frameID, int16(bs), int16(bs))
+	xproto.ReparentWindow(wm.X.Conn(), clientID, frameID, int16(e.Left), int16(e.Top))
 
 	frame := &Frame{
-		FrameID:   frameID,
-		ClientID:  clientID,
-		Minimized: false,
-		W:         frameW,
-		H:         frameH,
-		CanInput:  true,
+		FrameID:      frameID,
+		ClientID:     clientID,
+		Minimized:    false,
+		X:            xPosition(x),
+		Y:            xPosition(y),
+		W:            frameW,
+		H:            frameH,
+		CanInput:     true,
+		clientMapped: attrs.MapState != xproto.MapStateUnmapped,
 	}
 
 	// 4. Map the frame (client is mapped separately via Relayout).
 	xproto.MapWindow(wm.X.Conn(), frameID)
 
-	// 5. Wire ButtonPress on the frame — coordinate-based hit detection.
-	f := frame // capture for closure
-	xevent.ButtonPressFun(func(X *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		bx, by := int16(e.EventX), int16(e.EventY)
-		fw, fh := int16(f.W), int16(f.H)
-		bs16 := int16(bs)
-
-		switch {
-		case bx < bs16 && by < bs16:
-			// Top-left: minimize
-			wm.toggleMinimize(f)
-		case bx >= fw-bs16 && by < bs16:
-			// Top-right: close
-			wm.sendDeleteWindow(f.ClientID)
-		case bx < bs16 && by >= fh-bs16:
-			// Bottom-left: slide window one position left in the ribbon.
-			wm.slideWindowLeft(f.ClientID)
-		case bx >= fw-bs16 && by >= fh-bs16:
-			// Bottom-right: slide window one position right in the ribbon.
-			wm.slideWindowRight(f.ClientID)
-		}
-	}).Connect(wm.X, frameID)
-
-	// 6. Set _NET_FRAME_EXTENTS so apps (esp. GTK CSD) know the frame border size.
-	if wm.netFrameExtentsAtom != 0 {
-		left, right, top, bottom := uint32(bs), uint32(bs), uint32(bs), uint32(bs)
-		extents := []uint32{left, right, top, bottom}
-		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, frameID,
-			wm.netFrameExtentsAtom, xproto.AtomCardinal, 32, 4, []byte{
-				byte(extents[0]), byte(extents[0] >> 8), byte(extents[0] >> 16), byte(extents[0] >> 24),
-				byte(extents[1]), byte(extents[1] >> 8), byte(extents[1] >> 16), byte(extents[1] >> 24),
-				byte(extents[2]), byte(extents[2] >> 8), byte(extents[2] >> 16), byte(extents[2] >> 24),
-				byte(extents[3]), byte(extents[3] >> 8), byte(extents[3] >> 16), byte(extents[3] >> 24),
-			})
+	f := frame
+	wm.wireFrameControls(f)
+	if wm.netWMNameAtom == 0 {
+		wm.internAtoms()
 	}
+	wm.setFrameExtents(f)
+	wm.refreshTitle(f)
 
 	// 7. Expose handler — redraw decorations when frame is exposed.
 	xevent.ExposeFun(func(X *xgbutil.XUtil, e xevent.ExposeEvent) {
-		active := wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) &&
-			wm.Windows[wm.FocusIdx] == f.ClientID
-		wm.redrawFrame(f, active, f.W, f.H)
+		if e.Count == 0 {
+			wm.redrawFrame(f, wm.isFrameActive(f), f.W, f.H)
+		}
 	}).Connect(wm.X, frameID)
 
 	return frame, nil
@@ -135,6 +121,16 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 func (wm *PapyrWM) destroyFrame(f *Frame) {
 	if wm.xDead.Load() || wm.X == nil {
 		return
+	}
+	if wm.pressedFrame == f {
+		wm.cancelFramePress()
+	}
+	if wm.netFrameExtentsAtom != 0 {
+		if err := xproto.DeletePropertyChecked(wm.X.Conn(), f.ClientID, wm.netFrameExtentsAtom).Check(); err != nil {
+			if _, gone := err.(xproto.WindowError); !gone {
+				log.Printf("Remove frame extents for 0x%x: %v", f.ClientID, err)
+			}
+		}
 	}
 	// Reparent client back to root so it survives frame destruction,
 	// and remove it from the save-set since the WM is deliberately releasing it.
@@ -150,35 +146,33 @@ func (wm *PapyrWM) resizeFrame(f *Frame, x, y, w, h int) {
 	if wm.xDead.Load() || wm.X == nil {
 		return
 	}
-	bs := buttonSize
+	t := wm.decorationTheme()
+	w, h = t.outerSize(w-t.Extents.Left-t.Extents.Right, h-t.Extents.Top-t.Extents.Bottom)
 	win := xwindow.New(wm.X, f.FrameID)
-	win.MoveResize(x, y, w, h)
-	f.W = w
-	f.H = h
-
-	// Client fills inner area (frame size minus 2*buttonSize on each axis).
-	clientW := w - bs*2
-	clientH := h - bs*2
-	if clientW < 1 {
-		clientW = 1
-	}
-	if clientH < 1 {
-		clientH = 1
-	}
-	clientWin := xwindow.New(wm.X, f.ClientID)
-	clientWin.MoveResize(bs, bs, clientW, clientH)
+	win.MoveResize(xPosition(x), xPosition(y), w, h)
+	f.X, f.Y = xPosition(x), xPosition(y)
+	f.W, f.H = w, h
+	r := t.layout(w, h, f.Minimized).Client
+	xwindow.New(wm.X, f.ClientID).MoveResize(r.X, r.Y, r.W, r.H)
+	wm.setFrameExtents(f)
+	wm.sendFrameConfigure(f)
 }
 
 func (wm *PapyrWM) resizeFrameFullscreen(f *Frame, w, h int) {
 	if wm.xDead.Load() || wm.X == nil {
 		return
 	}
+	w, h = min(maxFrameSize, max(1, w)), min(maxFrameSize, max(1, h))
 	win := xwindow.New(wm.X, f.FrameID)
 	win.MoveResize(0, 0, w, h)
+	f.X, f.Y = 0, 0
 	f.W = w
 	f.H = h
 	clientWin := xwindow.New(wm.X, f.ClientID)
 	clientWin.MoveResize(0, 0, w, h)
+	wm.setClientMapped(f, true)
+	wm.setFrameExtents(f)
+	wm.sendFrameConfigure(f)
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +254,7 @@ func (wm *PapyrWM) drawCheckerboard(drawable xproto.Window, x, y int16, w, h uin
 	// Set up stipple fill: foreground=col, background=bg, stipple=pattern pixmap.
 	xproto.ChangeGC(wm.X.Conn(), gc,
 		xproto.GcBackground|xproto.GcStipple|xproto.GcFillStyle,
-		[]uint32{bg, uint32(wm.stipplePixmap), xproto.FillStyleStippled})
+		[]uint32{bg, xproto.FillStyleOpaqueStippled, uint32(wm.stipplePixmap)})
 
 	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(drawable), gc, []xproto.Rectangle{
 		{X: x, Y: y, Width: w, Height: h},
@@ -283,6 +277,10 @@ func (wm *PapyrWM) initStipple() {
 		xproto.GcForeground|xproto.GcBackground, []uint32{1, 0})
 	defer xproto.FreeGC(wm.X.Conn(), gc)
 
+	// Pixmaps start undefined; initialize the unset bits before drawing the pattern.
+	xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground, []uint32{0})
+	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(stipple), gc, []xproto.Rectangle{{Width: 8, Height: 8}})
+	xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground, []uint32{1})
 	// Draw the 8x8 framePattern into the stipple pixmap (bit=1 where pattern is set).
 	var rects []xproto.Rectangle
 	for row := 0; row < 8; row++ {
@@ -305,7 +303,11 @@ func (wm *PapyrWM) initStipple() {
 // redrawFrame fills the exposed frame border strips with a checkerboard
 // pattern and draws the four corner button icons using native X11 primitives.
 func (wm *PapyrWM) redrawFrame(f *Frame, active bool, fw, fh int) {
-	if wm.xDead.Load() || wm.X == nil {
+	if wm.xDead.Load() || wm.X == nil || f.ClientID == wm.FullscreenWin {
+		return
+	}
+	if wm.decorationTheme().Name != "papyr" {
+		wm.redrawRetroFrame(f, active)
 		return
 	}
 	bs := buttonSize
@@ -356,4 +358,128 @@ func (wm *PapyrWM) frameForIndex(idx int) *Frame {
 		return nil
 	}
 	return wm.Frames[wm.Windows[idx]]
+}
+
+func (wm *PapyrWM) effectiveExtents(f *Frame) frameExtents {
+	if f.ClientID == wm.FullscreenWin {
+		return frameExtents{}
+	}
+	return wm.decorationTheme().Extents
+}
+func (wm *PapyrWM) setFrameExtents(f *Frame) {
+	if wm.netFrameExtentsAtom == 0 {
+		return
+	}
+	e := wm.effectiveExtents(f)
+	data := make([]byte, 16)
+	for i, v := range []int{e.Left, e.Right, e.Top, e.Bottom} {
+		binary.LittleEndian.PutUint32(data[i*4:], uint32(v))
+	}
+	xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, f.ClientID, wm.netFrameExtentsAtom, xproto.AtomCardinal, 32, 4, data)
+}
+func (wm *PapyrWM) cancelFramePress() {
+	if f := wm.pressedFrame; f != nil {
+		f.Pressed, f.PressInside = noAction, false
+		wm.pressedFrame = nil
+		if wm.X != nil && !wm.xDead.Load() {
+			xproto.UngrabPointer(wm.X.Conn(), xproto.TimeCurrentTime)
+		}
+	}
+}
+func (wm *PapyrWM) performFrameAction(f *Frame, a frameAction) {
+	switch a {
+	case collapseAction:
+		wm.toggleMinimize(f)
+	case closeAction:
+		wm.sendDeleteWindow(f.ClientID)
+	case leftAction:
+		wm.slideWindowLeft(f.ClientID)
+	case rightAction:
+		wm.slideWindowRight(f.ClientID)
+	}
+}
+func (wm *PapyrWM) frameHit(f *Frame, x, y int) frameAction {
+	if f.ClientID == wm.FullscreenWin || x < 0 || y < 0 || x >= f.W || y >= f.H {
+		return noAction
+	}
+	return wm.decorationTheme().layout(f.W, f.H, f.Minimized).hit(x, y)
+}
+func (wm *PapyrWM) pressFrame(f *Frame, x, y int, button byte, timestamp xproto.Timestamp) error {
+	if wm.IsDragging {
+		return nil
+	}
+	a := wm.frameHit(f, x, y)
+	if a == noAction {
+		return nil
+	}
+	if wm.decorationTheme().Name == "papyr" {
+		wm.performFrameAction(f, a)
+		return nil
+	}
+	if button != 1 {
+		return nil
+	}
+	wm.cancelFramePress()
+	r, err := xproto.GrabPointer(wm.X.Conn(), false, f.FrameID, uint16(xproto.EventMaskButtonRelease|xproto.EventMaskPointerMotion|xproto.EventMaskLeaveWindow), xproto.GrabModeAsync, xproto.GrabModeAsync, 0, 0, timestamp).Reply()
+	if err != nil {
+		return fmt.Errorf("grab decoration pointer: %w", err)
+	}
+	if r.Status != xproto.GrabStatusSuccess {
+		return fmt.Errorf("grab decoration pointer: status %d", r.Status)
+	}
+	f.Pressed, f.PressInside = a, true
+	wm.pressedFrame = f
+	wm.redrawFrame(f, wm.isFrameActive(f), f.W, f.H)
+	return nil
+}
+func (wm *PapyrWM) releaseFrame(f *Frame, x, y int, button byte) {
+	if button != 1 || wm.pressedFrame != f {
+		return
+	}
+	a := f.Pressed
+	inside := wm.frameHit(f, x, y) == a
+	wm.cancelFramePress()
+	wm.redrawFrame(f, wm.isFrameActive(f), f.W, f.H)
+	if inside {
+		wm.performFrameAction(f, a)
+	}
+}
+func (wm *PapyrWM) wireFrameControls(f *Frame) {
+	xevent.ButtonPressFun(func(_ *xgbutil.XUtil, e xevent.ButtonPressEvent) {
+		if err := wm.pressFrame(f, int(e.EventX), int(e.EventY), byte(e.Detail), e.Time); err != nil {
+			log.Printf("Frame 0x%x: %v", f.ClientID, err)
+		}
+	}).Connect(wm.X, f.FrameID)
+	xevent.ButtonReleaseFun(func(_ *xgbutil.XUtil, e xevent.ButtonReleaseEvent) {
+		wm.releaseFrame(f, int(e.EventX), int(e.EventY), byte(e.Detail))
+	}).Connect(wm.X, f.FrameID)
+	xevent.MotionNotifyFun(func(_ *xgbutil.XUtil, e xevent.MotionNotifyEvent) {
+		if wm.pressedFrame != f {
+			return
+		}
+		inside := wm.frameHit(f, int(e.EventX), int(e.EventY)) == f.Pressed
+		if inside != f.PressInside {
+			f.PressInside = inside
+			wm.redrawFrame(f, wm.isFrameActive(f), f.W, f.H)
+		}
+	}).Connect(wm.X, f.FrameID)
+	xevent.LeaveNotifyFun(func(_ *xgbutil.XUtil, _ xevent.LeaveNotifyEvent) {
+		if wm.pressedFrame == f {
+			f.PressInside = false
+			wm.redrawFrame(f, wm.isFrameActive(f), f.W, f.H)
+		}
+	}).Connect(wm.X, f.FrameID)
+}
+
+func (wm *PapyrWM) setClientMapped(f *Frame, mapped bool) {
+	if f.clientMapped == mapped {
+		return
+	}
+	f.clientMapped = mapped
+	if mapped {
+		xproto.MapWindow(wm.X.Conn(), f.ClientID)
+	} else {
+		f.ignoreUnmap++
+		xproto.UnmapWindow(wm.X.Conn(), f.ClientID)
+	}
 }

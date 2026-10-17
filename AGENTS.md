@@ -38,6 +38,14 @@ internal/wm/config_reload.go
 ├── applyConfig()                 (hot-reload: validate → apply colours/gaps → re-grab keys)
 └── reregisterKeybindings()       (detach + re-attach all grab-based bindings)
 
+internal/wm/theme.go
+├── Theme / ConfigAppearance     (win31 default; explicit papyr legacy)
+├── resolveTheme()               (preset + optional palette/height validation)
+└── layout()                     (shared extents/client/title/control geometry)
+
+internal/wm/theme_draw.go         (native bevels, controls and core-font titles)
+internal/wm/title.go              (font lifecycle, title fallback/cache/updates)
+
 internal/wm/frame.go
 ├── Frame struct                 (FrameID, ClientID, Minimized)
 ├── framePattern [8]byte         (checkerboard texture — edit to customise)
@@ -116,7 +124,8 @@ anim/
 | Paper-strip layout | Each window = configurable screen width (cyclic: 25%→33%→50%→75%), horizontal ribbon |
 | Camera model | `cameraX()` centers focused window; animation interpolates between positions |
 | Animation engine | Internal `anim/` package — 0 deps, testable, reusable for zoom/flip/pan |
-| Reparenting WM | Each client wrapped in a frame window with 8px border, checkerboard texture, corner buttons |
+| Reparenting WM | Windows 3.11-inspired win31 frames by default; explicit papyr retains the 8px checkerboard |
+| Theme implementation | Native X11 bevels, fixed core bitmap font, shared geometry, no additional modules |
 | Stipple fill | Checkerboard drawn via single X11 stipple fill — replaces ~60K per-pixel rectangles per redraw |
 | Native X11 drawing | `PolyFillRectangle`/`PolySegment` for icons — avoids `CopyPlane` depth mismatch |
 | Config as JSON | `~/.config/papyrwm/config.json` — gap, borders, colors, keybindings, terminals, runners, animation |
@@ -134,7 +143,7 @@ PapyrWM/
 │   ├── papyrwm/
 │   └── papyr-mock/
 ├── internal/
-│   └── wm/
+│   └── wm/                       # Themes, frames, layout, configuration and tests
 ├── anim/
 │   ├── anim.go
 │   └── anim_test.go
@@ -263,6 +272,22 @@ for range tw.C {
 2. These are pure math — add tests in `internal/wm/main_test.go` first
 3. Update `Relayout()` if window geometry changes
 
+### Adding a theme preset
+
+1. Add validated preset data and metrics in `internal/wm/theme.go`.
+2. Use the shared layout for drawing and hit-testing; do not hard-code offsets
+   in event closures or synthetic ConfigureNotify.
+3. Reuse native primitives in `internal/wm/theme_draw.go`; prepare resources
+   before committing a live reload.
+4. Add pure geometry/config tests and real managed-frame tests in
+   `internal/wm/theme_integration_test.go`; include them in matrix selectors.
+5. Update README, frame/color/margin docs and `wiki/retro-ui-plan.md`.
+
+`win31` is the default for omitted themes, even in existing configurations.
+Only explicit `papyr` selects the legacy appearance. Window Maker is deferred.
+Titles currently support printable ASCII through the X server's `fixed` font;
+other characters display as `?`. Theme choice never rewrites toolkit settings.
+
 ### Changing the frame checkerboard pattern
 
 1. Edit the `framePattern` array in `internal/wm/frame.go`
@@ -309,4 +334,4 @@ Use `PAPYRWM_CONFIG_PATH` to override the config file path for controlled test r
 3. **No compositing** — no transparency, shadows, or vsync
 4. **Complex apps in Xephyr** — Firefox/VSCode may need `--new-instance` flags
 5. **Event loop is blocking** — `xevent.Main()` runs synchronously
-6. **Frame decorations eat into client area** — 16px total (8px top + 8px bottom) subtracted from `windowHeight()`
+6. **Frame decorations eat into client area** — theme top/bottom extents are subtracted from `windowHeight()` (52px for default win31, 16px for explicit papyr).

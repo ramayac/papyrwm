@@ -1,100 +1,40 @@
-# Retro UI plan: Windows 3.1 and Window Maker
+# Retro UI implementation: Windows 3.11 first
 
-**Status:** Proposed design; no theme configuration or rendering changes are
-implemented by this document.
+**Status:** Implemented and verified for the approved Windows 3.11 scope.
+`win31` is the default, `papyr` is an explicit legacy option. **Window Maker is
+deferred**, not an implemented or accepted configuration value.
 
-## Recommendation
+This document replaces the original three-preset proposal with the delivered
+scope confirmed during implementation. No new Go modules or CGo were added.
 
-Keep PapyrWM's paper ribbon and add **three built-in decoration presets**:
+## 1. Confirmed scope and migration
 
-- `papyr`: today's checkerboard surround and four corner buttons; the default.
-- `win31`: Windows 3.1/3.11-inspired navy captions, grey bevels, square controls,
-  and crisp bitmap-style text.
-- `windowmaker`: Window Maker-inspired compact grey title bars, raised controls,
-  strong focus contrast, and a bottom resize-bar-like visual accent.
+- Use a Windows 3.1/3.11-inspired surround: grey raised bevels, navy active
+  captions, square monochrome controls, and crisp bitmap-font titles.
+- `win31` applies to new configurations **and existing configurations that omit
+  the theme**. To preserve the original checkerboard appearance, explicitly set
+  `appearance.theme` to `papyr`.
+- Preserve ribbon ordering, ratios, camera centering, focus, Super-drag, IPC,
+  session persistence, fullscreen and collapse state.
+- Keep all four control actions: collapse/restore, close, slide-left/right.
+  Slides reorder windows; they are not focus navigation commands.
+- Do not implement a desktop shell, free-floating layout, Program Manager,
+  system menus, maximize emulation or a Window Maker Dock/Clip.
+- A close X and bottom slide controls are deliberate PapyrWM adaptations,
+  rather than exact Windows 3.11 control-box reproduction.
 
-Start with shared geometry, then ship `win31`, then add `windowmaker` using the
-same drawing helpers. Do not build a desktop shell, general-purpose theme engine,
-or free-floating layout to obtain this look.
+Window Maker remains a separate, later NeXTSTEP-inspired visual reference for
+future work. It must not be advertised as available in this release.
 
-The goal is **retro decoration and tactile feedback, not desktop emulation**.
-Window Maker is a later, NeXTSTEP-inspired reference rather than a Windows 3.x
-contemporary; keep the two visual identities separate.
+## 2. Delivered configuration
 
-## 1. What "look and feel" means here
-
-| Surface | Windows 3.1-inspired | Window Maker-inspired |
-|---|---|---|
-| Frame | Thin black outline, grey raised surround | Compact grey raised surround |
-| Active caption | Navy, white title | Dark grey, light title |
-| Inactive caption | Grey, dark title | Lighter grey, dark title |
-| Controls | Square, raised edges, triangle-style minimize glyph | Small square controls and restrained monochrome glyphs |
-| Feedback | Reversed bevel and one-pixel glyph shift while pressed | Same shared pressed-state mechanism |
-| Background | Suggested muted teal | Suggested dark blue-grey |
-| Motion | Optional instant camera pan | Existing smooth pan remains available |
-
-Use solid fills and one- or two-pixel highlight/shadow edges: no antialiasing,
-rounded corners, gradients, transparency, or shadows. Draw original geometric
-glyphs rather than copying proprietary icons or fonts.
-
-Windows 3.1 did not have the Windows 95-style title-bar close X. Our first
-`win31` preset deliberately retains a visible close control for usability:
-it is an adaptation, not a pixel-perfect replica. A genuine control-box menu,
-minimize/maximize triangles, Program Manager, or Window Maker Dock/Clip would
-require additional behavior and is outside the initial scope.
-
-### Preserve PapyrWM behavior
-
-- Keep ribbon ordering, width ratios, camera centering, click-to-focus,
-  Super-drag reorder, keybindings, IPC, and session persistence.
-- Keep minimize as a collapsed ribbon entry, not a desktop icon.
-- Keep slide-left/right actions available in every preset. These reorder
-  windows; they are not the focus-left/right commands.
-- Do not label a control "maximize" when it actually means fullscreen,
-  width cycling, or collapse.
-- Fullscreen remains edge-to-edge, without decoration.
-- Theme selection must not silently change gap, animation, mouse bindings, or
-  application settings.
-
-PapyrWM can theme its own frames and root background. GTK/Qt controls,
-browser chrome, terminal colors, and client-side title bars belong to the
-applications. Matching toolkit themes, X resources, cursor themes, and runner
-colors are optional user setup, not something the WM should rewrite.
-See [cursor configuration](cursor.md) and [colors](colors.md).
-
-## 2. Current code and the actual work required
-
-The implementation already has the right foundation: one reparenting frame per
-client and native X11 drawing, with no CGo or new rendering library required.
-
-| Current surface | Implication for themes |
-|---|---|
-| [`frame.go`](../internal/wm/frame.go): fixed `buttonSize = 8`, symmetric padding, coordinate-based corner actions | Separate frame insets, button rectangles, and glyph size before adding captions |
-| [`layout.go`](../internal/wm/layout.go): frame widths, minimized widths, camera geometry, and heights use the fixed size | All these calculations must consume the same resolved metrics |
-| [`main.go`](../internal/wm/main.go): synthetic ConfigureNotify uses fixed offsets | Report the real client rectangle in root coordinates, including fullscreen |
-| [`frame.go`](../internal/wm/frame.go): `_NET_FRAME_EXTENTS` is currently written on the frame | Publish correct extents on the **client**, updating on theme changes and fullscreen |
-| [`config.go`](../internal/wm/config.go): defaults are populated before JSON decoding | Preserve whether new override fields were omitted; do not let default colors mask presets |
-| [`config_reload.go`](../internal/wm/config_reload.go): validation then live apply and relayout | Resolve/validate themes and prepare X resources before committing new state |
-| [`main.go`](../internal/wm/main.go): clients select StructureNotify, but there is no title update handler | Add PropertyChange selection and title-property handling without dropping existing events |
-| [`wm_animation.go`](../internal/wm/wm_animation.go): camera updates run through the event loop | Keep theme state and drawing on that thread; invalidate old camera targets on metric changes |
-
-The existing [frame design](frame-decorations.md) documents the legacy preset,
-including historical decisions against title bars and text. This proposal
-supersedes those decisions only for the opt-in retro presets.
-
-## 3. Small, explicit configuration
-
-**Proposed schema, not supported yet.** The useful minimum is one setting:
+The theme defaults to `win31` when omitted or empty. Minimal explicit selection:
 
 ```json
-{
-  "appearance": {
-    "theme": "win31"
-  }
-}
+{"appearance": {"theme": "win31"}}
 ```
 
-Optional overrides should remain small:
+Optional settings:
 
 ```json
 {
@@ -107,352 +47,228 @@ Optional overrides should remain small:
       "text_active": "FFFFFF"
     }
   },
-  "colors": {
-    "background": "008080"
-  },
+  "colors": {"background": "008080"},
   "animation_duration_ms": 0
 }
 ```
 
-`windowmaker` is selected in exactly the same way. Users wanting only the
-appearance can leave the existing animation and background untouched.
+To restore the old look:
 
-### Resolution rules
-
-1. Missing `appearance` means `papyr`, preserving existing configurations.
-2. The selected preset supplies frame metrics and semantic decoration colors.
-3. Non-empty `appearance.colors` values override those palette roles.
-4. Existing `colors.background` continues to control the root background.
-   Existing `border_active` and `border_inactive` remain unchanged for `papyr`
-   and unframed fallback windows; retro captions use the new palette instead.
-5. Gap, ratios, animation, keybindings, and mouse behavior remain independent.
-6. An omitted `titlebar_height` uses the preset value. An explicit zero is not
-   omission: `papyr` accepts zero; retro presets reject zero because controls
-   and text require space. Use an optional integer field to distinguish them.
-
-Suggested initial palette roles are `face`, `highlight`, `shadow`, `outline`,
-`title_active`, `title_inactive`, `text_active`, and `text_inactive`.
-Example `win31` defaults: face `C0C0C0`, highlight `FFFFFF`, shadow `808080`,
-outline `000000`, active title `000080`, active text `FFFFFF`, inactive title
-`808080`, inactive text `C0C0C0`. For `windowmaker`, begin with face `AAAAAA`,
-active title `444444`, inactive title `AAAAAA`, active text `FFFFFF`, and
-inactive text `000000`; tune screenshots before freezing these defaults.
-
-Validate names, six-digit hex colors, and metrics at startup and reload with
-the same resolver. Start with retro title-bar heights in `[18, 40]` logical
-pixels, also requiring enough space for measured font ascent/descent and
-padding. Reject invalid values with a field-specific error. Startup follows
-the existing logged-default policy; rejected reloads retain the working theme
-and return an IPC error. Never silently choose another theme.
-
-Do not add arbitrary button layouts, JSON drawing commands, external theme
-files, plugins, automatic DPI detection, or configurable fonts in version one.
-The title-bar-height option offers larger hit targets without promising full
-HiDPI scaling. `border_width` retains its existing meaning; it is not a second
-retro-frame thickness setting.
-
-## 4. Implementation design
-
-### Shared geometry first
-
-Add one small internal theme module, for example
-`internal/wm/theme.go`, containing concrete preset data and pure helpers.
-No renderer interface or plugin registry is needed for three known styles.
-
-Resolve a theme once into an immutable palette and metrics. A pure
-`frameLayout` helper should produce:
-
-- Effective left/right/top/bottom extents.
-- Client rectangle relative to the frame.
-- Title text clipping rectangle.
-- Rectangles and action identifiers for each button.
-- Minimum expanded and collapsed outer dimensions.
-
-Drawing and hit-testing must use these same rectangles. Use half-open bounds
-and reject points outside the frame. Do not capture the initial metrics in
-event closures: look up current layout after a reload.
-
-For the legacy preset, preserve today's geometry exactly, including the
-current `border_width` contribution to vertical sizing. Do not combine theme
-work with an unrelated spacing cleanup.
-
-For retro presets, retain ratio-based **client width** and add left/right
-extents for outer width. Derive client height from the available outer height
-and top/bottom extents, retaining the legacy vertical allowance. Center the
-camera on outer width. Before converting to X11 integer types, guard against
-negative sizes, undersized screens, and coordinate/dimension overflow.
-
-Update creation, resize, outer-width math, ribbon spacing, camera targets,
-pointer lookup, synthetic ConfigureNotify, and EWMH extents together.
-Fullscreen uses zero effective extents, not merely hidden paint. Restore
-normal extents on exit. Remove client frame-extents properties when releasing
-management.
-
-### Controls and collapsed windows
-
-For both retro presets, use this initial arrangement:
-
-```text
-+------------------------------------------------------+
-| [collapse]       Application title            [close] |
-+------------------------------------------------------+
-|                                                      |
-|                    client window                     |
-|                                                      |
-+------------------------------------------------------+
-| [slide left]                           [slide right] |
-+------------------------------------------------------+
+```json
+{"appearance": {"theme": "papyr"}}
 ```
 
-The bottom bar is a PapyrWM adaptation, not an interactive resize handle.
-Use roughly 18px square controls at the default 22px caption height.
-`papyr` keeps its existing 8px corner controls.
+Run `papyrwm-ctl reload` after editing. Existing frames are updated without
+client reparenting or a restart. Title-bar height is optional, defaults to
+22px, and accepts 18..40px for `win31` with measured font-fit validation.
+Explicit zero is invalid for `win31`; `papyr` accepts zero or omission only.
+Palette roles are `face`, `highlight`, `shadow`, `outline`, `title_active`,
+`title_inactive`, `text_active`, and `text_inactive`. Presets are resolved first,
+then non-empty overrides, with the existing strict six-digit hex parser.
 
-For retro collapsed entries, use a narrow tile wide enough for two top
-controls and two bottom controls without overlap. Hide the title and client,
-retain collapse/restore, close, and slide actions. Derive its ribbon width
-from its **outer** width, rather than adding frame padding twice. Preserve the
-legacy preset's current collapsed dimensions.
+The root color remains controlled by `colors.background`; theme selection
+alone does not change it to teal. The old border colors remain relevant to
+`papyr` and unframed fallback borders, not retro captions. Gaps, animation,
+keybindings and application/toolkit settings remain independent. See
+[colors](colors.md) and [margins](margins.md).
 
-Add pressed feedback for the new presets using ButtonPress, ButtonRelease,
-and pointer motion/leave handling. Only primary-button actions apply; capture
-the pointer so release outside the frame is received. Execute once on release
-inside the originally pressed control; cancel outside. Reset state and ungrab
-on destruction, reload, or fullscreen entry. Do not steal the configured
-Super-drag gesture. Bare caption clicks focus; caption dragging does not add
-free movement or new reorder semantics in this version.
+Unknown themes, including `windowmaker`, are errors. Invalid startup config
+follows the existing logged-default policy. Rejected live reload preserves
+current configuration and returns an IPC error. Core-font preparation happens
+before live commit; startup font failure explicitly logs a fallback to `papyr`.
 
-Keep legacy control activation unchanged initially. Test root passive grabs
-and event replay together with frame events: one physical click must not
-trigger an action twice.
+## 3. Implementation details
 
-### Native X11 rendering and titles
+### Geometry and layout
 
-Reuse fills and segments for raised/sunken bevels and original control glyphs.
-Keep the existing stipple path for `papyr`. Share bevel and glyph helpers across
-the retro presets; dispatch by theme only where composition differs.
+A small concrete preset resolver and shared pure layout helpers provide frame
+extents, client/title rectangles, button actions and half-open hit areas. No
+renderer interface, plugin system or JSON drawing language was added.
 
-Use the X server's core bitmap `fixed` font initially, through xgb: no Pango,
-FreeType, CGo, or new Go module. Open/query it with checked requests, cache its
-metrics, and close it when unused or on shutdown. Failure to obtain the font
-must be logged and reported: reject a live switch, or use the explicitly
-logged existing startup fallback policy. Do not pretend a failed font load
-succeeded.
+- `papyr` retains its 8px surround and 32px collapsed outer width.
+- `win31` uses 4px left/right extents and caption-height-plus-4 top/bottom
+  extents. Controls are caption-height-minus-4 square.
+- Collapsed retro entries use outer width `2 * caption height + 8`, without
+  double-counting padding. Client and title are hidden; all controls remain.
+- Ratio-based client width stays intact; camera and ribbon geometry use outer
+  width. The legacy border_width height allowance is retained.
+- Size guards keep client dimensions positive and drawing coordinates within
+  X11 integer limits. Minimum decoration size may exceed a very small screen.
+- `_NET_FRAME_EXTENTS` is on the client, updates with layout/reload, becomes
+  zero in fullscreen, and is removed on withdrawal.
+- Cached frame positions supply synthetic root-relative ConfigureNotify.
+- Fullscreen has no painting or decoration hit areas. A collapsed client is
+  temporarily mapped for fullscreen, retaining collapse state for exit.
 
-Read `_NET_WM_NAME` as UTF-8, falling back to ICCCM `WM_NAME`, then `WM_CLASS`
-or a stable window-ID label when no name exists. Cache titles and update only
-on relevant PropertyNotify events, including property deletion. Expected
-missing properties are not errors; unexpected X failures need diagnostics.
-Add PropertyChange to, rather than replace, the client's existing event mask.
-Detach handlers and release cached title state when the client disappears.
+### Rendering and titles
 
-Core font rendering is not UTF-8 text rendering. Decode titles first, remove
-control characters, map unsupported glyphs to `?`, and document this initial
-limitation. Use measured glyph widths and ascent/descent for baseline and
-clipping. Bound the displayed title length to X request limits and add `...`
-only if it fits; never draw through buttons. Full internationalized text is
-a separate follow-up, not an implicit promise.
+Native fills/segments draw raised/sunken bevels and original glyphs. Temporary
+GCs are created against each frame's drawable, supporting 24-bit and opaque
+32-bit clients. Legacy checkerboard drawing uses an initialized reusable
+stipple and an opaque fill; GC values follow mask-bit order.
 
-Frame drawables currently match each client's depth/visual/colormap. Ensure
-colors are correct for supported visuals and alpha remains opaque on 32-bit
-frames. Any cached GCs or pixmaps must be compatible with their drawable and
-released at the right lifecycle boundary; do not share a root-depth GC with
-an arbitrary client-depth frame. Keep checked resource allocation and useful
-X error diagnostics. Do not reintroduce the old CopyPlane depth problem.
+Titles use the X server's `fixed` core bitmap font. Fallback is `_NET_WM_NAME`
+(UTF-8), ICCCM `WM_NAME`, `WM_CLASS`, then a window-ID label. Relevant
+PropertyNotify changes and deletions refresh cached titles without removing
+existing client event selections. Expected absent properties are normal;
+unexpected property failures have diagnostics.
 
-### Reload without losing clients
+Control characters are removed and characters outside printable ASCII become
+`?`. Text uses measured font widths/ascent/descent, clipping between buttons,
+`...` when it fits, and bounded property/request lengths. Full Unicode shaping
+and configurable fonts are deferred.
 
-1. Parse and validate the full configuration and resolve candidate theme data.
-2. Prepare required font/drawing resources before changing live state.
-3. On the event-loop thread, cancel pending decoration interaction and
-   invalidate the current animation generation before changing metrics.
-4. Commit configuration/theme data, update existing frame/client geometry and
-   client extents, recenter the focused window, and redraw.
-5. Keep fullscreen clients undecorated and collapsed clients collapsed.
-6. Release superseded resources after they are no longer referenced.
+Expose callbacks repaint at the last event of each batch, including during
+camera ticks that skip explicit redraw. Frame back pixels use the theme face
+rather than legacy gold. Font resources are prepared before live commit;
+ordinary quit releases resources while connected, and the server releases
+remaining resources on connection loss.
 
-### Event-loop details found during audit
+### Interaction and reload
 
-- Animation ticks call `applyGeometry(false)`: frames are moved without an
-  explicit redraw. Retro titles and bevels must therefore render correctly
-  from Expose alone. Redraw on the last Expose of a batch (`Count == 0`)
-  instead of repainting the full frame for every exposed rectangle.
-- `createFrame()` and `applyGeometry()` set the frame `CwBackPixel` to
-  `border_active`/`border_inactive`. Retro presets must use the theme
-  face/title colour, or every move/resize flashes gold before repainting.
-- The root ConfigureNotify (RandR) handler calls `Relayout()`. Screen size
-  changes must go through the same theme metrics; no extra path is needed.
-- Event closures in `createFrame()` capture the constant `bs`. They must read
-  the current layout on each event so reloads change hit areas.
-- The Super-drag (`Mod4-1`) and click-to-focus (`1`, synchronous replay)
-  root grabs see clicks before frame handlers. Pressed-control state must only
-  start after the replayed frame ButtonPress, and must not trigger when the
-  drag binding consumed the click.
+Retro controls use primary-button press feedback and activate once on release
+inside the original control. Release outside cancels. Pointer capture and
+pressed state are cleared on reload, destruction or fullscreen entry. Legacy
+`papyr` keeps its existing press-time activation. Root passive grabs and
+click-to-focus replay remain compatible; no caption dragging was added.
 
-Do not destroy/reparent frames just to switch themes. Preserve window IDs,
-focus, ribbon order, width-ratio state, and session contents. Re-grab bindings
-only when the bindings changed, following the current implementation.
-Preparation failures leave live state untouched; if a client vanishes during
-the apply phase, handle that lifecycle race with diagnostics rather than
-claiming arbitrary X server operations can be rolled back atomically.
+Reload validates/prepares first, cancels pending controls, invalidates old
+animation generations, commits the theme, and updates existing frames/extents.
+It preserves client/frame IDs, focus, ribbon order, ratio and session state,
+including fullscreen and minimized windows. Zero-duration pan now relayouts
+synchronously without an unnecessary tween goroutine.
 
-## 5. Delivery sequence
+## 4. Delivery steps
 
-| Step | Deliverable | Exit condition |
+| Step | Status | Result |
 |---|---|---|
-| 1. Geometry foundation | Pure frame-layout helper; replace fixed assumptions at every consumer | Legacy geometry/behavior tests unchanged; asymmetric extents and collapsed-layout unit tests pass |
-| 2. Config + `win31` | Preset resolver, bevels, titles, larger controls, pressed feedback | Working opt-in theme; invalid reload retains previous state; control actions verified |
-| 3. `windowmaker` | Second palette/composition using the same primitives and interaction code | Recognizably distinct preset without a duplicated renderer or altered ribbon behavior |
-| 4. Compatibility and documentation | Managed-frame theme matrix, screenshots, reload/fullscreen checks, user docs | All acceptance checks below pass; README shows real supported configuration |
+| Shared geometry and configuration | Complete | Validated win31 default, explicit legacy selection, consistent extents and hit areas |
+| Windows 3.11 renderer and titles | Complete | Bevels, core-font titles, property tracking, drawable-compatible rendering |
+| Interaction and reload | Complete | Press/release controls, root-grab compatibility, safe preparation and state preservation |
+| Managed-frame tests and documentation | Complete | Unit/race/integration/matrix checks and docs updated |
+| Window Maker preset | Deferred by user | Not shipped; future palette/composition work can reuse these primitives |
 
-Steps 2 and 3 depend on step 1; step 4 completes the feature. Prefer these
-small reviewable changes over one large desktop redesign. The highest-risk
-part is geometry/event integration, not drawing a bevel.
+## 5. Actual files changed
 
-Update the documentation listed in [section 7](#7-documentation-to-update)
-as the implementation lands. Until then, keep this plan clearly marked as
-proposed.
-
-## 6. Files to change
-
-Paths are relative to the repository root. "Step" refers to the delivery
-sequence above.
+Paths are relative to repository root. These describe delivered changes, not
+speculative files to edit later.
 
 ### Production code
 
-| File | Step | Change |
-|---|---|---|
-| `internal/wm/theme.go` (new) | 1–3 | `ThemeName` constants (`papyr`, `win31`, `windowmaker`); `Theme` struct (palette + metrics); built-in preset table; `resolveTheme(cfg) (Theme, error)`; pure `frameLayout(theme, w, h, minimized)` returning extents, client rect, title rect, and button rects/actions; `hitTest(layout, x, y)`. No X calls. |
-| `internal/wm/theme_draw.go` (new) | 2–3 | Bevel helper (raised/sunken), retro button and glyph helpers, title rendering with core-font metrics, `redrawRetroFrame()`. Shared by both retro presets. |
-| `internal/wm/title.go` (new) | 2 | `_NET_WM_NAME` → `WM_NAME` → `WM_CLASS` → window-ID fallback; normalization (control chars, unsupported glyph → `?`); truncation with `...`; PropertyNotify handler. |
-| `internal/wm/config.go` | 2 | `ConfigAppearance` (`Theme string`, `TitlebarHeight *int`, `Colors ConfigAppearanceColors`); `Appearance` field on `Config`; default theme `papyr` in `DefaultConfig()`; validation in `parseConfig()` via `resolveTheme()`. |
-| `internal/wm/config_reload.go` | 2 | In `applyConfig()`: resolve theme and open font before commit; cancel pressed state and bump animation generation; commit `wm.Theme`; update frame extents/back pixels; `Relayout()`. |
-| `internal/wm/frame.go` | 1–2 | Remove `buttonSize` from all consumers except the legacy preset table; `Frame` gains `Title string` and pressed-control state; `createFrame()` / `resizeFrame()` use `frameLayout()`; ButtonPress/ButtonRelease/Motion/Leave handlers use `hitTest()`; `_NET_FRAME_EXTENTS` moved to the client and removed in `destroyFrame()`; `redrawFrame()` dispatches `papyr` (existing stipple path) or retro renderer; Expose coalescing. |
-| `internal/wm/layout.go` | 1 | `windowWidth()` (collapsed width), `windowOuterWidth()`, `windowHeight()`, and `applyGeometry()` use theme extents; theme-aware frame `CwBackPixel`. |
-| `internal/wm/main.go` | 1–2 | `PapyrWM` gains `Theme` and font/GC resource fields; `newWM()` resolves the theme so zero-value structs default to `papyr`; startup opens the font next to `initStipple()`; `manageWindow()` adds `EventMaskPropertyChange` and the title handler; `sendSyntheticConfigure()` uses real extents; unmap/destroy release title state; shutdown closes the font. |
-| `internal/wm/wm_fullscreen.go` | 1 | Set client `_NET_FRAME_EXTENTS` to zero on enter and restore on exit; cancel pressed-control state on enter. |
-| `internal/wm/wm_animation.go` | 2 | Expose a small helper for reload to invalidate `animGen` (no behavior change otherwise). |
-
-Files that do **not** need changes: `cmd/papyrwm/main.go`, `papyrwm-ctl`
-(reload already exists), `session.go`, `ipc.go`, `wm_spawn.go`,
-`wm_lifecycle.go`, `anim/`, and `go.mod` (no new dependencies).
-
-### Tests and fixtures
-
-| File | Step | Change |
-|---|---|---|
-| `internal/wm/theme_test.go` (new) | 1–3 | Resolver precedence, invalid input, `frameLayout()` snapshots (legacy unchanged), asymmetric extents, collapsed width, hit-test edges, integer bounds. |
-| `internal/wm/title_test.go` (new) | 2 | Fallback order, normalization, truncation. |
-| `internal/wm/main_test.go` | 1 | Replace `buttonSize*2` (minimized width) and `buttonSize*4 + Gap` expectations with layout-helper values; add camera/outer-width cases for retro metrics. |
-| `internal/wm/main_integration_test.go` | 1–2 | Frame geometry tests (currently using `bs := buttonSize`) read extents from the layout; add client `_NET_FRAME_EXTENTS`, title PropertyNotify, and pressed-control tests. |
-| `internal/wm/mock_helpers_integration_test.go` | 1 | The hand-built `&PapyrWM{...}` must still work: either use `newWM()` or rely on zero-value theme defaulting to `papyr`. |
-| `internal/wm/config_matrix_integration_test.go` | 4 | New managed-frame theme test (e.g. `TestIntegration_ThemeMatrix`) that calls `manageWindow()`; reload sequence `papyr → win31 → windowmaker → papyr`. |
-| `internal/wm/crash_integration_test.go` | 2 | 32-bit client under each retro preset (opaque colours, no BadMatch). |
-| `testdata/config-matrix/theme-win31.json` (new) | 4 | `win31` preset fixture. |
-| `testdata/config-matrix/theme-windowmaker.json` (new) | 4 | `windowmaker` preset fixture. |
-| `Makefile` | 4 | Add the new theme test to the `test-matrix` and `test-matrix-artifacts` `-run` regexes; CI already runs `make test-matrix-artifacts`. |
-
-`cmd/papyr-mock` already supports `-name`; title-change tests can set
-properties directly from the test, so the mock does not need new flags.
-
-## 7. Documentation to update
-
-| Document | Update |
+| File | Change |
 |---|---|
-| [README.md](../README.md) | Features list (themes); `appearance` block in the config example and a short "Themes" section; frame-button table per preset. Also fix the existing error: ◄/► slide the window, they do not focus left/right. |
-| [AGENTS.md](../AGENTS.md) | Architecture tree (`theme.go`, `theme_draw.go`, `title.go`); design-decisions row for themes and core-font titles; file structure (add `retro-ui-plan.md` and other missing wiki pages); new "Adding a theme preset" how-to; Known limitation 6 (decoration size depends on theme). |
-| [CHANGELOG.md](../CHANGELOG.md) | Unreleased entry for each delivered step. |
-| [frame-decorations.md](frame-decorations.md) | Describe per-theme layouts, button rectangles, extents on client, pressed feedback; fix stale "1×1 PolyFillRectangle" checkerboard text (it uses a stipple now). |
-| [colors.md](colors.md) | `appearance.colors` roles, precedence over presets, and which keys apply to which theme. |
-| [margins.md](margins.md) | Outer width = client + left/right extents; height uses top/bottom extents. |
-| [cyclic-width.md](cyclic-width.md) | Replace "content + 16px (2 × buttonSize)" with theme extents. |
-| [keyboard-mappings.md](keyboard-mappings.md) | Frame-button section: per-theme placement and press-release activation. |
-| [lessons.md](lessons.md) | Fix stale checkerboard note; add lessons learned during implementation (font failures, Expose coalescing, extents on client). |
-| [cursor.md](cursor.md) | Optional retro cursor theme suggestion. |
-| This plan | Mark steps done; change status to "Implemented" when complete. |
+| [theme.go](../internal/wm/theme.go) (new) | Appearance config types, two preset resolver, palette validation, shared extents/layout/hit-testing and geometry guards |
+| [theme_draw.go](../internal/wm/theme_draw.go) (new) | Native retro painting, beveled controls, glyphs, title clipping and depth-compatible temporary GCs |
+| [title.go](../internal/wm/title.go) (new) | Checked font preparation/lifecycle, title properties/fallback/normalization/truncation and update handler |
+| [config.go](../internal/wm/config.go) | Appearance field, win31 defaults and shared theme validation |
+| [config_reload.go](../internal/wm/config_reload.go) | Prepare resources before live commit, cancel held controls, invalidate animation and replace theme/font |
+| [frame.go](../internal/wm/frame.go) | Shared offsets, theme dispatch, native control events/grabs, client extents, cached positions, mapping transitions, Expose coalescing and stipple fixes |
+| [layout.go](../internal/wm/layout.go) | Theme-derived width/height/collapse geometry, frame background and client map transitions |
+| [main.go](../internal/wm/main.go) | Resolved runtime theme, startup preparation/fallback, title atoms/events and synthetic ConfigureNotify |
+| [wm_fullscreen.go](../internal/wm/wm_fullscreen.go) | Cancel held decoration controls on fullscreen entry; shared geometry handles zero/restored extents |
+| [wm_animation.go](../internal/wm/wm_animation.go) | Generation invalidation and synchronous zero-duration pan |
+| [wm_lifecycle.go](../internal/wm/wm_lifecycle.go) | Release decoration resources on normal quit |
 
-## 8. Second audit pass
+No changes to session format, IPC commands, the control script, command entry
+points, spawn code, tween engine, or dependency manifests were required.
+Unlike the original proposal, lifecycle code did need a small resource-cleanup
+hook. Hand-built test states resolve an omitted theme consistently to win31.
 
-Rechecked this plan against the code in October 2026. Corrections now
-included above:
+### Tests, fixtures and tooling
 
-1. **Animation ticks skip redraw** (`applyGeometry(false)`); Expose must be
-   sufficient for retro frames and should be coalesced.
-2. **Frame back pixel** is gold/dim-gold in `createFrame()` and
-   `applyGeometry()`; retro themes need the theme colour to avoid flashes.
-3. **Hand-built `PapyrWM` structs** in integration helpers bypass `newWM()`;
-   the zero-value theme must equal `papyr`.
-4. **Unit tests hard-code `buttonSize` arithmetic** (minimized width and
-   strip-width checks in `main_test.go`).
-5. **Makefile `-run` regexes** select matrix tests by name; new theme tests are
-   invisible to `test-matrix`/CI unless added.
-6. **Root passive grabs** (Super-drag, click-to-focus replay) precede frame
-   events; pressed state must not double-fire or fight drag reorder.
-7. **Existing documentation errors** to fix during this work: README says the
-   ◄/► frame buttons focus left/right (they slide the window), and
-   `frame-decorations.md`/`lessons.md` describe the old per-pixel checkerboard.
+| File | Change |
+|---|---|
+| [theme_test.go](../internal/wm/theme_test.go) (new) | Defaults/validation/overrides, legacy geometry, layout bounds, camera/collapse and rejected reload state |
+| [title_test.go](../internal/wm/title_test.go) (new) | Title fallback, normalization, fit and request bounds |
+| [theme_integration_test.go](../internal/wm/theme_integration_test.go) (new) | Actually managed clients, native XTest clicks through root grabs, pixel assertions, title updates, extents/ConfigureNotify and difficult reload states |
+| [main_test.go](../internal/wm/main_test.go) | Old 8px expectations select papyr explicitly; separate tests verify new defaults |
+| [main_integration_test.go](../internal/wm/main_integration_test.go) | Frame resize assertions use the selected asymmetric extents |
+| [crash_integration_test.go](../internal/wm/crash_integration_test.go) | Draw an actual 32-bit retro frame and assert opaque face color/no queued X errors |
+| [theme-win31.json](../testdata/config-matrix/theme-win31.json) (new) | Managed theme matrix fixture |
+| [Makefile](../Makefile) | Include ThemeMatrix in matrix/artifact test selectors; existing CI job picks it up |
 
-Verified as already correct: reload failure returns an IPC error and keeps the
-old config; `_NET_FRAME_EXTENTS` is currently written on the frame (so the
-move to the client is needed); `papyrwm-ctl reload` needs no change;
-`papyr-mock` needs no new flags.
+The old ConfigMatrix remains useful for unframed layout scenarios. It does not
+prove decorations work; the new ThemeMatrix calls manageWindow instead.
+Tests set client title properties directly, so no mock-client flags were added.
 
-## 9. Verification and acceptance
+## 6. Documentation updated
 
-### Unit tests
+| Document | Delivered update |
+|---|---|
+| [README](../README.md) | Theme defaults/migration/config, behavior and limitations; corrected slide-versus-focus button descriptions |
+| [AGENTS](../AGENTS.md) | Theme architecture, adding-preset guidance and decoration-dependent height limitation |
+| [CHANGELOG](../CHANGELOG.md) | New default, renderer/reload behavior and tightly coupled fixes |
+| [Frame decorations](frame-decorations.md) | Current geometry, controls, titles, resources and fullscreen behavior |
+| [Colors](colors.md) | Palette defaults, precedence and legacy/root-color boundaries |
+| [Margins](margins.md) | Extent-based formulas and accurate border_width meaning |
+| [Cyclic width](cyclic-width.md) | Client versus theme-dependent outer width |
+| [Keyboard mappings](keyboard-mappings.md) | Retro release-time activation and unchanged legacy controls |
+| [Lessons](lessons.md) | Corrected checkerboard history and observed stipple/mapping integration lessons |
+| [Cursor](cursor.md) | Optional independent cursor setup; no bundled assets or automatic rewriting |
+| This document | Approved scope, delivered inventory, verification and deferred work |
 
-- Missing/partial appearance config, each preset, override precedence, explicit
-  zero versus omission, invalid names/colors/heights, and reload rejection.
-- Legacy geometry snapshots unchanged, including collapsed widths and gaps.
-- Asymmetric client offsets, outer widths, camera centers, tiny frames, button
-  edges, non-overlap, clipping, fullscreen zero extents, and safe integer ranges.
-- Title fallback, deleted properties, controls/non-ASCII normalization,
-  long-title truncation, and unsupported glyphs.
-- Press/release inside, release outside, reload cancellation, and exactly-once
-  action dispatch.
+## 7. Audit findings addressed
 
-### Xvfb integration and visual checks
+The first and second planning audits identified fixed 8px assumptions,
+extents published on frames instead of clients, missing title property events,
+old gold back pixels, animation Expose requirements, root-grab interference,
+hand-built test constructors and matrix-name filtering. These surfaces are
+wired and tested, not merely listed as follow-up tasks.
 
-Extend the existing frame tests and config-matrix fixtures. The current
-`TestIntegration_ConfigMatrix` assigns mock IDs directly to `wm.Windows`:
-it does **not** create managed frames. Add theme cases that actually manage
-clients; simply adding JSON fixtures would not validate decorations.
+Implementation additionally found:
 
-- Assert parent/child geometry and `_NET_FRAME_EXTENTS` on the client, not only
-  screenshot appearance; compare synthetic ConfigureNotify with actual root
-  coordinates.
-- Test focus changes, title updates/deletion, all four control actions,
-  collapse/restore, reorder, and width cycling under each preset.
-- Reload `papyr -> win31 -> windowmaker -> papyr`, including during animation,
-  pressed interaction, minimized state, and fullscreen. Confirm unchanged client
-  IDs, order, focus, and ratios, with no lost clients or leaked pointer grab.
-- Run with 24-bit and available 32-bit clients; verify opaque, visible colors
-  and no new BadMatch, BadGC, or drawing-resource failures.
-- Use existing screenshot/panorama artifact helpers for active/inactive frames,
-  pressed controls, long titles, and collapsed entries. Add deterministic
-  pixel assertions for selected bevel/palette regions; use Xephyr for subjective
-  visual review rather than treating screenshots alone as proof of behavior.
+1. Legacy stipple GC values were out of mask-bit order, generating BadPixmap
+   when switching back from win31. Fixed and checked via queued X errors.
+2. Unset stipple bits were undefined on allocation. Explicitly initialized.
+3. Repeated minimized layouts could overcount suppressed unmaps; fullscreen
+   also needed to show an already-collapsed client. Mapping transitions are
+   now explicit and the collapse state survives fullscreen reload/exit.
+4. The old plan's default-papyr assumption conflicted with the user's final
+   scope. Tests and documentation now distinguish migration from legacy
+   preservation rather than silently keeping the old default.
 
-Run targeted unit and frame integration tests first, then `make test`,
-`make test-integration`, and the expanded `make test-matrix-artifacts`.
-Use `make build` and the existing lint tooling before merging. These are
-implementation acceptance steps, not tests claimed to have run for this plan.
+## 8. Verification results
 
-**Done means:** old configurations still look and behave as before; either
-retro preset is one configuration field away; hot reload works without a WM
-restart; frame visuals and clickable areas agree; fullscreen stays clean; and
-the dependency count remains unchanged.
+Completed checks during implementation:
 
-## 10. Explicitly deferred
+- `make build`.
+- Isolated runtime smoke test using the compiled WM and real mock client:
+  omitted-theme win31 startup, IPC reload to papyr and back, stable client/frame
+  IDs and focus, and successful normal IPC quit. Temporary processes and
+  configuration were cleaned up.
+- `make test` (race-enabled unit tests).
+- `make test-integration` (full Xvfb integration suite).
+- Targeted managed-theme and ARGB integration tests with the race detector.
+- `make test-matrix-artifacts`, including actual managed ThemeMatrix clients,
+  initial/pressed/collapsed screenshots and full-ribbon panoramas.
+- `make lint` using the repository Docker test image: **0 issues**. The host
+  golangci-lint was built with Go 1.26 and could not target Go 1.27; the Docker
+  target provided the compatible toolchain without changing dependencies.
 
-- Program Manager, desktop icons, Window Maker Dock/Clip, taskbar, or panel.
-- Native system menus, maximize/restore emulation, title-bar double-click,
-  shading, and free resize/move gestures.
-- Full Unicode font shaping, automatic DPI scaling, theme importers, and
-  pixel-perfect reproduction of either reference environment.
-- Application toolkit/CSD rewriting, compositing, and new layout modes.
+The managed tests assert exact client extents, root-relative geometry notices,
+bevel/caption pixels, title changes/deletion/fallback, all four controls,
+once-only close, release-outside cancellation, collapse/restore, reorder,
+width cycle, fullscreen and reload preservation. They drain queued X errors
+and check 32-bit alpha. Withdrawal removes extents and releases pointer capture;
+switching to papyr releases the unused font. A rejected font-fit preparation
+preserves live state.
+The initial Windows 3.11 screenshot was inspected for caption, focus contrast,
+control placement and bottom-bar composition; no standalone Xephyr interaction
+session was claimed.
 
-For a stronger whole-desktop effect, document optional matching terminal,
-runner, toolkit, wallpaper, and cursor settings separately. This delivers most
-of the retro atmosphere without turning a small Go window manager into a
-desktop environment.
+Generated screenshots are test artifacts, not source assets. Full desktop
+appearance still depends on external client/toolkit themes.
+
+## 9. Deferred and intentional limitations
+
+- Window Maker preset and its future composition/palette.
+- Program Manager, desktop icons, Dock/Clip, taskbar and native system menus.
+- Maximize emulation, title double-click, shading and free-move/resize gestures.
+- Full Unicode shaping, configurable fonts, automatic DPI scaling and themes
+  imported from third-party formats.
+- Client-side/toolkit theming, compositing, transparency and new layout modes.
+
+Only win31 and papyr are shipped. Existing configs intentionally change visual
+appearance unless papyr is selected, but layout/navigation/session semantics
+remain intact. Optional terminal, runner, toolkit, wallpaper and cursor setup
+can deepen the retro feel without turning PapyrWM into a desktop environment.

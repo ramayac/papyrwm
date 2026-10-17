@@ -48,6 +48,11 @@ reconfigured in `config.json`:
 | Slide left | Bottom-left | Swap window one position left in the ribbon |
 | Slide right | Bottom-right | Swap window one position right in the ribbon |
 
+`win31` (the default) uses larger beveled controls in the caption and bottom
+bar. Primary-button release inside the original control activates it once;
+release outside cancels. Explicit `papyr` retains its 8px corner controls and
+press-time activation. Theme selection does not rebind shortcuts or Super-drag.
+
 ### Keybinding syntax
 
 xgbutil modifier syntax, using X11 keysym names:

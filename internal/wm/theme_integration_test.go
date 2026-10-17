@@ -1,0 +1,470 @@
+//go:build integration
+
+package wm
+
+import (
+	"encoding/binary"
+	"fmt"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/xproto"
+	"github.com/jezek/xgb/xtest"
+	"github.com/jezek/xgbutil"
+	"github.com/jezek/xgbutil/ewmh"
+	"github.com/jezek/xgbutil/icccm"
+	"github.com/jezek/xgbutil/keybind"
+	"github.com/jezek/xgbutil/mousebind"
+	"github.com/jezek/xgbutil/xevent"
+	"github.com/jezek/xgbutil/xwindow"
+)
+
+// Dispatch queued X events on the test goroutine, including replayed input.
+func themePump(t *testing.T, X *xgbutil.XUtil) {
+	t.Helper()
+	atom := internAtom(X, "PAPYRWM_TEST_DRAIN")
+	if err := xproto.ChangeWindowAttributesChecked(X.Conn(), X.RootWin(), xproto.CwEventMask, []uint32{xproto.EventMaskStructureNotify}).Check(); err != nil {
+		t.Fatal(err)
+	}
+	xevent.ClientMessageFun(func(_ *xgbutil.XUtil, e xevent.ClientMessageEvent) {
+		if e.Type == atom {
+			xevent.Quit(X)
+		}
+	}).Connect(X, X.RootWin())
+	for i := 0; i < 4; i++ {
+		if _, err := xproto.GetInputFocus(X.Conn()).Reply(); err != nil {
+			t.Fatal(err)
+		}
+		cm, err := xevent.NewClientMessage(32, X.RootWin(), atom)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := xproto.SendEventChecked(X.Conn(), false, X.RootWin(), xproto.EventMaskStructureNotify, string(cm.Bytes())).Check(); err != nil {
+			t.Fatal(err)
+		}
+		X.Quit = false
+		xevent.Main(X)
+	}
+}
+
+func themePixel(t *testing.T, X *xgbutil.XUtil, f *Frame, x, y int) uint32 {
+	t.Helper()
+	r, err := xproto.GetImage(X.Conn(), xproto.ImageFormatZPixmap, xproto.Drawable(f.FrameID), int16(x), int16(y), 1, 1, 0xffffffff).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Data) < 4 {
+		t.Fatalf("unsupported pixel format: %d", len(r.Data))
+	}
+	return binary.LittleEndian.Uint32(r.Data)
+}
+
+func assertThemeExtents(t *testing.T, wm *PapyrWM, f *Frame) {
+	t.Helper()
+	r, err := xproto.GetProperty(wm.X.Conn(), false, f.ClientID, wm.netFrameExtentsAtom, xproto.AtomCardinal, 0, 4).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Type != xproto.AtomCardinal || r.Format != 32 || len(r.Value) != 16 {
+		t.Fatalf("missing client extents: %+v", r)
+	}
+	e := wm.effectiveExtents(f)
+	for i, want := range []int{e.Left, e.Right, e.Top, e.Bottom} {
+		if int(binary.LittleEndian.Uint32(r.Value[i*4:])) != want {
+			t.Fatalf("extent %d, expected %+v", i, e)
+		}
+	}
+}
+
+func TestIntegration_ThemeMatrix(t *testing.T) {
+	for _, name := range []string{"win31", "papyr"} {
+		t.Run(name, func(t *testing.T) {
+			display, cleanup := startXvfb(t)
+			defer cleanup()
+			X, err := xgbutil.NewConnDisplay(display)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer X.Conn().Close()
+			client, err := xgbutil.NewConnDisplay(display)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Conn().Close()
+			cfg := DefaultConfig()
+			cfg.Appearance.Theme = name
+			cfg.AnimationDurationMs = 0
+			if name == "win31" {
+				data, err := os.ReadFile(repoRootPath(t, "testdata/config-matrix/theme-win31.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg, err = parseConfig(data)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			wm := newWM(X, cfg, 1280, 720)
+			wm.internAtoms()
+			wm.initStipple()
+			defer wm.releaseDecorationResources()
+			var xErrors []string
+			xevent.ErrorHandlerSet(X, func(err xgb.Error) { xErrors = append(xErrors, err.Error()) })
+			keybind.Initialize(X)
+			mousebind.Initialize(X)
+			wm.registerBindings()
+			if err := xtest.Init(X.Conn()); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 2; i++ {
+				win, err := xwindow.Create(client, client.RootWin())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := icccm.WmNameSet(client, win.Id, fmt.Sprintf("Legacy %d", i)); err != nil {
+					t.Fatal(err)
+				}
+				if err := ewmh.WmNameSet(client, win.Id, fmt.Sprintf("Retro client %d", i)); err != nil {
+					t.Fatal(err)
+				}
+				if err := icccm.WmProtocolsSet(client, win.Id, []string{"WM_DELETE_WINDOW"}); err != nil {
+					t.Fatal(err)
+				}
+				if err := xproto.ChangeWindowAttributesChecked(client.Conn(), win.Id, xproto.CwEventMask, []uint32{xproto.EventMaskStructureNotify}).Check(); err != nil {
+					t.Fatal(err)
+				}
+				wm.manageWindow(win.Id, false)
+			}
+			wm.FocusIdx = 0
+			wm.Relayout()
+			themePump(t, X)
+			f := wm.Frames[wm.Windows[0]]
+			if f == nil {
+				t.Fatal("no managed frame")
+			}
+			defer panoramaOnExit(t, X, wm, "theme-"+name)()
+			defer screenshotOnExit(t, X, "theme-"+name)()
+			assertThemeExtents(t, wm, f)
+			screenshotOnExit(t, X, "theme-"+name+"-initial")()
+			g, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(f.ClientID)).Reply()
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := wm.Theme.Extents
+			if int(g.X) != e.Left || int(g.Y) != e.Top || int(g.Width) != wm.windowWidth(0) || int(g.Height) != wm.windowHeight() {
+				t.Fatalf("client geometry %+v extents %+v", g, e)
+			}
+			if name == "win31" {
+				second := wm.Frames[wm.Windows[1]]
+				if got := themePixel(t, X, second, 45, 3) & 0xffffff; got != 0x808080 {
+					t.Fatalf("inactive caption %06x", got)
+				}
+				for _, p := range []struct {
+					x, y int
+					want uint32
+				}{{1, 1, 0xffffff}, {2, 2, 0xc0c0c0}, {f.W / 2, 3, 0x000080}} {
+					if got := themePixel(t, X, f, p.x, p.y) & 0xffffff; got != p.want {
+						t.Fatalf("pixel %d,%d: %06x want %06x", p.x, p.y, got, p.want)
+					}
+				}
+			}
+			if err := ewmh.WmNameSet(client, f.ClientID, "Changed 界 title"); err != nil {
+				t.Fatal(err)
+			}
+			themePump(t, X)
+			if f.Title != "Changed ? title" {
+				t.Fatalf("title update: %q", f.Title)
+			}
+			if err := xproto.DeletePropertyChecked(client.Conn(), f.ClientID, wm.netWMNameAtom).Check(); err != nil {
+				t.Fatal(err)
+			}
+			themePump(t, X)
+			if f.Title != "Legacy 0" {
+				t.Fatalf("deleted UTF title fallback: %q", f.Title)
+			}
+			if err := icccm.WmClassSet(client, f.ClientID, &icccm.WmClass{Instance: "instance", Class: "RetroClass"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := xproto.DeletePropertyChecked(client.Conn(), f.ClientID, xproto.AtomWmName).Check(); err != nil {
+				t.Fatal(err)
+			}
+			themePump(t, X)
+			if f.Title != "RetroClass" {
+				t.Fatalf("class fallback: %q", f.Title)
+			}
+			// Exercise real root passive grabs and frame callbacks, not only hit-test math.
+			input := func(typ, detail byte, x, y int) {
+				t.Helper()
+				if err := xtest.FakeInputChecked(X.Conn(), typ, detail, 0, X.RootWin(), int16(x), int16(y), 0).Check(); err != nil {
+					t.Fatal(err)
+				}
+				themePump(t, X)
+			}
+			button := wm.Theme.layout(f.W, f.H, false).Buttons[0].Rect
+			rootX, rootY := wm.windowScreenX(0)+button.X+2, wm.windowScreenY()+button.Y+2
+			input(xproto.MotionNotify, 0, rootX, rootY)
+			input(xproto.ButtonPress, 1, 0, 0)
+			if name == "win31" {
+				screenshotOnExit(t, X, "theme-win31-pressed")()
+				if f.Minimized || f.Pressed != collapseAction {
+					t.Fatal("control fired on press or press not received")
+				}
+				if got := themePixel(t, X, f, button.X, button.Y) & 0xffffff; got != 0x808080 {
+					t.Fatalf("pressed bevel: %06x", got)
+				}
+			}
+			input(xproto.ButtonRelease, 1, 0, 0)
+			if !f.Minimized {
+				t.Fatal("collapse action not received")
+			}
+			screenshotOnExit(t, X, "theme-"+name+"-collapsed")()
+			button = wm.Theme.layout(f.W, f.H, true).Buttons[0].Rect
+			input(xproto.MotionNotify, 0, wm.windowScreenX(0)+button.X+2, wm.windowScreenY()+button.Y+2)
+			input(xproto.ButtonPress, 1, 0, 0)
+			input(xproto.ButtonRelease, 1, 0, 0)
+			if f.Minimized {
+				t.Fatal("restore action not received")
+			}
+			if name == "win31" {
+				button = wm.Theme.layout(f.W, f.H, false).Buttons[0].Rect
+				input(xproto.MotionNotify, 0, wm.windowScreenX(0)+button.X+2, wm.windowScreenY()+button.Y+2)
+				input(xproto.ButtonPress, 1, 0, 0)
+				input(xproto.MotionNotify, 0, 0, 0)
+				input(xproto.ButtonRelease, 1, 0, 0)
+				if f.Minimized || wm.pressedFrame != nil {
+					t.Fatal("release outside activated control or leaked grab")
+				}
+			}
+			clickAction := func(a frameAction) {
+				t.Helper()
+				l := wm.Theme.layout(f.W, f.H, f.Minimized)
+				var r frameRect
+				for _, b := range l.Buttons {
+					if b.Action == a {
+						r = b.Rect
+					}
+				}
+				idx := 0
+				for i, w := range wm.Windows {
+					if w == f.ClientID {
+						idx = i
+					}
+				}
+				input(xproto.MotionNotify, 0, wm.windowScreenX(idx)+r.X+2, wm.windowScreenY()+r.Y+2)
+				input(xproto.ButtonPress, 1, 0, 0)
+				input(xproto.ButtonRelease, 1, 0, 0)
+			}
+			clickAction(rightAction)
+			if wm.Windows[1] != f.ClientID || wm.FocusIdx != 1 {
+				t.Fatal("right control did not slide window")
+			}
+			clickAction(leftAction)
+			if wm.Windows[0] != f.ClientID || wm.FocusIdx != 0 {
+				t.Fatal("left control did not slide window")
+			}
+			ratioBefore := wm.currentWidthRatio()
+			wm.CycleWidth()
+			themePump(t, X)
+			if wm.currentWidthRatio() == ratioBefore {
+				t.Fatal("width cycle unchanged")
+			}
+			clickAction(closeAction)
+			if _, err := xproto.GetInputFocus(client.Conn()).Reply(); err != nil {
+				t.Fatal(err)
+			}
+			deletes := 0
+			for {
+				ev, err := client.Conn().PollForEvent()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ev == nil {
+					break
+				}
+				if cm, ok := ev.(xproto.ClientMessageEvent); ok && cm.Window == f.ClientID && cm.Type == wm.wmProtocolsAtom && cm.Data.Data32[0] == uint32(wm.wmDeleteWindowAtom) {
+					deletes++
+				}
+			}
+			if deletes != 1 {
+				t.Fatalf("close dispatched %d times", deletes)
+			}
+			// Synthetic ConfigureNotify must report root coordinates rather than client offsets.
+			wm.sendSyntheticConfigure(f.ClientID)
+			if _, err := xproto.GetInputFocus(X.Conn()).Reply(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := xproto.GetInputFocus(client.Conn()).Reply(); err != nil {
+				t.Fatal(err)
+			}
+			var notice *xproto.ConfigureNotifyEvent
+			for {
+				ev, err := client.Conn().PollForEvent()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ev == nil {
+					break
+				}
+				if cm, ok := ev.(xproto.ConfigureNotifyEvent); ok && cm.Window == f.ClientID {
+					copy := cm
+					notice = &copy
+				}
+			}
+			ex := wm.effectiveExtents(f)
+			if notice == nil || int(notice.X) != f.X+ex.Left || int(notice.Y) != f.Y+ex.Top || int(notice.Width) != f.W-ex.Left-ex.Right {
+				t.Fatalf("incorrect ConfigureNotify %+v", notice)
+			}
+			wm.setFullscreen(f.ClientID, true)
+			themePump(t, X)
+			assertThemeExtents(t, wm, f)
+			fg, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(f.ClientID)).Reply()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fg.X != 0 || fg.Y != 0 || fg.Width != 1280 || fg.Height != 720 || wm.frameHit(f, 0, 0) != noAction {
+				t.Fatalf("fullscreen geometry %+v", fg)
+			}
+			wm.setFullscreen(f.ClientID, false)
+			themePump(t, X)
+			assertThemeExtents(t, wm, f)
+			before := append([]xproto.Window(nil), wm.Windows...)
+			ratio := wm.currentWidthRatio()
+			frameID := f.FrameID
+			for _, next := range []string{"papyr", "win31", "papyr"} {
+				candidate := wm.Cfg
+				candidate.Appearance = ConfigAppearance{Theme: next}
+				if err := wm.applyConfig(candidate); err != nil {
+					t.Fatal(err)
+				}
+				themePump(t, X)
+				assertThemeExtents(t, wm, f)
+				if !reflect.DeepEqual(wm.Windows, before) || wm.currentWidthRatio() != ratio || wm.Frames[f.ClientID].FrameID != frameID {
+					t.Fatal("reload lost state")
+				}
+			}
+			// Reload while collapsed/fullscreen/animating and with a pressed control.
+			candidate := wm.Cfg
+			candidate.Appearance = ConfigAppearance{Theme: "win31"}
+			if err := wm.applyConfig(candidate); err != nil {
+				t.Fatal(err)
+			}
+			b := wm.Theme.layout(f.W, f.H, false).Buttons[0].Rect
+			if err := wm.pressFrame(f, b.X+1, b.Y+1, 1, 0); err != nil {
+				t.Fatal(err)
+			}
+			candidate.Appearance = ConfigAppearance{Theme: "papyr"}
+			if err := wm.applyConfig(candidate); err != nil {
+				t.Fatal(err)
+			}
+			if wm.pressedFrame != nil || f.Pressed != noAction {
+				t.Fatal("reload retained pressed state")
+			}
+			wm.toggleMinimize(f)
+			wm.setFullscreen(f.ClientID, true)
+			wm.animMu.Lock()
+			wm.animating = true
+			wm.animGen++
+			gen := wm.animGen
+			wm.animMu.Unlock()
+			candidate.Appearance = ConfigAppearance{Theme: "win31"}
+			if err := wm.applyConfig(candidate); err != nil {
+				t.Fatal(err)
+			}
+			themePump(t, X)
+			assertThemeExtents(t, wm, f)
+			attrs, err := xproto.GetWindowAttributes(X.Conn(), f.ClientID).Reply()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if attrs.MapState != xproto.MapStateViewable {
+				t.Fatal("fullscreen client remained hidden after collapse")
+			}
+			if !f.Minimized || wm.FullscreenWin != f.ClientID || wm.animating || wm.animGen == gen {
+				t.Fatal("reload changed fullscreen/minimized state or left stale animation")
+			}
+			wm.setFullscreen(f.ClientID, false)
+			wm.toggleMinimize(f)
+			themePump(t, X)
+			assertThemeExtents(t, wm, f)
+			// A failed font fit must leave the previous live configuration untouched.
+			oldCfg, oldTheme := wm.Cfg, wm.Theme
+			wm.titleFont.Ascent += 100
+			if err := wm.applyConfig(candidate); err == nil {
+				t.Fatal("font fit failure accepted")
+			}
+			wm.titleFont.Ascent -= 100
+			if !reflect.DeepEqual(wm.Cfg, oldCfg) || wm.Theme != oldTheme {
+				t.Fatal("failed preparation changed live theme")
+			}
+			// No queued BadMatch/BadGC or other unchecked drawing errors.
+			themePump(t, X)
+			if len(xErrors) > 0 {
+				t.Fatalf("X errors: %s", strings.Join(xErrors, "; "))
+			}
+		})
+	}
+}
+
+func TestIntegration_ThemeDestroyCleanup(t *testing.T) {
+	display, cleanup := startXvfb(t)
+	defer cleanup()
+	X, err := xgbutil.NewConnDisplay(display)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer X.Conn().Close()
+	client, err := xgbutil.NewConnDisplay(display)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Conn().Close()
+	wm := newWM(X, DefaultConfig(), 1280, 720)
+	wm.internAtoms()
+	defer wm.releaseDecorationResources()
+	win, err := xwindow.Create(client, client.RootWin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := wm.createFrame(win.Id, 10, 20, 400, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := wm.Theme.layout(f.W, f.H, false).Buttons[0].Rect
+	if err := wm.pressFrame(f, b.X+1, b.Y+1, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	wm.destroyFrame(f)
+	if wm.pressedFrame != nil || f.Pressed != noAction {
+		t.Fatal("destroy left pressed control")
+	}
+	if _, err := xproto.GetInputFocus(X.Conn()).Reply(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := xproto.GetProperty(client.Conn(), false, win.Id, wm.netFrameExtentsAtom, xproto.AtomCardinal, 0, 4).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Type != 0 {
+		t.Fatal("withdrawn client retained frame extents")
+	}
+	grab, err := xproto.GrabPointer(client.Conn(), false, client.RootWin(), xproto.EventMaskButtonRelease, xproto.GrabModeAsync, xproto.GrabModeAsync, 0, 0, 0).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grab.Status != xproto.GrabStatusSuccess {
+		t.Fatalf("destroy leaked pointer grab: %d", grab.Status)
+	}
+	xproto.UngrabPointer(client.Conn(), 0)
+	oldFont := wm.titleFont.ID
+	cfg := wm.Cfg
+	cfg.Appearance.Theme = "papyr"
+	if err := wm.applyConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := xproto.QueryFont(X.Conn(), xproto.Fontable(oldFont)).Reply(); err == nil {
+		t.Fatal("unused title font not released")
+	}
+}

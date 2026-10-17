@@ -43,6 +43,12 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 		return
 	}
 
+	if wm.Cfg.AnimationDurationMs == 0 {
+		wm.invalidateAnimation()
+		wm.Relayout()
+		return
+	}
+
 	targetCam := float64(wm.cameraTarget(targetIdx))
 
 	wm.animMu.Lock()
@@ -123,4 +129,11 @@ func (wm *PapyrWM) slideWindowRight(clientID xproto.Window) {
 			return
 		}
 	}
+}
+
+func (wm *PapyrWM) invalidateAnimation() {
+	wm.animMu.Lock()
+	wm.animGen++
+	wm.animating = false
+	wm.animMu.Unlock()
 }

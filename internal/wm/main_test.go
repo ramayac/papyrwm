@@ -695,6 +695,7 @@ func TestWindowScreenY(t *testing.T) {
 func TestWindowStripWidthTwoHalfWindowsFillScreen(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1, 2}, 0)
 	wm.Cfg = DefaultConfig()
+	wm.Cfg.Appearance.Theme = "papyr"
 	wm.ScreenWidth = 1280
 	wm.ScreenHeight = 720
 	wm.widthRatioIdx = 2
@@ -716,7 +717,8 @@ func TestWindowStripWidthTwoHalfWindowsFillScreen(t *testing.T) {
 func TestWindowHeight(t *testing.T) {
 	wm := newTestWM(nil, 0)
 	wm.ScreenHeight = 720
-	wm.Cfg = DefaultConfig() // Gap=16, BorderWidth=3
+	wm.Cfg = DefaultConfig()
+	wm.Cfg.Appearance.Theme = "papyr" // Gap=16, BorderWidth=3
 	// 720 - 16*2 - 3*2 - 8*2 = 666 (with 2x button bars of 8px)
 	if h := wm.windowHeight(); h != 666 {
 		t.Errorf("expected 666, got %d", h)
@@ -727,6 +729,7 @@ func TestWindowHeightWithButtonBars(t *testing.T) {
 	wm := newTestWM(nil, 0)
 	wm.ScreenHeight = 1080
 	wm.Cfg = DefaultConfig()
+	wm.Cfg.Appearance.Theme = "papyr"
 	wm.Cfg.Gap = 10
 	wm.Cfg.BorderWidth = 2
 	// 1080 - 10*2 - 2*2 - 8*2 = 1040
@@ -739,6 +742,7 @@ func TestWindowWidthMinimized(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1}, 0)
 	wm.ScreenWidth = 1280
 	wm.Cfg = DefaultConfig()
+	wm.Cfg.Appearance.Theme = "papyr"
 	wm.Frames = make(map[xproto.Window]*Frame)
 	wm.Frames[1] = &Frame{Minimized: true}
 
@@ -1678,6 +1682,7 @@ func TestWindowStripWidthMinimized(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1}, 0)
 	wm.ScreenWidth = 1280
 	wm.Cfg = DefaultConfig()
+	wm.Cfg.Appearance.Theme = "papyr"
 	wm.Frames = map[xproto.Window]*Frame{
 		1: {Minimized: true},
 	}

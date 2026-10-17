@@ -23,7 +23,7 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Autostart** — launch apps on WM startup via `~/.config/papyrwm/autostart`
 - **Application runner** — Super+D opens `dmenu`/`rofi`/`wofi`
 - **Drag-to-reorder** — Super+Click+Drag to swap window positions
-- **Frame decorations** — 8px retro border with checkerboard texture and corner buttons (▼ ✕ ◄ ►)
+- **Retro frame themes** — Windows 3.11-inspired captions and beveled controls by default; optional legacy checkerboard frames
 - **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
 - **0 C dependencies** — pure Go, only `jezek/xgb` + `jezek/xgbutil`
 
@@ -86,8 +86,8 @@ make build
 |---|---|---|
 | ▼ | Top-left corner | Minimize (collapse to narrow strip) |
 | ✕ | Top-right corner | Close window |
-| ◄ | Bottom-left corner | Focus previous window (left) |
-| ► | Bottom-right corner | Focus next window (right) |
+| ◄ | Bottom-left corner | Slide window one position left |
+| ► | Bottom-right corner | Slide window one position right |
 
 See [`wiki/frame-decorations.md`](wiki/frame-decorations.md) for details.
 
@@ -97,6 +97,9 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 
 ```json
 {
+  "appearance": {
+    "theme": "win31"
+  },
   "gap": 16,
   "border_width": 3,
   "width_ratios": [0.25, 0.333, 0.50, 0.75],
@@ -128,6 +131,38 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 }
 ```
 
+
+### Frame themes
+
+Windows 3.1/3.11-inspired `win31` is the default, **also for existing configs
+that omit the theme**. It adds navy active captions, grey bevels, bitmap titles,
+and square controls. Primary-button controls activate on release inside the
+same button; release outside cancels. The close X and bottom slide controls
+are PapyrWM adaptations, not exact Windows 3.11 emulation.
+
+Restore the original 8px checkerboard look explicitly:
+
+```json
+{"appearance": {"theme": "papyr"}}
+```
+
+Edit the config and run `papyrwm-ctl reload`; no restart or client reparenting
+is required. `win31` optionally accepts `titlebar_height` (18–40px, default 22,
+subject to font fit) and `appearance.colors` palette overrides. `papyr` accepts
+only zero or omitted title-bar height. Unknown themes are errors; Window Maker
+is deferred, not an accepted theme value.
+
+Titles use the X server's `fixed` bitmap font. Characters outside printable
+ASCII display as `?`, and long titles are clipped/shortened. A failed live font
+load leaves the current theme unchanged; startup font failure is logged and
+explicitly falls back to `papyr`. Frames support opaque 24/32-bit drawing.
+
+Theme choice does not change the ribbon, root background, animation, key/mouse
+bindings, application widgets, or client-side title bars. Optional teal root
+color (`colors.background: "008080"`) and instant pan
+(`animation_duration_ms: 0`) are independent choices.
+See [frame decorations](wiki/frame-decorations.md),
+[palette roles](wiki/colors.md), and the [implementation report](wiki/retro-ui-plan.md).
 
 ### Color format
 
@@ -252,7 +287,7 @@ make cover-html
 
 ### Integration test artifacts and config matrix
 
-- `make test-matrix` runs `TestIntegration_ConfigMatrix` across checked-in config files in
+- `make test-matrix` runs layout scenarios and a real managed-frame `TestIntegration_ThemeMatrix`, plus `TestIntegration_ConfigMatrix` across checked-in config files in
   [`testdata/config-matrix/`](/mnt/plex_media/git/papyrwm/testdata/config-matrix).
 - `make test-matrix-ci` runs a reduced subset for faster CI feedback.
 - `make test-matrix-artifacts` captures root-window screenshots plus full-ribbon panorama screenshots under

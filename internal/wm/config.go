@@ -44,15 +44,16 @@ type ConfigMouse struct {
 
 // Config is the top-level configuration loaded from config.json.
 type Config struct {
-	Gap                 int          `json:"gap"`
-	BorderWidth         int          `json:"border_width"`
-	WidthRatios         []float64    `json:"width_ratios"`
-	AnimationDurationMs int          `json:"animation_duration_ms"`
-	Colors              ConfigColors `json:"colors"`
-	Keys                ConfigKeys   `json:"keys"`
-	Mouse               ConfigMouse  `json:"mouse"`
-	Terminals           []string     `json:"terminals"`
-	Runners             []string     `json:"runners"`
+	Appearance          ConfigAppearance `json:"appearance"`
+	Gap                 int              `json:"gap"`
+	BorderWidth         int              `json:"border_width"`
+	WidthRatios         []float64        `json:"width_ratios"`
+	AnimationDurationMs int              `json:"animation_duration_ms"`
+	Colors              ConfigColors     `json:"colors"`
+	Keys                ConfigKeys       `json:"keys"`
+	Mouse               ConfigMouse      `json:"mouse"`
+	Terminals           []string         `json:"terminals"`
+	Runners             []string         `json:"runners"`
 }
 
 var (
@@ -63,6 +64,7 @@ var (
 // DefaultConfig returns a sensible built-in configuration.
 func DefaultConfig() Config {
 	return Config{
+		Appearance:          ConfigAppearance{Theme: "win31"},
 		Gap:                 16,
 		BorderWidth:         3,
 		WidthRatios:         append([]float64(nil), defaultWidthRatios...),
@@ -153,6 +155,9 @@ func parseConfig(data []byte) (Config, error) {
 		return Config{}, err
 	}
 	fillConfigDefaults(&cfg)
+	if _, err := resolveTheme(cfg); err != nil {
+		return Config{}, err
+	}
 	if err := validateWidthRatios(cfg.WidthRatios); err != nil {
 		return Config{}, err
 	}
