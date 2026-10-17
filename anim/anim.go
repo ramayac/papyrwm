@@ -3,7 +3,6 @@
 package anim
 
 import (
-	"math"
 	"sync"
 	"time"
 )
@@ -14,13 +13,14 @@ type Easing func(t float64) float64
 // Built-in easing functions.
 var (
 	Linear         Easing = func(t float64) float64 { return t }
-	EaseOutCubic   Easing = func(t float64) float64 { return 1 - math.Pow(1-t, 3) }
-	EaseInCubic    Easing = func(t float64) float64 { return math.Pow(t, 3) }
+	EaseOutCubic   Easing = func(t float64) float64 { inv := 1 - t; return 1 - inv*inv*inv }
+	EaseInCubic    Easing = func(t float64) float64 { return t * t * t }
 	EaseInOutCubic Easing = func(t float64) float64 {
 		if t < 0.5 {
-			return 4 * math.Pow(t, 3)
+			return 4 * t * t * t
 		}
-		return 1 - math.Pow(-2*t+2, 3)/2
+		inv := -2*t + 2
+		return 1 - inv*inv*inv/2
 	}
 	EaseOutQuad Easing = func(t float64) float64 { return 1 - (1-t)*(1-t) }
 )

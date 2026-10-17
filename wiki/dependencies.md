@@ -8,7 +8,7 @@ Required to run PapyrWM:
 
 | Dependency | Version | Purpose |
 |---|---|---|
-| **Go** | 1.26+ | Build from source |
+| **Go** | 1.27+ | Build from source |
 | **X11 server** | any (Xorg, Xephyr, Xvfb) | Display protocol |
 | `jezek/xgb` | v1.3.1 | X11 protocol bindings (pure Go) |
 | `jezek/xgbutil` | v0.0.0-20260124183602 | X11 utility library (keybinds, mouse, EWMH) |
@@ -22,7 +22,7 @@ Required to compile from source:
 
 | Dependency | Package (Debian/Ubuntu) | Purpose |
 |---|---|---|
-| **Go** 1.26+ | `golang` | Compiler |
+| **Go** 1.27+ | `golang` | Compiler |
 | **make** | `make` | Build automation |
 
 ```bash
@@ -47,6 +47,20 @@ sudo apt install xserver-xephyr xvfb xdotool
 ## Optional runtime dependencies
 
 PapyrWM integrates with these tools but they are not required:
+
+### IPC control CLI (`papyrwm-ctl`)
+
+To send commands to a running PapyrWM instance via `papyrwm-ctl`:
+
+| Tool | Package | Purpose |
+|---|---|---|
+| **socat** | `socat` | Preferred Unix domain socket client (prevents truncated replies) |
+| **nc (netcat)** | `netcat-openbsd` / `nmap-ncat` | Fallback Unix socket utility |
+
+```bash
+sudo apt install socat
+# or: sudo apt install netcat-openbsd
+```
 
 ### Application launcher
 
@@ -108,6 +122,18 @@ PapyrWM does not include a built-in status bar. Compatible options:
 | **dzen2** | Notification + status bar |
 | **i3status** | i3-compatible status output (pipe to lemonbar) |
 
+### Docker desktop & testing
+
+For running in isolated desktop containers and test execution:
+
+| Tool | Package | Purpose |
+|---|---|---|
+| **Docker** | `docker.io` / Docker Engine | Containerised desktop environment and CI tests |
+| **x11vnc** | `x11vnc` | VNC server attached to Xvfb |
+| **noVNC** / **websockify** | `novnc`, `websockify` | HTML5 browser access to the VNC desktop |
+| **xsetroot** | `xsetroot` | Sets standard X root cursor to avoid masking grab bugs |
+| **gcc / musl-dev** | `gcc`, `musl-dev` | C compiler required for Go race detector (`-race`) |
+
 ## Go module graph
 
 ```
@@ -123,6 +149,7 @@ papyrwm
 ## See also
 
 - [`wontdo.md`](wontdo.md) — why Wayland (and its C dependency stack) is deferred
+- [`docker.md`](docker.md) — Docker desktop images and testing
 
 ## Verification
 
@@ -131,7 +158,7 @@ Check that all runtime deps are available:
 ```bash
 # Required
 which Xorg        # or: echo $DISPLAY
-go version        # ≥ 1.25
+go version        # ≥ 1.27
 
 # Optional but recommended
 which dmenu       # or: rofi, wofi
@@ -141,4 +168,5 @@ which konsole     # or: st, alacritty, xterm
 which Xephyr
 which xdotool
 which xvfb-run
+which Xvfb
 ```

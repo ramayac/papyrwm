@@ -1,7 +1,8 @@
-package main
+package wm
 
 import (
 	"github.com/jezek/xgb/xproto"
+	"github.com/jezek/xgbutil/ewmh"
 	"github.com/jezek/xgbutil/xevent"
 )
 
@@ -23,12 +24,12 @@ func (wm *PapyrWM) handleNetWMState(e xevent.ClientMessageEvent) {
 
 	toggleWin := e.Window
 
-	switch {
-	case action == 1: // _NET_WM_STATE_ADD
+	switch action {
+	case 1: // _NET_WM_STATE_ADD
 		wm.setFullscreen(toggleWin, true)
-	case action == 0: // _NET_WM_STATE_REMOVE
+	case 0: // _NET_WM_STATE_REMOVE
 		wm.setFullscreen(toggleWin, false)
-	case action == 2: // _NET_WM_STATE_TOGGLE
+	case 2: // _NET_WM_STATE_TOGGLE
 		wm.setFullscreen(toggleWin, toggleWin != wm.FullscreenWin)
 	}
 }
@@ -43,12 +44,15 @@ func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 		for _, w := range wm.Windows {
 			if w != winID {
 				if f, ok := wm.Frames[w]; ok {
+					f.ignoreUnmap++
 					xproto.UnmapWindow(wm.X.Conn(), f.FrameID)
 				} else {
+					wm.suppressUnmap[w]++
 					xproto.UnmapWindow(wm.X.Conn(), w)
 				}
 			}
 		}
+		_ = ewmh.WmStateSet(wm.X, winID, []string{"_NET_WM_STATE_FULLSCREEN"})
 		wm.Relayout()
 	} else if !enable && wm.FullscreenWin == winID {
 		wm.debugf("Fullscreen: disabling on 0x%x", winID)
@@ -58,9 +62,12 @@ func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 			if w != winID {
 				if f, ok := wm.Frames[w]; ok {
 					xproto.MapWindow(wm.X.Conn(), f.FrameID)
+				} else {
+					xproto.MapWindow(wm.X.Conn(), w)
 				}
 			}
 		}
+		_ = ewmh.WmStateSet(wm.X, winID, nil)
 		wm.Relayout()
 	}
 }

@@ -1,49 +1,84 @@
 //go:build integration
 // +build integration
 
-package main
+package wm
 
 import (
+	"bufio"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
+	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
 )
 
 // ---------------------------------------------------------------------------
-// Xvfb integration tests — require Xvfb and xdotool installed.
+// Xvfb integration tests — require Xvfb installed.
 // Run with: make test-integration
 // ---------------------------------------------------------------------------
 
-// startXvfb launches a virtual X server on the given display.
-func startXvfb(t *testing.T, display string) func() {
+// startXvfb launches a virtual X server using -displayfd and returns
+// the allocated display (e.g. ":1") and cleanup function.
+func startXvfb(t *testing.T) (string, func()) {
 	t.Helper()
-	cmd := exec.Command("Xvfb", display, "-ac", "-screen", "0", "1280x720x24")
-	cmd.Env = append(os.Environ(), "DISPLAY="+display)
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("failed to start Xvfb on %s: %v", display, err)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("failed to create displayfd pipe: %v", err)
 	}
-	// Wait for Xvfb to be ready.
-	time.Sleep(500 * time.Millisecond)
+	cmd := exec.Command("Xvfb", "-displayfd", "3", "-ac", "-screen", "0", "1280x720x24")
+	cmd.ExtraFiles = []*os.File{w}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("failed to start Xvfb: %v", err)
+	}
+	_ = w.Close()
+	scanner := bufio.NewScanner(r)
+	if !scanner.Scan() {
+		t.Fatalf("failed to read Xvfb displayfd output")
+	}
+	display := ":" + strings.TrimSpace(scanner.Text())
+	_ = r.Close()
 
 	origDisplay := os.Getenv("DISPLAY")
 	os.Setenv("DISPLAY", display)
 
-	return func() {
+	return display, func() {
 		os.Setenv("DISPLAY", origDisplay)
-		cmd.Process.Kill()
-		cmd.Wait()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
+}
+
+func newIntegrationWM(X *xgbutil.XUtil) *PapyrWM {
+	wm := newWM(X, DefaultConfig(), 1280, 720)
+	wm.internAtoms()
+	return wm
+}
+
+func runEventLoop(t *testing.T, X *xgbutil.XUtil) func() {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		xevent.Main(X)
+		close(done)
+	}()
+	return func() {
+		X.Conn().Close()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("event loop did not stop after closing X connection")
+		}
 	}
 }
 
 func TestIntegration_WMStartsAndStops(t *testing.T) {
-	display := ":99"
-	cleanup := startXvfb(t, display)
+	display, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -60,16 +95,7 @@ func TestIntegration_WMStartsAndStops(t *testing.T) {
 		t.Fatalf("failed to create window: %v", err)
 	}
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
 
 	// Add window and relayout — should not panic.
 	wm.Windows = append(wm.Windows, win.Id)
@@ -92,8 +118,7 @@ func TestIntegration_WMStartsAndStops(t *testing.T) {
 }
 
 func TestIntegration_SessionRoundTrip(t *testing.T) {
-	display := ":98"
-	cleanup := startXvfb(t, display)
+	_, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -102,29 +127,10 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	// Save original HOME.
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
+	withTempHome(t)
 
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	wm := &PapyrWM{
-		X:            X,
-		Cfg:          DefaultConfig(),
-		ScreenWidth:  1280,
-		ScreenHeight: 720,
-		Exec:         mockExecutor{},
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
-
-	// Create two windows using xdotool (simple X clients).
-	for i := 0; i < 2; i++ {
-		cmd := exec.Command("xdotool", "search", "--onlyvisible", "--class", ".")
-		// xdotool may not find anything — that's OK for this test.
-		// We'll create windows directly via X.
-		_ = cmd
-	}
+	wm := newIntegrationWM(X)
+	wm.Exec = mockExecutor{}
 
 	// Directly create X windows.
 	win1, _ := xwindow.Create(X, X.RootWin())
@@ -136,7 +142,9 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 	wm.FocusIdx = 0
 
 	// Test SaveSession.
-	wm.SaveSession()
+	if err := wm.SaveSession(); err != nil {
+		t.Fatalf("SaveSession failed: %v", err)
+	}
 
 	// Verify session file was created.
 	sessionPath := filepath.Join(configDir(), "session.json")
@@ -157,8 +165,7 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 }
 
 func TestIntegration_RelayoutWithWindows(t *testing.T) {
-	display := ":97"
-	cleanup := startXvfb(t, display)
+	_, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -167,16 +174,7 @@ func TestIntegration_RelayoutWithWindows(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
 
 	// Create 5 windows.
 	var wins []*xwindow.Window
@@ -236,8 +234,7 @@ func TestIntegration_RelayoutWithWindows(t *testing.T) {
 }
 
 func TestIntegration_MultiWindowPanning(t *testing.T) {
-	display := ":96"
-	cleanup := startXvfb(t, display)
+	_, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -246,16 +243,7 @@ func TestIntegration_MultiWindowPanning(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
 
 	// Create 10 windows.
 	for i := 0; i < 10; i++ {
@@ -296,8 +284,7 @@ func TestIntegration_MultiWindowPanning(t *testing.T) {
 }
 
 func TestIntegration_FrameCreation(t *testing.T) {
-	display := ":95"
-	cleanup := startXvfb(t, display)
+	_, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -306,18 +293,7 @@ func TestIntegration_FrameCreation(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-		Frames:         make(map[xproto.Window]*Frame),
-		frameToClient:  make(map[xproto.Window]xproto.Window),
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
 
 	clientWin, err := xwindow.Create(X, X.RootWin())
 	if err != nil {
@@ -363,8 +339,7 @@ func TestIntegration_FrameCreation(t *testing.T) {
 }
 
 func TestIntegration_FrameResize(t *testing.T) {
-	display := ":94"
-	cleanup := startXvfb(t, display)
+	_, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -373,18 +348,7 @@ func TestIntegration_FrameResize(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-		Frames:         make(map[xproto.Window]*Frame),
-		frameToClient:  make(map[xproto.Window]xproto.Window),
-	}
-	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
+	wm := newIntegrationWM(X)
 
 	clientWin, err := xwindow.Create(X, X.RootWin())
 	if err != nil {

@@ -8,8 +8,8 @@
 
 PapyrWM uses three colours: a solid **background** fill for the root window,
 an **active border** colour for the focused window, and an **inactive border**
-colour for all other windows. Colours are specified as 6-digit hex strings
-(no `#` prefix).
+colour for all other windows. Colours are specified as exactly 6-digit hex
+strings, with an optional leading `#`.
 
 ## Config
 
@@ -31,7 +31,7 @@ colour for all other windows. Colours are specified as 6-digit hex strings
 
 ## Colour format
 
-6-digit hexadecimal, case-insensitive, no `#` prefix.
+Exactly 6 hexadecimal digits, case-insensitive. A leading `#` is accepted.
 
 | Example | Colour |
 |---|---|
@@ -42,8 +42,8 @@ colour for all other windows. Colours are specified as 6-digit hex strings
 | `1a1a2e` | Dark navy |
 | `FF0000` | Red |
 
-The `parseHexColour()` function in `config.go` parses these via
-`strconv.ParseUint(s, 16, 32)` — any valid 24-bit hex value works.
+The `parseHexColour()` function in `config.go` trims an optional leading `#`,
+requires exactly 6 hex digits, then parses with `strconv.ParseUint(..., 16, 24)`.
 The high byte is automatically set to `0xFF` (fully opaque) so colours
 display correctly on both 24-bit and 32-bit (ARGB) visuals.
 
@@ -80,9 +80,9 @@ background.
 - **No colour for scratch layer** — the scratch layer is deferred (see
   [`paperwm-concepts.md`](paperwm-concepts.md)). When implemented, it would get its own
   colour config key.
-- **6-digit hex only** — no `#` prefix, no 3-digit shorthand (`FFF`),
-  no named colours (`"gold"`). This keeps the parser trivial (no
-  dependencies) and the config unambiguous.
+- **Exact 6-digit hex only** — optional `#` prefix accepted, but no 3-digit
+  shorthand (`FFF`) and no named colours (`"gold"`). This keeps the parser
+  strict and the config unambiguous.
 - **Solid colours only** — no gradients, no transparency, no RGBA. PapyrWM
   doesn't do compositing. See [`wontdo.md`](wontdo.md) for why.
 - **Alpha prefix** — `parseHexColour()` prepends `0xFF` to every colour

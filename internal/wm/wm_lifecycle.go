@@ -1,12 +1,12 @@
-package main
+package wm
 
 import (
+	"encoding/binary"
 	"log"
 	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil/xevent"
 )
@@ -32,24 +32,14 @@ func (wm *PapyrWM) CloseFocusedWindow() {
 // to KillClient. Uses proper 32-bit atom decoding (4-byte strides).
 func (wm *PapyrWM) sendDeleteWindow(winID xproto.Window) {
 	wm.debugf("sendDeleteWindow: window=0x%x", winID)
-	// Check if the window supports WM_DELETE_WINDOW.
-	cookie := xproto.GetProperty(wm.X.Conn(), false, winID,
-		wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
-	reply, err := cookie.Reply()
-	if err == nil && reply != nil && reply.Format == 32 {
-		// Decode atoms from raw bytes (4 bytes per atom).
-		for i := 0; i+4 <= len(reply.Value); i += 4 {
-			atom := xproto.Atom(xgb.Get32(reply.Value[i:]))
-			if atom == wm.wmDeleteWindowAtom {
-				cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmDeleteWindowAtom))
-				if err == nil {
-					xproto.SendEvent(wm.X.Conn(), false, winID,
-						xproto.EventMaskNoEvent, string(cm.Bytes()))
-					wm.debugf("sendDeleteWindow: sent WM_DELETE_WINDOW to 0x%x", winID)
-					log.Printf("Sent WM_DELETE_WINDOW to window %d", winID)
-					return
-				}
-			}
+	if wm.supportsWMProtocol(winID, wm.wmDeleteWindowAtom) {
+		cm, err := xevent.NewClientMessage(32, winID, wm.wmProtocolsAtom, int(wm.wmDeleteWindowAtom))
+		if err == nil {
+			xproto.SendEvent(wm.X.Conn(), false, winID,
+				xproto.EventMaskNoEvent, string(cm.Bytes()))
+			wm.debugf("sendDeleteWindow: sent WM_DELETE_WINDOW to 0x%x", winID)
+			log.Printf("Sent WM_DELETE_WINDOW to window %d", winID)
+			return
 		}
 	}
 	// Fallback: kill the client forcefully.
@@ -58,40 +48,28 @@ func (wm *PapyrWM) sendDeleteWindow(winID xproto.Window) {
 	xproto.KillClient(wm.X.Conn(), uint32(winID))
 }
 
-// ensureWMDeleteWindow adds WM_DELETE_WINDOW to the window's WM_PROTOCOLS
-// if it isn't already present, so the WM can gracefully close the client.
-// Called once per window during MapRequest.
-func (wm *PapyrWM) ensureWMDeleteWindow(winID xproto.Window) {
-	if wm.xDead.Load() || wm.X == nil {
-		return
+func (wm *PapyrWM) supportsWMProtocol(winID xproto.Window, protocol xproto.Atom) bool {
+	if wm.X == nil || wm.wmProtocolsAtom == 0 || protocol == 0 {
+		return false
 	}
-	cookie := xproto.GetProperty(wm.X.Conn(), false, winID,
-		wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
+	cookie := xproto.GetProperty(wm.X.Conn(), false, winID, wm.wmProtocolsAtom, xproto.AtomAtom, 0, 1024)
 	reply, err := cookie.Reply()
-	if err != nil || reply == nil || reply.Format != 32 {
-		// No protocols set — set WM_DELETE_WINDOW.
-		wm.debugf("ensureWMDeleteWindow: 0x%x has no WM_PROTOCOLS — adding WM_DELETE_WINDOW", winID)
-		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
-			wm.wmProtocolsAtom, xproto.AtomAtom, 32, 1,
-			[]byte{
-				byte(wm.wmDeleteWindowAtom), byte(wm.wmDeleteWindowAtom >> 8),
-				byte(wm.wmDeleteWindowAtom >> 16), byte(wm.wmDeleteWindowAtom >> 24),
-			})
-		return
+	if err != nil {
+		return false
 	}
-	// Check if WM_DELETE_WINDOW is already present.
+	return hasProtocolAtom(reply, protocol)
+}
+
+func hasProtocolAtom(reply *xproto.GetPropertyReply, protocol xproto.Atom) bool {
+	if reply == nil || reply.Format != 32 {
+		return false
+	}
 	for i := 0; i+4 <= len(reply.Value); i += 4 {
-		if xproto.Atom(xgb.Get32(reply.Value[i:])) == wm.wmDeleteWindowAtom {
-			return // already present
+		if xproto.Atom(binary.LittleEndian.Uint32(reply.Value[i:])) == protocol {
+			return true
 		}
 	}
-	// Append WM_DELETE_WINDOW to existing protocols.
-	wm.debugf("ensureWMDeleteWindow: 0x%x missing WM_DELETE_WINDOW — appending", winID)
-	newData := append(reply.Value,
-		byte(wm.wmDeleteWindowAtom), byte(wm.wmDeleteWindowAtom>>8),
-		byte(wm.wmDeleteWindowAtom>>16), byte(wm.wmDeleteWindowAtom>>24))
-	_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
-		wm.wmProtocolsAtom, xproto.AtomAtom, 32, uint32(len(newData)/4), newData)
+	return false
 }
 
 // ---------------------------------------------------------------------------
@@ -107,27 +85,40 @@ func (wm *PapyrWM) ensureWMDeleteWindow(winID xproto.Window) {
 // during the grace period, so windows that close promptly don't leave stale
 // state. The quitting flag suppresses Relayout/animation during shutdown.
 func (wm *PapyrWM) Quit() {
+	if wm.quitting {
+		wm.debugf("Quit: already in progress")
+		return
+	}
+	wm.quitting = true
 	wm.debugf("Quit: saving session then shutting down")
 	// Clear fullscreen state first so all windows are remapped before close.
 	if wm.FullscreenWin != 0 {
 		wm.setFullscreen(wm.FullscreenWin, false)
 	}
-	wm.SaveSession()
+	if err := wm.SaveSession(); err != nil {
+		log.Printf("SaveSession FAILED during quit: %v", err)
+	}
 	log.Println("Quitting PapyrWM...")
 
 	// Stop the IPC server — no new control connections accepted.
-	ipcPath := filepath.Join(configDir(), "ipc.sock")
+	ipcPath := ipcSocketPath()
 	if wm.ipcServer != nil {
 		wm.ipcServer.Stop(ipcPath)
 	}
-
-	// Enter quitting mode — suppresses Relayout in removeWindow.
-	wm.quitting = true
 
 	// Close all managed windows gracefully.
 	wm.debugf("Quit: closing %d windows", len(wm.Windows))
 	for _, winID := range wm.Windows {
 		wm.sendDeleteWindow(winID)
+	}
+
+	if len(wm.Windows) == 0 {
+		wm.debugf("Quit: no windows, closing X connection now")
+		wm.xDead.Store(true)
+		if wm.X != nil {
+			wm.X.Conn().Close()
+		}
+		return
 	}
 
 	// Schedule forced shutdown after grace period.
@@ -136,10 +127,10 @@ func (wm *PapyrWM) Quit() {
 	time.AfterFunc(2*time.Second, func() {
 		wm.debugf("Quit: grace period expired — force shutdown")
 		wm.xDead.Store(true)
-		xproto.KillClient(wm.X.Conn(), uint32(wm.X.RootWin()))
-		wm.X.Conn().Close()
-		wm.debugf("Quit: exiting")
-		os.Exit(0)
+		if wm.X != nil {
+			wm.X.Conn().Close()
+		}
+		wm.debugf("Quit: connection closed")
 	})
 }
 
@@ -152,7 +143,7 @@ func (wm *PapyrWM) ClearSession() {
 	for _, winID := range wm.Windows {
 		wm.sendDeleteWindow(winID)
 	}
-	wm.Windows = nil
+	wm.FullscreenWin = 0
 	wm.FocusIdx = 0
 	// Reset per-window ratio tracking so stale entries don't accumulate.
 	wm.winWidthRatioIdx = make(map[xproto.Window]int)

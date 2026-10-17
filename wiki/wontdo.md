@@ -13,9 +13,9 @@ PapyrWM will remain an X11 window manager. A port to Wayland is not planned.
 | Factor | X11 (current) | Wayland |
 |---|---|---|
 | **Go ecosystem** | Mature (`xgbutil`, `xgb`) — production-ready | Immature — mostly CGo wrappers around `wlroots` (C library) |
-| **Code complexity** | ~500 lines for a working WM | ~5,000+ lines minimum — you're also the **compositor** (rendering, vsync, damage tracking) |
+| **Code complexity** | Small pure-Go WM codebase | ~5,000+ lines minimum — you're also the **compositor** (rendering, vsync, damage tracking) |
 | **Nested testing** | `Xephyr` — works out of the box | `wlroots` has a headless backend, but no simple "window-in-window" tester like Xephyr |
-| **App compatibility** | Every Linux app supports X11 via XWayland fallback | Native Wayland apps are growing, but many still need XWayland (which you'd have to implement) |
+| **App compatibility** | Broad compatibility for X11 clients and XWayland sessions | Native Wayland apps are growing, but many still need XWayland (which you'd have to implement) |
 | **Dependency stack** | Pure Go (just `jezek/xgb`) | Requires `wlroots` (C), `libinput` (C), `libdrm` (C), `mesa/GL` — build system nightmare |
 | **Future-proof** | Legacy, but will be supported for decades via XWayland | The future, but moving target |
 

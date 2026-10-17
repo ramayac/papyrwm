@@ -30,7 +30,6 @@ section.
 | `focus_left` | `Mod4-h` | Focus previous window (scroll ribbon left) |
 | `focus_right` | `Mod4-l` | Focus next window (scroll ribbon right) |
 | `cycle_width` | `Mod4-w` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
-| `toggle_wider` | `Mod4-f` | Same as `cycle_width` (deprecated alias) |
 | `save_session` | `Mod4-Shift-s` | Save current workspace to `session.json` |
 | `quit` | `Mod4-Shift-q` | Quit PapyrWM (saves session first) |
 | `clear_session` | `Mod4-Shift-Delete` | Clear session (close all windows + delete session file) |
@@ -114,8 +113,9 @@ Hold `Super`, click a window, and drag left or right. When you cross the
 midpoint of an adjacent window's strip, the windows swap positions. Release
 to confirm.
 
-The drag threshold is `stripWidth / 2` — you need to drag past half the
-width of the adjacent window's strip to trigger a swap.
+The drag threshold is dynamic: half of the adjacent window's current strip
+width. This keeps swap behavior consistent when windows have different width
+ratios.
 
 ---
 

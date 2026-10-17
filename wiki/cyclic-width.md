@@ -22,26 +22,24 @@ screen-width ratios in a loop for the currently focused window.
 
 After 75%, the cycle wraps back to 25%.
 
+> The values above are content widths. Framed outer width is content + 16px
+> (`2 × buttonSize`), and ribbon strip width is `outer + gap`.
+
 ## Keybindings
 
 | Shortcut | Action |
 |---|---|
 | `Super + W` | Cycle width (25% → 33% → 50% → 75% → 25% …) |
-| `Super + F` | Same (deprecated alias, kept for backward compat) |
 
 ## Config
 
 ```json
 {
   "keys": {
-    "cycle_width": "Mod4-w",
-    "toggle_wider": "Mod4-f"
+    "cycle_width": "Mod4-w"
   }
 }
 ```
-
-Both keys trigger the same `CycleWidth()` function. `toggle_wider` is
-retained so existing configs don't break.
 
 ## How it works
 

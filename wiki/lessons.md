@@ -29,7 +29,7 @@ Most recent first.
 | 16 | 2026-08-03 | ClientMessage not delivered | Sent with `EventMaskNoEvent` | Use `SubstructureRedirect` + synchronous initial relayout |
 | 17 | 2026-08-03 | Pointer freezing on mouse bindings | `sync=true` without `AllowEvents` call | `sync=false` on scroll/drag; `AllowReplayPointer` on click |
 | 18 | 2026-08-03 | Mocking process spawning in tests | Session restore executed live binaries | `Spawn` function hook on struct |
-| 19 | 2026-08-02 | Frozen pointer: can't click buttons | `sync=true` freezes pointer permanently | `sync=false` on non-grabbing handlers |
+| 19 | 2026-08-02 | Frozen pointer: can't click buttons | Synchronous pointer grabs without replay/allow events | Use async handlers where possible; use `AllowReplayPointer` when sync grab is required |
 | 20 | 2026-08-02 | Input freeze from minimap | Timer goroutine data race on `wm.Windows` | Removed minimap |
 | 21 | 2026-08-02 | Scroll breaks WM from GC leak | N GCs/frame, never freed | Cached GCs (then minimap removed) |
 | 22 | 2026-08-02 | Steam locks WM (BadWindow storm) | `Relayout` configures destroyed windows | `windowExists()` guard (later replaced with async error handler) |
@@ -255,8 +255,8 @@ xevent.ButtonPressFun(func(...) {
     switch {
     case bx < bs16 && by < bs16:      wm.toggleMinimize(f)
     case bx >= fw-bs16 && by < bs16:  wm.sendDeleteWindow(f.ClientID)
-    case bx < bs16 && by >= fh-bs16:  wm.ScrollLeft()
-    case bx >= fw-bs16 && by >= fh-bs16: wm.ScrollRight()
+    case bx < bs16 && by >= fh-bs16:  wm.slideWindowLeft(f.ClientID)
+    case bx >= fw-bs16 && by >= fh-bs16: wm.slideWindowRight(f.ClientID)
     }
 }).Connect(wm.X, frameID)
 ```
@@ -411,11 +411,11 @@ per frame is the right architecture.
 
 **Symptom:** Combined unit and integration tests attempted to spawn real binaries (like `konsole` or `firefox`) on the developer's local machine during workspace restoration tests.
 
-**Fix:** Decoupled executable launching by adding a `Spawn` function hook variable onto the main `PapyrWM` struct. Spawning falls back to the real process executer unless overridden in tests by a dummy mock function.
+**Fix:** Decoupled executable launching by introducing an `Executor` interface on `PapyrWM` (`wm.Exec`), defaulting to `OSExecutor{}` and mocked in tests with `mockExecutor{}`.
 
 **Lesson:** Never let tests invoke external host environment binaries unless testing actual launch integration. Always mock side-effect operations like file executions.
 
-**Files:** `main.go`, `session.go`, `main_integration_test.go`
+**Files:** `wm_spawn.go`, `main.go`, `session.go`, `main_integration_test.go`
 
 ---
 
@@ -425,41 +425,40 @@ per frame is the right architecture.
 or calculator keys (kcal) had no effect. The buttons *highlighted* on hover
 (EnterNotify worked) but *clicks never reached the app*.
 
-**Root cause:** The click-to-focus handler and safety-net release handler were
-registered with `mousebind.Connect(..., grab=false, sync=true)`. The
-`sync=true` parameter causes xgbutil to call `XGrabButton` with
-`pointerMode=Synchronous` — this **freezes** the pointer. When the button is
+**Root cause:** Earlier click-to-focus handlers used synchronous grabs without
+proper pointer replay handling. A synchronous grab (`sync=true`) makes xgbutil
+request `pointerMode=Synchronous`; without replay/allow-events semantics this
+**freezes** the pointer. When the button is
 pressed:
 
 1. Our handler runs (focus changes)
 2. The pointer is frozen — X11 queues the event but does NOT deliver it to
    the child window
 3. The pointer stays frozen until `XAllowEvents(ReplayPointer)` is called
-4. xgbutil only calls `XAllowEvents` automatically for **grabbing** handlers
-   (`grab=true`), not for non-grabbing ones
-5. The pointer never thaws → every subsequent click is silently queued and
+4. If `XAllowEvents(..., AllowReplayPointer)` is not called for the sync grab,
+   the pointer never thaws
+5. Every subsequent click is silently queued and
    never reaches the application
 
 **Why buttons still highlighted:** `EnterNotify`/`LeaveNotify` events are *not*
 affected by pointer freeze — only button events are. So hovering worked,
 clicking didn't.
 
-**Fix:** Changed `sync=true` → `sync=false` on both handlers:
+**Fix:** Moved to explicit semantics:
+- Use `sync=false` for passive/non-grabbing handlers.
+- Keep click-to-focus as a sync grab only when paired with `AllowReplayPointer`.
 
 ```go
-// Before (broken):
-.Connect(X, root.Id, "1", false, true)   // grab=false, sync=true → FROZEN
+// Passive handlers:
+.Connect(X, root.Id, "1", false, false)
 
-// After (fixed):
-.Connect(X, root.Id, "1", false, false)  // grab=false, sync=false → passthrough
+// Click-to-focus sync grab (requires replay):
+.Connect(X, root.Id, "1", true, true)
+xproto.AllowEvents(X.Conn(), xproto.AllowReplayPointer, 0)
 ```
 
-With `sync=false`, `XGrabButton` uses `pointerMode=Asynchronous` — events
-pass through to the application immediately after the WM handler runs.
-
-**Lesson:** `sync=true` is for grabbing handlers that need to freeze the
-pointer (drag operations). For passive listeners (click-to-focus, safety-net
-release), always use `sync=false`. The xgbutil docs don't make this clear.
+**Lesson:** Treat `sync=true` as an advanced tool: only use it when you also
+handle replay/allow-events explicitly. Otherwise prefer `sync=false`.
 
 **Files:** `main.go`
 
@@ -730,4 +729,60 @@ with safe zero-value defaults. Use `json.Unmarshal` on top of `DefaultConfig()`
 to fill in missing fields.
 
 **Files:** `config.go`
+
+---
+
+## 30. Nil Exec Interface Panic at Startup (2026-10-16)
+
+**Symptom:** Nil-pointer/interface panic whenever PapyrWM launches a terminal, runner, autostart entry, or restores a session (`wm.Exec.Exec(...)`).
+
+**Root cause:** `main.go` built `PapyrWM` struct literal without initializing `Exec`. Unit tests missed the bug because test fixtures always injected `mockExecutor{}` explicitly.
+
+**Fix:** Extracted `newWM()` constructor function that explicitly initializes `Exec: OSExecutor{}` and standard defaults.
+
+**Lesson:** Avoid struct literals in `main()` for types with interface fields. Constructors ensure production defaults are consistently wired.
+
+**Files:** `main.go`, `crash_test.go`
+
+---
+
+## 31. Missing Save-Set on Reparenting (2026-10-16)
+
+**Symptom:** If the window manager exits unexpectedly or crashes, all client windows are destroyed by the X server instead of returning to the root window.
+
+**Root cause:** Frame creation reparented client windows into frames without adding them to the client save-set (`ChangeSaveSet`). Under X11, reparented subwindows of a destroyed window are destroyed unless registered in the save-set.
+
+**Fix:** Added `xproto.ChangeSaveSet(..., SetModeInsert, clientID)` before reparenting in `createFrame`, and `SetModeDelete` upon deliberate destruction in `destroyFrame`.
+
+**Lesson:** Every reparenting window manager must register client windows in the X11 save-set immediately before reparenting them into decoration frames.
+
+**Files:** `frame.go`, `crash_integration_test.go`
+
+---
+
+## 32. 32-bit (ARGB) Client Frame BadMatch (2026-10-16)
+
+**Symptom:** Applications using 32-bit ARGB visuals fail to be framed or fail silently.
+
+**Root cause:** When creating a frame window with depth 32 (matching an ARGB client) on a root window of depth 24, X11 requires `CwBorderPixel` in `CreateWindow`; otherwise it returns a `BadMatch` error. The previous call did not pass `CwBorderPixel` and did not check errors.
+
+**Fix:** Included `CwBorderPixel` (with value 0) in `CreateWindowChecked` and verified the call returns no error.
+
+**Lesson:** In X11, creating windows whose depth differs from their parent requires explicitly supplying `CwBorderPixel` and matching colormaps to avoid protocol `BadMatch` errors.
+
+**Files:** `frame.go`, `crash_integration_test.go`
+
+---
+
+## 33. Concurrent IPC Map Read/Write Data Race (2026-10-16)
+
+**Symptom:** `fatal error: concurrent map read and map write` when querying `list-windows` or `get-focused` while windows are mapping, resizing, or closing.
+
+**Root cause:** IPC queries ran on background goroutines and took `stateMu.RLock()`, but the main event loop never acquired `stateMu.Lock()` when modifying `wm.Windows`, `winWidthRatioIdx`, or `FocusIdx`.
+
+**Fix:** Removed `stateMu` completely. The event loop now publishes an immutable `ipcSnapshot` via `atomic.Pointer[ipcSnapshot]` at the end of each `Relayout()`. IPC reader queries read this snapshot with zero locks, eliminating data races entirely.
+
+**Lesson:** Avoid shared read-write mutexes between an asynchronous event loop and background server goroutines. Immutable snapshots published via atomic pointers provide safe, lock-free queries.
+
+**Files:** `ipc.go`, `main.go`, `layout.go`, `ipc_test.go`
 

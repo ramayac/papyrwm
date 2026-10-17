@@ -1,9 +1,8 @@
-package main
+package wm
 
 import (
 	"fmt"
 	"log"
-	"strings"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
@@ -31,33 +30,12 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	if _, err := parseHexColour(newCfg.Colors.BorderInactive); err != nil {
 		return fmt.Errorf("invalid colours.border_inactive: %w", err)
 	}
-	for i, r := range newCfg.WidthRatios {
-		if r <= 0.0 || r > 1.0 {
-			return fmt.Errorf("invalid width_ratios[%d]=%.2f — must be in (0.0, 1.0]", i, r)
-		}
+	fillConfigDefaults(&newCfg)
+	if err := validateWidthRatios(newCfg.WidthRatios); err != nil {
+		return err
 	}
 	if newCfg.AnimationDurationMs < 0 || newCfg.AnimationDurationMs > 5000 {
 		return fmt.Errorf("animation_duration_ms out of range [0, 5000]")
-	}
-
-	// Preserve defaults for empty mouse bindings.
-	if newCfg.Mouse.ScrollRight == "" {
-		newCfg.Mouse.ScrollRight = "Mod4-5"
-	}
-	if newCfg.Mouse.ScrollLeft == "" {
-		newCfg.Mouse.ScrollLeft = "Mod4-4"
-	}
-	if newCfg.Mouse.DragReorder == "" {
-		newCfg.Mouse.DragReorder = "Mod4-1"
-	}
-	if newCfg.Mouse.ClickToFocus == "" {
-		newCfg.Mouse.ClickToFocus = "1"
-	}
-	if len(newCfg.Runners) == 0 {
-		newCfg.Runners = []string{"dmenu_run", "rofi -show run", "wofi --show drun"}
-	}
-	if len(newCfg.Terminals) == 0 {
-		newCfg.Terminals = []string{"konsole", "st", "alacritty", "xterm"}
 	}
 
 	// Phase 2: Check if keybindings changed (requires re-grab).
@@ -87,10 +65,9 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 
 	// Phase 4: Re-grab keys if bindings changed.
 	if keysChanged {
-		wm.reregisterKeybindings()
+		wm.registerBindings()
 	}
 
-	wm.WinWidth = wm.computeWinWidth()
 	wm.setupRootBackground()
 	wm.Relayout()
 
@@ -100,11 +77,10 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	return nil
 }
 
-// reregisterKeybindings detaches all existing key/mouse grabs and re-attaches
-// them using the current config. Called on config reload when bindings change.
+// registerBindings detaches and re-attaches all key/mouse grabs from wm.Cfg.
 // Must be called from the main event loop goroutine.
-func (wm *PapyrWM) reregisterKeybindings() {
-	wm.debugf("Config: re-registering keybindings")
+func (wm *PapyrWM) registerBindings() {
+	wm.debugf("Config: registering keybindings")
 	keybind.Detach(wm.X, wm.X.RootWin())
 	mousebind.Detach(wm.X, wm.X.RootWin())
 
@@ -115,7 +91,7 @@ func (wm *PapyrWM) reregisterKeybindings() {
 	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: Terminal (%s)", cfg.Keys.Terminal)
 		for _, term := range cfg.Terminals {
-			err := wm.Exec.Exec(term)
+			err := wm.launch(term)
 			if err == nil {
 				log.Printf("Launched terminal: %s", term)
 				return
@@ -128,12 +104,9 @@ func (wm *PapyrWM) reregisterKeybindings() {
 	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: Runner (%s)", cfg.Keys.Runner)
 		for _, r := range cfg.Runners {
-			parts := strings.Fields(r)
-			if len(parts) > 0 {
-				if err := wm.Exec.Exec(parts[0], parts[1:]...); err == nil {
-					log.Printf("Launched runner: %s", r)
-					return
-				}
+			if err := wm.launch(r); err == nil {
+				log.Printf("Launched runner: %s", r)
+				return
 			}
 		}
 		log.Println("No runner found — install dmenu, rofi, or wofi")
@@ -150,18 +123,15 @@ func (wm *PapyrWM) reregisterKeybindings() {
 	}).Connect(wm.X, root, cfg.Keys.FocusRight, true)
 
 	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: ToggleWider (deprecated) → CycleWidth")
-		wm.CycleWidth()
-	}).Connect(wm.X, root, cfg.Keys.ToggleWider, true)
-
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: CycleWidth (%s)", cfg.Keys.CycleWidth)
 		wm.CycleWidth()
 	}).Connect(wm.X, root, cfg.Keys.CycleWidth, true)
 
 	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: SaveSession (%s)", cfg.Keys.SaveSession)
-		wm.SaveSession()
+		if err := wm.SaveSession(); err != nil {
+			log.Printf("SaveSession FAILED: %v", err)
+		}
 	}).Connect(wm.X, root, cfg.Keys.SaveSession, true)
 
 	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
