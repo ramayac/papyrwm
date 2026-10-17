@@ -1,0 +1,78 @@
+# Docker Desktop & Test Environment
+
+## Overview
+
+Because PapyrWM is an X11 window manager, developing on non-Linux platforms (e.g., macOS)
+requires an X11 runtime. PapyrWM provides Docker images that boot a minimal desktop
+with Xvfb, PapyrWM, and VNC/noVNC support.
+
+Two desktop targets are provided:
+1. **noVNC (default / preferred)**: Serves HTML5 browser-based VNC on `http://127.0.0.1:6080/vnc.html`.
+2. **plain VNC (alternative)**: Exposes standard RFB on `127.0.0.1:5900` for native VNC viewers (such as macOS Screen Sharing).
+
+A dedicated `test` target packages the build environment, Xvfb, and testing tools for running unit and integration suites inside a container.
+
+## Security Note
+
+The VNC server runs without authentication (`-nopw`). Therefore, all published container ports
+bind strictly to `127.0.0.1` on the host (`-p 127.0.0.1:6080:6080` and `-p 127.0.0.1:5900:5900`).
+Never bind these ports to `0.0.0.0` on untrusted networks.
+
+## Quick Start
+
+```bash
+# Build all images (novnc, vnc, test)
+make docker-build
+
+# Run browser desktop (open http://127.0.0.1:6080/vnc.html)
+make docker-run
+
+# Run plain VNC desktop (open vnc://127.0.0.1:5900)
+make docker-run-vnc
+
+# Run test suite inside Docker
+make docker-test
+```
+
+## Desktop Environment Details
+
+- **User**: `papyr` (non-root, UID 1000, `HOME=/home/papyr`)
+- **Config**: Seeded at `~/.config/papyrwm/config.json` with `terminals: ["xterm"]` and `runners: ["dmenu_run"]`
+- **Autostart**: Seeded with three mock windows (`red`, `green`, `blue`)
+- **Display**: Virtual X server running at `1280x720x24`
+- **Cursor**: Standard `left_ptr` cursor initialized via `xsetroot`
+
+## Test Windows (`papyr-mock`)
+
+`papyr-mock` is a purpose-built test client (using only `jezek/xgb` + `xgbutil`) that opens a
+solid-colored window displaying its name and current geometry. It allows visual and programmatic
+verification of window placement, ribbon order, and X11 protocol handling.
+
+### Command-Line Flags
+
+| Flag | Default | Exercises / Audit Finding |
+|---|---|---|
+| `-name <name>` | `mock` | Window identifier, `WM_NAME`, `WM_CLASS` (#9, #34, #42) |
+| `-color <hex>` | (palette lookup) | Background color (6-digit hex RRGGBB) |
+| `-depth <24\|32>` | `24` | 32-bit ARGB visual and frame handling (#8) |
+| `-no-delete` | `false` | Omits `WM_DELETE_WINDOW` to test `KillClient` fallback (#13) |
+| `-transient-for <name>` | `""` | Sets transient-for hint for dialog handling (#15) |
+| `-request-size <WxH>` | `""` | Issues `ConfigureRequest` after map (#15) |
+| `-fullscreen` | `false` | Requests `_NET_WM_STATE_FULLSCREEN` via EWMH (#19–#22) |
+| `-no-take-focus` | `false` | Omits `WM_TAKE_FOCUS` protocol (#23) |
+| `-input=<bool>` | `true` | Controls `WM_HINTS` input focus hint (#23) |
+
+### Built-in Color Palette
+
+When `-color` is omitted, `-name` selects from standard colours:
+`red` (`ff0000`), `green` (`00ff00`), `blue` (`0000ff`), `yellow` (`ffff00`),
+`magenta` (`ff00ff`), `cyan` (`00ffff`), `orange` (`ffa500`), `white` (`ffffff`).
+
+### Launching Test Sequences
+
+Inside the running desktop or during development, run:
+```bash
+docker/demo.sh red green blue
+# or pass custom flags:
+docker/demo.sh red green -- -depth 32 yellow
+```

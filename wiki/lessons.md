@@ -411,11 +411,11 @@ per frame is the right architecture.
 
 **Symptom:** Combined unit and integration tests attempted to spawn real binaries (like `konsole` or `firefox`) on the developer's local machine during workspace restoration tests.
 
-**Fix:** Decoupled executable launching by adding a `Spawn` function hook variable onto the main `PapyrWM` struct. Spawning falls back to the real process executer unless overridden in tests by a dummy mock function.
+**Fix:** Decoupled executable launching by introducing an `Executor` interface on `PapyrWM` (`wm.Exec`), defaulting to `OSExecutor{}` and mocked in tests with `mockExecutor{}`.
 
 **Lesson:** Never let tests invoke external host environment binaries unless testing actual launch integration. Always mock side-effect operations like file executions.
 
-**Files:** `main.go`, `session.go`, `main_integration_test.go`
+**Files:** `wm_spawn.go`, `main.go`, `session.go`, `main_integration_test.go`
 
 ---
 
@@ -730,4 +730,61 @@ with safe zero-value defaults. Use `json.Unmarshal` on top of `DefaultConfig()`
 to fill in missing fields.
 
 **Files:** `config.go`
+
+---
+
+## 30. Nil Exec Interface Panic at Startup (2026-10-16)
+
+**Symptom:** Nil-pointer/interface panic whenever PapyrWM launches a terminal, runner, autostart entry, or restores a session (`wm.Exec.Exec(...)`).
+
+**Root cause:** `main.go` built `PapyrWM` struct literal without initializing `Exec`. Unit tests missed the bug because test fixtures always injected `mockExecutor{}` explicitly.
+
+**Fix:** Extracted `newWM()` constructor function that explicitly initializes `Exec: OSExecutor{}` and standard defaults.
+
+**Lesson:** Avoid struct literals in `main()` for types with interface fields. Constructors ensure production defaults are consistently wired.
+
+**Files:** `main.go`, `crash_test.go`
+
+---
+
+## 31. Missing Save-Set on Reparenting (2026-10-16)
+
+**Symptom:** If the window manager exits unexpectedly or crashes, all client windows are destroyed by the X server instead of returning to the root window.
+
+**Root cause:** Frame creation reparented client windows into frames without adding them to the client save-set (`ChangeSaveSet`). Under X11, reparented subwindows of a destroyed window are destroyed unless registered in the save-set.
+
+**Fix:** Added `xproto.ChangeSaveSet(..., SetModeInsert, clientID)` before reparenting in `createFrame`, and `SetModeDelete` upon deliberate destruction in `destroyFrame`.
+
+**Lesson:** Every reparenting window manager must register client windows in the X11 save-set immediately before reparenting them into decoration frames.
+
+**Files:** `frame.go`, `crash_integration_test.go`
+
+---
+
+## 32. 32-bit (ARGB) Client Frame BadMatch (2026-10-16)
+
+**Symptom:** Applications using 32-bit ARGB visuals fail to be framed or fail silently.
+
+**Root cause:** When creating a frame window with depth 32 (matching an ARGB client) on a root window of depth 24, X11 requires `CwBorderPixel` in `CreateWindow`; otherwise it returns a `BadMatch` error. The previous call did not pass `CwBorderPixel` and did not check errors.
+
+**Fix:** Included `CwBorderPixel` (with value 0) in `CreateWindowChecked` and verified the call returns no error.
+
+**Lesson:** In X11, creating windows whose depth differs from their parent requires explicitly supplying `CwBorderPixel` and matching colormaps to avoid protocol `BadMatch` errors.
+
+**Files:** `frame.go`, `crash_integration_test.go`
+
+---
+
+## 33. Concurrent IPC Map Read/Write Data Race (2026-10-16)
+
+**Symptom:** `fatal error: concurrent map read and map write` when querying `list-windows` or `get-focused` while windows are mapping, resizing, or closing.
+
+**Root cause:** IPC queries ran on background goroutines and took `stateMu.RLock()`, but the main event loop never acquired `stateMu.Lock()` when modifying `wm.Windows`, `winWidthRatioIdx`, or `FocusIdx`.
+
+**Fix:** Removed `stateMu` completely. The event loop now publishes an immutable `ipcSnapshot` via `atomic.Pointer[ipcSnapshot]` at the end of each `Relayout()`. IPC reader queries read this snapshot with zero locks, eliminating data races entirely.
+
+**Lesson:** Avoid shared read-write mutexes between an asynchronous event loop and background server goroutines. Immutable snapshots published via atomic pointers provide safe, lock-free queries.
+
+**Files:** `ipc.go`, `main.go`, `layout.go`, `ipc_test.go`
+
 

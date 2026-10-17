@@ -289,6 +289,9 @@ func (wm *PapyrWM) Relayout() {
 
 	// Set EWMH desktop properties.
 	wm.setEWMHDesktopHints()
+
+	// Publish atomic IPC snapshot for concurrent queries.
+	wm.publishIPCSnapshot()
 }
 
 // setEWMHDesktopHints updates _NET_DESKTOP_VIEWPORT, _NET_WORKAREA,

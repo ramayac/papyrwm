@@ -50,19 +50,22 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 	if err != nil {
 		return nil, err
 	}
-	xproto.CreateWindow(wm.X.Conn(),
+	eventMask := uint32(xproto.EventMaskExposure | xproto.EventMaskButtonPress)
+	err = xproto.CreateWindowChecked(wm.X.Conn(),
 		depth, frameID, wm.X.RootWin(),
 		int16(x), int16(y), uint16(frameW), uint16(frameH), 0, // borderWidth=0
 		xproto.WindowClassInputOutput, visual,
-		xproto.CwBackPixel|xproto.CwEventMask|xproto.CwColormap,
-		[]uint32{wm.BorderInactive,
-			xproto.EventMaskExposure | xproto.EventMaskButtonPress,
-			uint32(colormap)})
+		xproto.CwBackPixel|xproto.CwBorderPixel|xproto.CwEventMask|xproto.CwColormap,
+		[]uint32{wm.BorderInactive, 0, eventMask, uint32(colormap)}).Check()
+	if err != nil {
+		return nil, err
+	}
 
 	// 2. Remove border from client window (frame itself provides the visual border).
 	xproto.ConfigureWindow(wm.X.Conn(), clientID, xproto.ConfigWindowBorderWidth, []uint32{0})
 
-	// 3. Reparent client into frame, offset by buttonSize on all sides.
+	// 3. Add to save-set so client survives WM crash/exit, then reparent client into frame.
+	_ = xproto.ChangeSaveSetChecked(wm.X.Conn(), xproto.SetModeInsert, clientID).Check()
 	xproto.ReparentWindow(wm.X.Conn(), clientID, frameID, int16(bs), int16(bs))
 
 	frame := &Frame{
@@ -125,8 +128,10 @@ func (wm *PapyrWM) destroyFrame(f *Frame) {
 	if wm.xDead.Load() || wm.X == nil {
 		return
 	}
-	// Reparent client back to root so it survives frame destruction.
+	// Reparent client back to root so it survives frame destruction,
+	// and remove it from the save-set since the WM is deliberately releasing it.
 	xproto.ReparentWindow(wm.X.Conn(), f.ClientID, wm.X.RootWin(), 0, 0)
+	_ = xproto.ChangeSaveSetChecked(wm.X.Conn(), xproto.SetModeDelete, f.ClientID).Check()
 	xproto.DestroyWindow(wm.X.Conn(), f.FrameID)
 }
 

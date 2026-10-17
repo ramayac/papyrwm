@@ -64,12 +64,13 @@ func (wm *PapyrWM) frameForIndex(idx int) *Frame
 ### createFrame procedure
 
 1. Query client geometry and attributes to match depth, visual, and colormap
-2. Create frame window (child of root, no X11 border — we draw our own)
+2. Create frame window with `CwBorderPixel` and error checking (child of root, no X11 border — we draw our own)
 3. Remove border from client window (frame provides the visual border)
-4. Reparent client into frame, offset by `buttonSize` on all sides
+4. Add client to save-set (`ChangeSaveSet`) so it survives WM exit/crash, then reparent client into frame, offset by `buttonSize` on all sides
 5. Map the frame (client mapped separately via `Relayout`)
 6. Wire `ButtonPress` on the frame — coordinate-based hit detection
-7. Wire `Expose` handler — redraw decorations when frame is exposed
+7. Set `_NET_FRAME_EXTENTS` so clients (such as GTK CSD) know the frame decoration extents
+8. Wire `Expose` handler — redraw decorations when frame is exposed
 
 ### Button hit detection
 

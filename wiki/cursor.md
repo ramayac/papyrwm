@@ -109,13 +109,14 @@ the drag state and calling `XDefineCursor` on the grabbed window.
 ## Cursor on the root window
 
 When the mouse is over the root window (no window underneath), the root
-window's cursor is displayed. This is the system default unless changed
-via `xsetroot` or X resources.
+window's cursor is displayed. On a bare Xvfb or minimal X server, this defaults
+to the "X" cursor, which can mask stuck-grab symptoms. Use `xsetroot -cursor_name left_ptr`
+(as configured in the Docker desktop environment) to set a standard pointer.
 
 ## Design decisions
 
-- **No custom cursor** — PapyrWM is ~600 lines. Cursor management is a
-  separate concern handled by the X server and user configuration.
+- **No custom cursor** — Cursor management is a separate concern handled by the
+  X server and user configuration.
 - **No cursor theme** — cursor themes are managed by `libXcursor` (a C
   library). Go has no equivalent. Users should configure this at the
   system level.

@@ -189,6 +189,27 @@ launch command, and **current width ratio** are persisted. On next
 startup, PapyrWM will re-launch the saved applications in order
 and restore their individual width ratios.
 
+## IPC Control (`papyrwm-ctl`)
+
+PapyrWM exposes a Unix domain socket for external scripting and control:
+```bash
+papyrwm-ctl focus-left       # Focus previous window (scroll left)
+papyrwm-ctl focus-right      # Focus next window (scroll right)
+papyrwm-ctl cycle-width      # Cycle focused window width ratio
+papyrwm-ctl close-window     # Close the focused window
+papyrwm-ctl reload           # Reload configuration from config.json
+papyrwm-ctl list-windows     # Return JSON list of windows, ratios, and focus
+papyrwm-ctl get-focused      # Return JSON info for the focused window
+papyrwm-ctl save-session     # Save session state to session.json
+papyrwm-ctl clear-session    # Close all windows and clear session
+papyrwm-ctl quit             # Quit PapyrWM cleanly
+```
+
+## Docker desktop environment
+
+PapyrWM can be run in a browser or VNC viewer via Docker without needing a native Linux X11 desktop:
+see [`wiki/docker.md`](wiki/docker.md). Run `make docker-build && make docker-run` and open `http://127.0.0.1:6080/vnc.html`.
+
 ## Development
 
 ```bash

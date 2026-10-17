@@ -1,0 +1,124 @@
+//go:build integration
+// +build integration
+
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/jezek/xgb/xproto"
+	"github.com/jezek/xgbutil"
+	"github.com/jezek/xgbutil/xwindow"
+)
+
+// TestIntegration_SaveSetOnWMExit verifies finding #7:
+// Windows reparented into frames are added to the save-set so that if the WM
+// exits/crashes, the X server restores them with parent == root rather than destroying them.
+func TestIntegration_SaveSetOnWMExit(t *testing.T) {
+	display := ":92"
+	cleanup := startXvfb(t, display)
+	defer cleanup()
+
+	// Client connection
+	clientConn, err := xgbutil.NewConnDisplay(display)
+	if err != nil {
+		t.Fatalf("client failed to connect to Xvfb: %v", err)
+	}
+	defer clientConn.Conn().Close()
+
+	clientWin, err := xwindow.Create(clientConn, clientConn.RootWin())
+	if err != nil {
+		t.Fatalf("failed to create client window: %v", err)
+	}
+	_ = xproto.MapWindowChecked(clientConn.Conn(), clientWin.Id).Check()
+
+	// WM connection
+	wmConn, err := xgbutil.NewConnDisplay(display)
+	if err != nil {
+		t.Fatalf("WM failed to connect to Xvfb: %v", err)
+	}
+
+	wm := newWM(wmConn, DefaultConfig(), 1280, 720)
+	wm.internAtoms()
+
+	frame, err := wm.createFrame(clientWin.Id, 10, 10, 400, 300)
+	if err != nil {
+		t.Fatalf("failed to create frame: %v", err)
+	}
+
+	// Verify client parent is frame
+	tree, err := xproto.QueryTree(clientConn.Conn(), clientWin.Id).Reply()
+	if err != nil || tree.Parent != frame.FrameID {
+		t.Fatalf("expected client parent to be frame %d, got %d (err: %v)", frame.FrameID, tree.Parent, err)
+	}
+
+	// Simulate WM exit/crash by closing WM connection abruptly
+	wmConn.Conn().Close()
+	time.Sleep(150 * time.Millisecond)
+
+	// Verify client window still exists and parent is now root
+	treeAfter, err := xproto.QueryTree(clientConn.Conn(), clientWin.Id).Reply()
+	if err != nil {
+		t.Fatalf("client window was destroyed when WM disconnected (save-set missing): %v", err)
+	}
+	if treeAfter.Parent != clientConn.RootWin() {
+		t.Errorf("expected client parent after WM exit to be root %d, got %d",
+			clientConn.RootWin(), treeAfter.Parent)
+	}
+}
+
+// TestIntegration_ARGB32BitFrame verifies finding #8:
+// 32-bit (ARGB) clients have their frames created with CwBorderPixel so CreateWindow
+// does not fail with BadMatch.
+func TestIntegration_ARGB32BitFrame(t *testing.T) {
+	display := ":91"
+	cleanup := startXvfb(t, display)
+	defer cleanup()
+
+	X, err := xgbutil.NewConnDisplay(display)
+	if err != nil {
+		t.Fatalf("failed to connect to Xvfb: %v", err)
+	}
+	defer X.Conn().Close()
+
+	wm := newWM(X, DefaultConfig(), 1280, 720)
+	wm.internAtoms()
+
+	// Spawn a 32-bit mock client
+	spawnMock(t, "argb-mock", "-depth", "32")
+	time.Sleep(300 * time.Millisecond)
+
+	tree, err := xproto.QueryTree(X.Conn(), X.RootWin()).Reply()
+	if err != nil {
+		t.Fatalf("QueryTree failed: %v", err)
+	}
+
+	var mockWin xproto.Window
+	for _, child := range tree.Children {
+		geom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(child)).Reply()
+		if err == nil && geom.Depth == 32 {
+			mockWin = child
+			break
+		}
+	}
+
+	if mockWin == 0 {
+		t.Skip("32-bit visual not available in this Xvfb environment")
+		return
+	}
+
+	frame, err := wm.createFrame(mockWin, 20, 20, 400, 300)
+	if err != nil {
+		t.Fatalf("createFrame failed for 32-bit client: %v", err)
+	}
+	defer wm.destroyFrame(frame)
+
+	fTree, err := xproto.QueryTree(X.Conn(), mockWin).Reply()
+	if err != nil {
+		t.Fatalf("QueryTree on client failed: %v", err)
+	}
+	if fTree.Parent != frame.FrameID {
+		t.Errorf("expected 32-bit client parent to be frame %d, got %d", frame.FrameID, fTree.Parent)
+	}
+}

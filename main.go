@@ -101,9 +101,11 @@ type PapyrWM struct {
 	xDead atomic.Bool
 
 	// IPC (inter-process communication)
-	ipcCommandAtom xproto.Atom  // PAPYRWM_IPC_COMMAND custom atom
-	ipcServer      *IPCServer   // Unix socket server for papyrwm-ctl
-	stateMu        sync.RWMutex // protects Windows, FocusIdx for IPC reads
+	ipcCommandAtom xproto.Atom                 // PAPYRWM_IPC_COMMAND custom atom
+	ipcServer      *IPCServer                  // Unix socket server for papyrwm-ctl
+	ipcSnap        atomic.Pointer[ipcSnapshot] // atomic snapshot published by event loop
+	ipcNextID      atomic.Uint32               // sequence for IPC request correlation
+	ipcPending     sync.Map                    // map[uint32]chan ipcResult
 
 	// Debug logging — if enabled via --debug, all WM actions are written
 	// to ~/.config/papyrwm/debug.log with microsecond timestamps.
@@ -174,33 +176,7 @@ func main() {
 
 	cfg := loadConfig()
 
-	bg, err := parseHexColour(cfg.Colors.Background)
-	if err != nil {
-		log.Fatalf("Invalid config colours.background: %s", cfg.Colors.Background)
-	}
-	ba, err := parseHexColour(cfg.Colors.BorderActive)
-	if err != nil {
-		log.Fatalf("Invalid config colours.border_active: %s", cfg.Colors.BorderActive)
-	}
-	bi, err := parseHexColour(cfg.Colors.BorderInactive)
-	if err != nil {
-		log.Fatalf("Invalid config colours.border_inactive: %s", cfg.Colors.BorderInactive)
-	}
-
-	wm = &PapyrWM{
-		X:                X,
-		Cfg:              cfg,
-		ScreenWidth:      int(X.Setup().Roots[0].WidthInPixels),
-		ScreenHeight:     int(X.Setup().Roots[0].HeightInPixels),
-		BgColor:          bg,
-		BorderActive:     ba,
-		BorderInactive:   bi,
-		widthRatioIdx:    defaultWidthRatioIdx, // start at 50%
-		winWidthRatioIdx: make(map[xproto.Window]int),
-		Frames:           make(map[xproto.Window]*Frame),
-		frameToClient:    make(map[xproto.Window]xproto.Window),
-	}
-	wm.WinWidth = wm.computeWinWidth()
+	wm = newWM(X, cfg, int(X.Setup().Roots[0].WidthInPixels), int(X.Setup().Roots[0].HeightInPixels))
 
 	// Open debug log if --debug was passed.
 	if *debugFlag {
@@ -222,20 +198,7 @@ func main() {
 	}
 
 	// Intern standard ICCCM/EWMH atoms.
-	wm.wmProtocolsAtom = internAtom(X, "WM_PROTOCOLS")
-	wm.wmDeleteWindowAtom = internAtom(X, "WM_DELETE_WINDOW")
-	wm.wmTakeFocusAtom = internAtom(X, "WM_TAKE_FOCUS")
-	wm.wmStateAtom = internAtom(X, "WM_STATE")
-	wm.netWMStateAtom = internAtom(X, "_NET_WM_STATE")
-	wm.netWMStateFullscreenAtom = internAtom(X, "_NET_WM_STATE_FULLSCREEN")
-	wm.netFrameExtentsAtom = internAtom(X, "_NET_FRAME_EXTENTS")
-	wm.netDesktopViewportAtom = internAtom(X, "_NET_DESKTOP_VIEWPORT")
-	wm.netWorkareaAtom = internAtom(X, "_NET_WORKAREA")
-	wm.netDesktopGeometryAtom = internAtom(X, "_NET_DESKTOP_GEOMETRY")
-	wm.netCurrentDesktopAtom = internAtom(X, "_NET_CURRENT_DESKTOP")
-	wm.netNumberOfDesktopsAtom = internAtom(X, "_NET_NUMBER_OF_DESKTOPS")
-	wm.animTickAtom = internAtom(X, "PAPYRWM_ANIM_TICK")
-	wm.ipcCommandAtom = internAtom(X, "PAPYRWM_IPC_COMMAND")
+	wm.internAtoms()
 
 	// Set EWMH supported atoms and window manager name.
 	_ = ewmh.SupportedSet(X, []string{
@@ -501,8 +464,7 @@ func main() {
 
 	// Close focused window
 	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: CloseWindow (%s)  target=0x%x", cfg.Keys.CloseWindow,
-			wm.Windows[wm.FocusIdx])
+		wm.debugf("Key: CloseWindow (%s)", cfg.Keys.CloseWindow)
 		wm.CloseFocusedWindow()
 	}).Connect(X, root.Id, cfg.Keys.CloseWindow, true)
 
@@ -616,7 +578,7 @@ func main() {
 	wm.runAutostart()
 
 	// Start IPC server for papyrwm-ctl.
-	ipcPath := filepath.Join(configDir(), "ipc.sock")
+	ipcPath := ipcSocketPath()
 	if s, err := StartIPC(wm, ipcPath); err != nil {
 		wm.debugf("IPC: failed to start: %v", err)
 		log.Printf("WARNING: IPC server unavailable: %v", err)
@@ -668,12 +630,14 @@ func (wm *PapyrWM) focusAndAnimate(idx int) {
 }
 
 // handleIPCCommand decodes a PAPYRWM_IPC_COMMAND ClientMessage and dispatches
-// the mutating command on the main event loop thread. The command name is
-// packed as ASCII bytes across data32[0..4].
+// the mutating command on the main event loop thread. data32[0] contains the
+// request ID for response correlation, and data32[1..4] contain the command name.
 func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
-	// Decode command name from data32 bytes.
-	cmdBytes := make([]byte, 0, 20)
-	for i := 0; i < 5; i++ {
+	reqID := e.Data.Data32[0]
+
+	// Decode command name from data32[1..4] bytes.
+	cmdBytes := make([]byte, 0, 16)
+	for i := 1; i < 5; i++ {
 		v := e.Data.Data32[i]
 		for shift := 0; shift < 32; shift += 8 {
 			b := byte(v >> shift)
@@ -684,8 +648,9 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 		}
 	}
 	cmd := string(cmdBytes)
-	wm.debugf("IPC command: %s", cmd)
+	wm.debugf("IPC command: %s (reqID=%d)", cmd, reqID)
 
+	var cmdErr error
 	switch cmd {
 	case "focus-left":
 		wm.ScrollLeft()
@@ -701,6 +666,7 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 		newCfg := loadConfig()
 		if err := wm.applyConfig(newCfg); err != nil {
 			log.Printf("Config reload FAILED: %v — keeping old config", err)
+			cmdErr = err
 		}
 	case "save-session":
 		wm.SaveSession()
@@ -708,6 +674,19 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 		wm.ClearSession()
 	default:
 		wm.debugf("IPC: unknown command: %s", cmd)
+		cmdErr = fmt.Errorf("unknown command: %s", cmd)
+	}
+
+	if reqID != 0 {
+		if chVal, ok := wm.ipcPending.Load(reqID); ok {
+			if ch, ok := chVal.(chan ipcResult); ok {
+				if cmdErr != nil {
+					ch <- ipcResult{ok: false, err: cmdErr.Error()}
+				} else {
+					ch <- ipcResult{ok: true}
+				}
+			}
+		}
 	}
 }
 
@@ -829,3 +808,97 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 	}
 	return false
 }
+
+// newWM constructs a PapyrWM instance with default values and standard OS executor.
+func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
+	var bg, ba, bi uint32
+	if b, err := parseHexColour(cfg.Colors.Background); err == nil {
+		bg = b
+	}
+	if b, err := parseHexColour(cfg.Colors.BorderActive); err == nil {
+		ba = b
+	}
+	if b, err := parseHexColour(cfg.Colors.BorderInactive); err == nil {
+		bi = b
+	}
+
+	wm := &PapyrWM{
+		X:                X,
+		Cfg:              cfg,
+		Exec:             OSExecutor{},
+		ScreenWidth:      sw,
+		ScreenHeight:     sh,
+		BgColor:          bg,
+		BorderActive:     ba,
+		BorderInactive:   bi,
+		widthRatioIdx:    defaultWidthRatioIdx, // start at 50%
+		winWidthRatioIdx: make(map[xproto.Window]int),
+		Frames:           make(map[xproto.Window]*Frame),
+		frameToClient:    make(map[xproto.Window]xproto.Window),
+	}
+	wm.WinWidth = wm.computeWinWidth()
+	wm.publishIPCSnapshot()
+	return wm
+}
+
+type winInfo struct {
+	ID         xproto.Window `json:"id"`
+	Focused    bool          `json:"focused"`
+	WidthRatio float64       `json:"width_ratio"`
+}
+
+type ipcSnapshot struct {
+	Windows  []winInfo
+	FocusIdx int
+}
+
+type ipcResult struct {
+	ok  bool
+	err string
+}
+
+// publishIPCSnapshot publishes an immutable snapshot of window state
+// to be safely consumed by concurrent IPC reader queries without locks.
+func (wm *PapyrWM) publishIPCSnapshot() {
+	ratios := wm.widthRatios()
+	wins := make([]winInfo, 0, len(wm.Windows))
+	for i, winID := range wm.Windows {
+		ratioIdx := 0
+		if len(ratios) > 0 {
+			ratioIdx = wm.windowRatioIdx(i) % len(ratios)
+		}
+		wins = append(wins, winInfo{
+			ID:         winID,
+			Focused:    i == wm.FocusIdx,
+			WidthRatio: ratios[ratioIdx],
+		})
+	}
+	s := &ipcSnapshot{
+		Windows:  wins,
+		FocusIdx: wm.FocusIdx,
+	}
+	wm.ipcSnap.Store(s)
+}
+
+// internAtoms interns standard ICCCM and EWMH atoms used by PapyrWM.
+func (wm *PapyrWM) internAtoms() {
+	if wm.X == nil {
+		return
+	}
+	X := wm.X
+	wm.wmProtocolsAtom = internAtom(X, "WM_PROTOCOLS")
+	wm.wmDeleteWindowAtom = internAtom(X, "WM_DELETE_WINDOW")
+	wm.wmTakeFocusAtom = internAtom(X, "WM_TAKE_FOCUS")
+	wm.wmStateAtom = internAtom(X, "WM_STATE")
+	wm.netWMStateAtom = internAtom(X, "_NET_WM_STATE")
+	wm.netWMStateFullscreenAtom = internAtom(X, "_NET_WM_STATE_FULLSCREEN")
+	wm.netFrameExtentsAtom = internAtom(X, "_NET_FRAME_EXTENTS")
+	wm.netDesktopViewportAtom = internAtom(X, "_NET_DESKTOP_VIEWPORT")
+	wm.netWorkareaAtom = internAtom(X, "_NET_WORKAREA")
+	wm.netDesktopGeometryAtom = internAtom(X, "_NET_DESKTOP_GEOMETRY")
+	wm.netCurrentDesktopAtom = internAtom(X, "_NET_CURRENT_DESKTOP")
+	wm.netNumberOfDesktopsAtom = internAtom(X, "_NET_NUMBER_OF_DESKTOPS")
+	wm.animTickAtom = internAtom(X, "PAPYRWM_ANIM_TICK")
+	wm.ipcCommandAtom = internAtom(X, "PAPYRWM_IPC_COMMAND")
+}
+
