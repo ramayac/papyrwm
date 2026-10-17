@@ -1,4 +1,4 @@
-package main
+package wm
 
 import (
 	"bufio"
@@ -140,7 +140,11 @@ func (wm *PapyrWM) ensureWinWidthMap() {
 	}
 }
 
-func main() {
+func Run(version, commit, buildTime string) {
+	Version = version
+	Commit = commit
+	BuildTime = buildTime
+
 	var wm *PapyrWM
 	defer func() {
 		if r := recover(); r != nil {

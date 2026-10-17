@@ -86,7 +86,7 @@ Security note for wiki: VNC has no password, so both ports bind to `127.0.0.1` o
 
 ### Phase 0b — Mock client `papyr-mock` (test windows you can identify at a glance)
 
-New file `cmd/papyr-mock/main.go` (~150 lines, uses only `jezek/xgb` + `xgbutil`, which are
+New file `cmd/papyr-mo../internal/wm/main.go` (~150 lines, uses only `jezek/xgb` + `xgbutil`, which are
 already dependencies — no new modules). It opens one window that:
 - fills with a solid colour, and draws its name in large text at the centre (core X font
   `fixed`, `ImageText8`; `font-misc-misc` is in the image), so order is obvious on screen;
@@ -129,8 +129,8 @@ Wiring:
 > lines move. Code sketches show the intended shape, not final code.
 
 #### #1 — `wm.Exec` is never set → nil-interface panic
-[main.go:190-202](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L190-L202) builds `PapyrWM` without `Exec`. Every launch path calls `wm.Exec.Exec(...)`:
-terminal key [main.go:439](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L439), runner [main.go:453](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L453), autostart [main.go:772](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L772), session restore [session.go:111](https://github.com/ramayac/papyrwm/blob/8b5b0f4/session.go#L111) → boot crash when `session.json` exists. Tests miss it because they inject `mockExecutor{}` ([main_test.go:1044](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L1044)).
+[main.go:190-202](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L190-L202) builds `PapyrWM` without `Exec`. Every launch path calls `wm.Exec.Exec(...)`:
+terminal key [main.go:439](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L439), runner [main.go:453](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L453), autostart [main.go:772](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L772), session restore [session.go:111](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/session.go#L111) → boot crash when `session.json` exists. Tests miss it because they inject `mockExecutor{}` ([main_test.go:1044](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L1044)).
 ```go
 wm = &PapyrWM{
 	X:    X,
@@ -142,17 +142,17 @@ wm = &PapyrWM{
 Test: extract the literal into `newWM(...)` and assert `newWM(nil, DefaultConfig(), 0, 0, 0).Exec != nil`.
 
 #### #2 — CloseWindow key panics with 0 windows
-[main.go:503-507](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L503-L507): the `debugf` argument `wm.Windows[wm.FocusIdx]` is evaluated before any bounds check (even with debug off).
+[main.go:503-507](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L503-L507): the `debugf` argument `wm.Windows[wm.FocusIdx]` is evaluated before any bounds check (even with debug off).
 ```go
 wm.debugf("Key: CloseWindow (%s)", cfg.Keys.CloseWindow) // drop the index
 wm.CloseFocusedWindow()                                  // already bounds-checks
 ```
 
 #### #3 — empty `Runners` entry → `parts[0]` panic
-[main.go:452-453](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L452-L453) has no `len(parts) > 0` guard; the reload copy has it ([config_reload.go:132](https://github.com/ramayac/papyrwm/blob/8b5b0f4/config_reload.go#L132)). Solved by #9.
+[main.go:452-453](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L452-L453) has no `len(parts) > 0` guard; the reload copy has it ([config_reload.go:132](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/config_reload.go#L132)). Solved by #9.
 
 #### #4 — IPC data race → unrecoverable `concurrent map read and map write`
-Readers take `stateMu.RLock()` ([ipc.go:128](https://github.com/ramayac/papyrwm/blob/8b5b0f4/ipc.go#L128), [ipc.go:157](https://github.com/ramayac/papyrwm/blob/8b5b0f4/ipc.go#L157)); nothing ever takes `Lock()` ([main.go:106](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L106) is the only other reference). Writers on the event loop: [main.go:330](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L330), [main.go:812](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L812), [layout.go:89](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L89) (map write), [wm_animation.go:98](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_animation.go#L98). Fix: immutable snapshot published from the event loop.
+Readers take `stateMu.RLock()` ([ipc.go:128](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/ipc.go#L128), [ipc.go:157](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/ipc.go#L157)); nothing ever takes `Lock()` ([main.go:106](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L106) is the only other reference). Writers on the event loop: [main.go:330](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L330), [main.go:812](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L812), [layout.go:89](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L89) (map write), [wm_animation.go:98](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_animation.go#L98). Fix: immutable snapshot published from the event loop.
 ```go
 type ipcSnapshot struct {
 	Windows  []winInfo
@@ -169,10 +169,10 @@ func (wm *PapyrWM) publishIPCSnapshot() {
 Test: goroutine hammers `dispatch(list-windows)` while the test mutates state and publishes; must pass under `-race`.
 
 #### #5 — anim goroutine reads `wm.Cfg` during reload
-[wm_animation.go:62-66](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_animation.go#L62-L66) reads `wm.Cfg.AnimationDurationMs` inside `go func`. Read it before the goroutine and pass it in.
+[wm_animation.go:62-66](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_animation.go#L62-L66) reads `wm.Cfg.AnimationDurationMs` inside `go func`. Read it before the goroutine and pass it in.
 
 #### #6 — zombie child processes
-[wm_spawn.go:25-29](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_spawn.go#L25-L29) calls `cmd.Start()` and never `Wait()`.
+[wm_spawn.go:25-29](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_spawn.go#L25-L29) calls `cmd.Start()` and never `Wait()`.
 ```go
 cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 if err := cmd.Start(); err != nil {
@@ -183,7 +183,7 @@ return nil
 ```
 
 #### #7 — no save-set: WM exit/crash destroys every app window
-[frame.go:62-66](https://github.com/ramayac/papyrwm/blob/8b5b0f4/frame.go#L62-L66) reparents without `ChangeSaveSet`; [frame.go:124-131](https://github.com/ramayac/papyrwm/blob/8b5b0f4/frame.go#L124-L131) is the inverse.
+[frame.go:62-66](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L62-L66) reparents without `ChangeSaveSet`; [frame.go:124-131](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L124-L131) is the inverse.
 ```go
 xproto.ChangeSaveSet(wm.X.Conn(), xproto.SetModeInsert, clientID) // before ReparentWindow
 // destroyFrame, after reparent back to root:
@@ -192,7 +192,7 @@ xproto.ChangeSaveSet(wm.X.Conn(), xproto.SetModeDelete, f.ClientID)
 Test (Xvfb): client on a second connection; close the WM connection; client still exists, parent == root.
 
 #### #8 — 32-bit (ARGB) clients: frame creation fails silently
-[frame.go:53-60](https://github.com/ramayac/papyrwm/blob/8b5b0f4/frame.go#L53-L60): depth ≠ root depth without `CwBorderPixel` → `BadMatch`; unchecked call, so `createFrame` returns success. Value order follows mask bit order.
+[frame.go:53-60](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L53-L60): depth ≠ root depth without `CwBorderPixel` → `BadMatch`; unchecked call, so `createFrame` returns success. Value order follows mask bit order.
 ```go
 err = xproto.CreateWindowChecked(conn, depth, frameID, root, x, y, w, h, 0,
 	xproto.WindowClassInputOutput, visual,
@@ -211,7 +211,7 @@ Test (Xvfb): `papyr-mock -depth 32` gets a frame; QueryTree parent == frame.
 ### Window lifecycle / X11 correctness
 
 #### #9 — key/mouse bindings are duplicated and have diverged
-Startup: [main.go:436-605](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L436-L605). Reload: [config_reload.go:106-213](https://github.com/ramayac/papyrwm/blob/8b5b0f4/config_reload.go#L106-L213). Reload re-attaches neither the release handlers ([main.go:562-577](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L562-L577)) nor bare 4/5 ([main.go:597-605](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L597-L605)) → after a reload, `IsDragging` never resets and Motion ([main.go:539-560](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L539-L560)) keeps swapping windows.
+Startup: [main.go:436-605](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L436-L605). Reload: [config_reload.go:106-213](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/config_reload.go#L106-L213). Reload re-attaches neither the release handlers ([main.go:562-577](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L562-L577)) nor bare 4/5 ([main.go:597-605](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L597-L605)) → after a reload, `IsDragging` never resets and Motion ([main.go:539-560](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L539-L560)) keeps swapping windows.
 ```go
 // config_reload.go — the only place bindings are registered.
 func (wm *PapyrWM) registerBindings() {
@@ -229,7 +229,7 @@ func (wm *PapyrWM) registerBindings() {
 `main()` and `applyConfig()` both call it. Test: count registered callbacks before/after a reload (xgbutil keeps them in `X.Keybinds` / `X.Mousebinds`), or Xvfb: reload, drag with `xdotool`, release, assert `IsDragging == false`.
 
 #### #10 — bare wheel grabs on root take the wheel from every app
-[main.go:597-605](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L597-L605): an async passive grab of button 4/5 on root wins over every child window. Root already selects `ButtonPress` ([main.go:271](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L271)), which reports only clicks on the background:
+[main.go:597-605](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L597-L605): an async passive grab of button 4/5 on root wins over every child window. Root already selects `ButtonPress` ([main.go:271](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L271)), which reports only clicks on the background:
 ```go
 xevent.ButtonPressFun(func(_ *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 	switch e.Detail {
@@ -241,7 +241,7 @@ xevent.ButtonPressFun(func(_ *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 Test (Xvfb): scroll over a mock with `xdotool click 5`; the mock receives the ButtonPress, and `FocusIdx` does not change.
 
 #### #11 — WM may not receive Unmap/Destroy for framed clients
-Frame event mask is `Exposure|ButtonPress` ([frame.go:59](https://github.com/ramayac/papyrwm/blob/8b5b0f4/frame.go#L59)); hooks are connected to the client ([main.go:388-419](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L388-L419)) but nothing selects `StructureNotify` on it. Root `SubstructureNotify` stops covering the client once it is a child of the frame. **Probe test first** (Xvfb: map a mock, kill it, assert it leaves `wm.Windows`). If it fails:
+Frame event mask is `Exposure|ButtonPress` ([frame.go:59](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L59)); hooks are connected to the client ([main.go:388-419](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L388-L419)) but nothing selects `StructureNotify` on it. Root `SubstructureNotify` stops covering the client once it is a child of the frame. **Probe test first** (Xvfb: map a mock, kill it, assert it leaves `wm.Windows`). If it fails:
 ```go
 xproto.CwEventMask: xproto.EventMaskExposure | xproto.EventMaskButtonPress |
 	xproto.EventMaskSubstructureNotify | xproto.EventMaskSubstructureRedirect
@@ -249,7 +249,7 @@ xproto.CwEventMask: xproto.EventMaskExposure | xproto.EventMaskButtonPress |
 and route `UnmapNotify`/`DestroyNotify` via the frame (`e.Event == frameID`, `e.Window == clientID`).
 
 #### #12 — minimize unmaps the client → treated as a close
-[layout.go:260-264](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L260-L264) unmaps the client; [frame.go:319-322](https://github.com/ramayac/papyrwm/blob/8b5b0f4/frame.go#L319-L322) toggles state. Once #11 delivers UnmapNotify, the handler removes the window.
+[layout.go:260-264](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L260-L264) unmaps the client; [frame.go:319-322](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L319-L322) toggles state. Once #11 delivers UnmapNotify, the handler removes the window.
 ```go
 type Frame struct {
 	...
@@ -264,10 +264,10 @@ if f.ignoreUnmap > 0 { f.ignoreUnmap--; return }
 Also stop sending `MapWindow` every animation tick (#24).
 
 #### #13 — WM writes WM_DELETE_WINDOW into the client's own protocols
-[wm_lifecycle.go:64-95](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_lifecycle.go#L64-L95), called at [main.go:377](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L377). `WM_PROTOCOLS` belongs to the client. With the fake entry, `sendDeleteWindow` ([wm_lifecycle.go:33-59](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_lifecycle.go#L33-L59)) never reaches `KillClient`, so a client that does not support the protocol can never be closed. Fix: delete the function and the call. Test: `papyr-mock -no-delete` closes after `close-window`.
+[wm_lifecycle.go:64-95](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_lifecycle.go#L64-L95), called at [main.go:377](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L377). `WM_PROTOCOLS` belongs to the client. With the fake entry, `sendDeleteWindow` ([wm_lifecycle.go:33-59](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_lifecycle.go#L33-L59)) never reaches `KillClient`, so a client that does not support the protocol can never be closed. Fix: delete the function and the call. Test: `papyr-mock -no-delete` closes after `close-window`.
 
 #### #14 — frame closures use the size from creation time
-Hit-test [frame.go:79-98](https://github.com/ramayac/papyrwm/blob/8b5b0f4/frame.go#L79-L98) and Expose [frame.go:114-118](https://github.com/ramayac/papyrwm/blob/8b5b0f4/frame.go#L114-L118) capture `frameW, frameH`. After CycleWidth, the close and slide-right buttons use the old size.
+Hit-test [frame.go:79-98](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L79-L98) and Expose [frame.go:114-118](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L114-L118) capture `frameW, frameH`. After CycleWidth, the close and slide-right buttons use the old size.
 ```go
 type Frame struct { ...; W, H int } // set in resizeFrame
 // closure:
@@ -276,7 +276,7 @@ fw, fh := int16(f.W), int16(f.H)
 Test: create frame 400 wide, `resizeFrame` to 800, synthesise a ButtonPress at x=795,y=2 → close is sent.
 
 #### #15 — no `ConfigureRequest` handler
-Only `MapRequestFun` is registered on root ([main.go:318](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L318)); SubstructureRedirect drops every configure from unmanaged windows and dialogs.
+Only `MapRequestFun` is registered on root ([main.go:318](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L318)); SubstructureRedirect drops every configure from unmanaged windows and dialogs.
 ```go
 xevent.ConfigureRequestFun(func(X *xgbutil.XUtil, e xevent.ConfigureRequestEvent) {
 	if f, managed := wm.Frames[e.Window]; managed {
@@ -290,35 +290,35 @@ xevent.ConfigureRequestFun(func(X *xgbutil.XUtil, e xevent.ConfigureRequestEvent
 Test: `papyr-mock -transient-for red -request-size 300x200` gets 300×200; a managed mock gets a synthetic ConfigureNotify.
 
 #### #16 — the screen-resize handler never runs
-[main.go:301-312](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L301-L312) waits for root `ConfigureNotify`, but [main.go:267-273](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L267-L273) does not select `StructureNotify` on root. Add `xproto.EventMaskStructureNotify`. Test (Docker): `xrandr --fb 1920x1080` → `wm.ScreenWidth == 1920`.
+[main.go:301-312](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L301-L312) waits for root `ConfigureNotify`, but [main.go:267-273](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L267-L273) does not select `StructureNotify` on root. Add `xproto.EventMaskStructureNotify`. Test (Docker): `xrandr --fb 1920x1080` → `wm.ScreenWidth == 1920`.
 
 #### #17 — existing windows are not adopted at startup
-Startup [main.go:611-616](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L611-L616) has no `QueryTree`. Extract the body of [main.go:318-423](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L318-L423) into `wm.manage(win)`; at startup call it for each child of root that is mapped and not override-redirect. Test: map two mocks, then start the WM → both are framed.
+Startup [main.go:611-616](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L611-L616) has no `QueryTree`. Extract the body of [main.go:318-423](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L318-L423) into `wm.manage(win)`; at startup call it for each child of root that is mapped and not override-redirect. Test: map two mocks, then start the WM → both are framed.
 
 #### #18 — xevent callbacks leak; X reuses IDs
-Connections at [frame.go:98](https://github.com/ramayac/papyrwm/blob/8b5b0f4/frame.go#L98), [frame.go:118](https://github.com/ramayac/papyrwm/blob/8b5b0f4/frame.go#L118), [main.go:404](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L404), [main.go:419](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L419); never detached. Add `xevent.Detach(wm.X, f.FrameID)` and `xevent.Detach(wm.X, f.ClientID)` in `destroyFrame`. Then `eventHooksAttached` ([main.go:382-386](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L382-L386)) is probably unnecessary.
+Connections at [frame.go:98](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L98), [frame.go:118](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L118), [main.go:404](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L404), [main.go:419](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L419); never detached. Add `xevent.Detach(wm.X, f.FrameID)` and `xevent.Detach(wm.X, f.ClientID)` in `destroyFrame`. Then `eventHooksAttached` ([main.go:382-386](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L382-L386)) is probably unnecessary.
 
 ### Fullscreen
 
 #### #19 — fullscreen client is still inset by 8 px
-[layout.go:222-226](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L222-L226) calls `resizeFrame`, which always offsets the client by `buttonSize` ([frame.go:143-152](https://github.com/ramayac/papyrwm/blob/8b5b0f4/frame.go#L143-L152)). Fullscreen path: frame `0,0,W,H`, client `0,0,W,H` inside it. Test: `papyr-mock -fullscreen` → client geometry relative to root == screen.
+[layout.go:222-226](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L222-L226) calls `resizeFrame`, which always offsets the client by `buttonSize` ([frame.go:143-152](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L143-L152)). Fullscreen path: frame `0,0,W,H`, client `0,0,W,H` inside it. Test: `papyr-mock -fullscreen` → client geometry relative to root == screen.
 
 #### #20 — `_NET_WM_STATE` property is never written
-[wm_fullscreen.go:38-66](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_fullscreen.go#L38-L66). Add `ewmh.WmStateSet(wm.X, win, []string{"_NET_WM_STATE_FULLSCREEN"})` on enter and `ewmh.WmStateSet(wm.X, win, nil)` on leave. Test: `xprop _NET_WM_STATE`.
+[wm_fullscreen.go:38-66](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_fullscreen.go#L38-L66). Add `ewmh.WmStateSet(wm.X, win, []string{"_NET_WM_STATE_FULLSCREEN"})` on enter and `ewmh.WmStateSet(wm.X, win, nil)` on leave. Test: `xprop _NET_WM_STATE`.
 
 #### #21 — unframed windows are lost on fullscreen
-[wm_fullscreen.go:47-48](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_fullscreen.go#L47-L48) unmaps them (→ UnmapNotify removes them); [wm_fullscreen.go:57-63](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_fullscreen.go#L57-L63) remaps only framed ones. Use the `ignoreUnmap` path from #12 for both.
+[wm_fullscreen.go:47-48](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_fullscreen.go#L47-L48) unmaps them (→ UnmapNotify removes them); [wm_fullscreen.go:57-63](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_fullscreen.go#L57-L63) remaps only framed ones. Use the `ignoreUnmap` path from #12 for both.
 
 #### #22 — navigation while fullscreen focuses hidden windows
-[main.go:642-660](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L642-L660). In `focusAndAnimate`/`ScrollLeft/Right`: `if wm.FullscreenWin != 0 { wm.setFullscreen(wm.FullscreenWin, false) }`.
+[main.go:642-660](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L642-L660). In `focusAndAnimate`/`ScrollLeft/Right`: `if wm.FullscreenWin != 0 { wm.setFullscreen(wm.FullscreenWin, false) }`.
 
 ### Focus / EWMH
 
 #### #23 — WM_TAKE_FOCUS sent unconditionally, 60×/s
-[layout.go:196-209](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L196-L209), called from every Relayout ([layout.go:253](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L253)). ICCCM §4.1.7: use `SetInputFocus` only if `WM_HINTS.input` is true, and send `WM_TAKE_FOCUS` only if the client lists it. Cache both on `Frame` in `manage()`; focus only when `FocusIdx` changes.
+[layout.go:196-209](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L196-L209), called from every Relayout ([layout.go:253](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L253)). ICCCM §4.1.7: use `SetInputFocus` only if `WM_HINTS.input` is true, and send `WM_TAKE_FOCUS` only if the client lists it. Cache both on `Frame` in `manage()`; focus only when `FocusIdx` changes.
 
 #### #24 — Relayout does all work on every animation tick
-Tick → [main.go:279-283](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L279-L283) → full [layout.go:213-292](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L213-L292): redraw all frames (6 GC create/free each), focus, 4 root properties.
+Tick → [main.go:279-283](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L279-L283) → full [layout.go:213-292](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L213-L292): redraw all frames (6 GC create/free each), focus, 4 root properties.
 ```go
 func (wm *PapyrWM) Relayout()      { wm.applyGeometry(); wm.applyState() }
 func (wm *PapyrWM) onAnimTick()    { wm.applyGeometry() } // MoveResize only
@@ -326,14 +326,14 @@ func (wm *PapyrWM) onAnimTick()    { wm.applyGeometry() } // MoveResize only
 Test: wrap the X conn with a request counter (or count debug-log lines); one tick ≤ 2 requests per window.
 
 #### #25 — `_NET_DESKTOP_GEOMETRY` has the wrong format
-[layout.go:321-333](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L321-L333) writes 4 cardinals `{0,0,w,h}`; the spec is 2 `{w,h}`.
+[layout.go:321-333](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L321-L333) writes 4 cardinals `{0,0,w,h}`; the spec is 2 `{w,h}`.
 ```go
 _ = ewmh.DesktopGeometrySet(wm.X, &ewmh.DesktopGeometry{Width: wm.ScreenWidth, Height: wm.ScreenHeight})
 ```
 Also replace the hand-packed bytes for `_NET_WORKAREA` / viewport with the `ewmh` helpers. Test: `xprop -root _NET_DESKTOP_GEOMETRY` → `1280, 720`.
 
 #### #26 — `_NET_SUPPORTING_WM_CHECK` is missing
-[main.go:241-255](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L241-L255) sets `_NET_WM_NAME` on root.
+[main.go:241-255](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L241-L255) sets `_NET_WM_NAME` on root.
 ```go
 check := xwindow.Must(xwindow.Generate(X))
 check.Create(X.RootWin(), -1, -1, 1, 1, 0)
@@ -346,30 +346,30 @@ Add `_NET_SUPPORTING_WM_CHECK` to the supported list. Optional: `_NET_ACTIVE_WIN
 ### Config
 
 #### #27 — reload with a JSON syntax error silently loads defaults
-[config.go:118-121](https://github.com/ramayac/papyrwm/blob/8b5b0f4/config.go#L118-L121) returns `DefaultConfig()` on parse error; [main.go:700-704](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L700-L704) then applies it. `applyConfig` ratio validation ([config_reload.go:34-38](https://github.com/ramayac/papyrwm/blob/8b5b0f4/config_reload.go#L34-L38)) never fails, because [config.go:126-132](https://github.com/ramayac/papyrwm/blob/8b5b0f4/config.go#L126-L132) already replaced bad ratios.
+[config.go:118-121](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/config.go#L118-L121) returns `DefaultConfig()` on parse error; [main.go:700-704](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L700-L704) then applies it. `applyConfig` ratio validation ([config_reload.go:34-38](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/config_reload.go#L34-L38)) never fails, because [config.go:126-132](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/config.go#L126-L132) already replaced bad ratios.
 ```go
 func parseConfig(data []byte) (Config, error) // strict: unmarshal + validate + defaults
 func loadConfig() Config                      // startup: lenient wrapper, logs and falls back
 func reloadConfig() (Config, error)           // IPC reload: strict, error → keep old config
 ```
-One home for defaults (the startup path does not set default `Terminals`; reload does at [config_reload.go:59-61](https://github.com/ramayac/papyrwm/blob/8b5b0f4/config_reload.go#L59-L61)).
+One home for defaults (the startup path does not set default `Terminals`; reload does at [config_reload.go:59-61](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/config_reload.go#L59-L61)).
 
 #### #28 — empty `WidthRatios` on reload → index panic
-[config_reload.go:78-86](https://github.com/ramayac/papyrwm/blob/8b5b0f4/config_reload.go#L78-L86) clamps to `-1`; [layout.go:50](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L50) `-1 % 4 == -1` → out of range. Normalise in `parseConfig`.
+[config_reload.go:78-86](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/config_reload.go#L78-L86) clamps to `-1`; [layout.go:50](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L50) `-1 % 4 == -1` → out of range. Normalise in `parseConfig`.
 
 #### #29 — terminals cannot take arguments
-[main.go:438-439](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L438-L439) runs `Exec(term)`; runners use `strings.Fields` ([main.go:452](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L452)). Use one `wm.launch(cmdline string) error` for terminals, runners and autostart.
+[main.go:438-439](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L438-L439) runs `Exec(term)`; runners use `strings.Fields` ([main.go:452](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L452)). Use one `wm.launch(cmdline string) error` for terminals, runners and autostart.
 
 ### Session
 
 #### #30 — saved focus is never restored
-[session.go:116-119](https://github.com/ramayac/papyrwm/blob/8b5b0f4/session.go#L116-L119) sets `FocusIdx` with 0 windows; each MapRequest overwrites it ([main.go:422](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L422)). Keep `wm.restoreFocusIdx`; when `pendingRestoredWindows` becomes empty, `focusAndAnimate(clamp(restoreFocusIdx))`.
+[session.go:116-119](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/session.go#L116-L119) sets `FocusIdx` with 0 windows; each MapRequest overwrites it ([main.go:422](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L422)). Keep `wm.restoreFocusIdx`; when `pendingRestoredWindows` becomes empty, `focusAndAnimate(clamp(restoreFocusIdx))`.
 
 #### #31 — bad `width_ratio_idx` in session.json → panic
-[main.go:346-347](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L346-L347) trusts the file. Validate `0 <= idx < len(ratios)` in `LoadSession`.
+[main.go:346-347](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L346-L347) trusts the file. Validate `0 <= idx < len(ratios)` in `LoadSession`.
 
 #### #32 — session write is not atomic; errors ignored
-[session.go:64-68](https://github.com/ramayac/papyrwm/blob/8b5b0f4/session.go#L64-L68).
+[session.go:64-68](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/session.go#L64-L68).
 ```go
 tmp := sessionPath + ".tmp"
 if err := os.WriteFile(tmp, data, 0600); err != nil { return err }
@@ -377,18 +377,18 @@ return os.Rename(tmp, sessionPath)
 ```
 
 #### #33 — `/proc/PID/comm` is not a command
-[session.go:71-80](https://github.com/ramayac/papyrwm/blob/8b5b0f4/session.go#L71-L80): truncated to 15 bytes (`gnome-terminal-`). Read `/proc/PID/cmdline`, split on `\x00`, join with spaces (quote args that contain spaces).
+[session.go:71-80](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/session.go#L71-L80): truncated to 15 bytes (`gnome-terminal-`). Read `/proc/PID/cmdline`, split on `\x00`, join with spaces (quote args that contain spaces).
 
 #### #34 — ribbon order is not restored
-[session.go:45-58](https://github.com/ramayac/papyrwm/blob/8b5b0f4/session.go#L45-L58) saves order implicitly; [main.go:330](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L330) appends in map order. Save `Index`; on a WM_CLASS match, insert at the first slot whose saved index is greater. Test: `assertRibbonOrder` after restore with mocks that start in reverse order.
+[session.go:45-58](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/session.go#L45-L58) saves order implicitly; [main.go:330](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L330) appends in map order. Save `Index`; on a WM_CLASS match, insert at the first slot whose saved index is greater. Test: `assertRibbonOrder` after restore with mocks that start in reverse order.
 
 ### Lifecycle
 
 #### #35 — ClearSession orphans windows
-[wm_lifecycle.go:148-166](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_lifecycle.go#L148-L166) sets `wm.Windows = nil` before the clients close; a client that shows "unsaved changes?" stays mapped in a frame outside the ribbon. Keep the list; DestroyNotify removes entries; reset `FullscreenWin`.
+[wm_lifecycle.go:148-166](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_lifecycle.go#L148-L166) sets `wm.Windows = nil` before the clients close; a client that shows "unsaved changes?" stays mapped in a frame outside the ribbon. Keep the list; DestroyNotify removes entries; reset `FullscreenWin`.
 
 #### #36 — Quit can run twice and does pointless work
-[wm_lifecycle.go:109-144](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_lifecycle.go#L109-L144): no re-entry guard; `KillClient(root)` at [wm_lifecycle.go:139](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_lifecycle.go#L139); `os.Exit` skips the deferred debug-log close ([main.go:213-216](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L213-L216)).
+[wm_lifecycle.go:109-144](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_lifecycle.go#L109-L144): no re-entry guard; `KillClient(root)` at [wm_lifecycle.go:139](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_lifecycle.go#L139); `os.Exit` skips the deferred debug-log close ([main.go:213-216](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L213-L216)).
 ```go
 if wm.quitting { return }
 wm.quitting = true
@@ -399,7 +399,7 @@ if len(wm.Windows) == 0 { wm.exit() } else { time.AfterFunc(2*time.Second, wm.ex
 ### IPC
 
 #### #37 — one socket for all displays
-[main.go:619](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L619), [wm_lifecycle.go:119](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wm_lifecycle.go#L119), unconditional remove at [ipc.go:42](https://github.com/ramayac/papyrwm/blob/8b5b0f4/ipc.go#L42), ctl at [papyrwm-ctl:5](https://github.com/ramayac/papyrwm/blob/8b5b0f4/papyrwm-ctl#L5).
+[main.go:619](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L619), [wm_lifecycle.go:119](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_lifecycle.go#L119), unconditional remove at [ipc.go:42](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/ipc.go#L42), ctl at [papyrwm-ctl:5](https://github.com/ramayac/papyrwm/blob/8b5b0f4/papyrwm-ctl#L5).
 ```go
 func ipcSocketPath() string {
 	dir := os.Getenv("XDG_RUNTIME_DIR")
@@ -412,7 +412,7 @@ func ipcSocketPath() string {
 `StartIPC` removes the file only if a dial fails (stale).
 
 #### #38 — `ok:true` before the command runs
-[ipc.go:113-116](https://github.com/ramayac/papyrwm/blob/8b5b0f4/ipc.go#L113-L116). Pack a request id in `data32[0]` (name in `[1..4]`, max 16 bytes); `handleIPCCommand` ([main.go:673-712](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L673-L712)) resolves `pending[id] <- result`; the IPC goroutine waits ≤ 2 s. Example:
+[ipc.go:113-116](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/ipc.go#L113-L116). Pack a request id in `data32[0]` (name in `[1..4]`, max 16 bytes); `handleIPCCommand` ([main.go:673-712](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L673-L712)) resolves `pending[id] <- result`; the IPC goroutine waits ≤ 2 s. Example:
 ```sh
 $ papyrwm-ctl reload          # config.json has a syntax error
 {"ok":false,"error":"config.json:12: invalid character '}'"}
@@ -421,7 +421,7 @@ $ echo $?
 ```
 
 #### #39 — accept loop spins; unused `Args`
-[ipc.go:73-84](https://github.com/ramayac/papyrwm/blob/8b5b0f4/ipc.go#L73-L84) `continue`s with no delay on error. Backoff 50 ms → 1 s. Remove `Args` ([ipc.go:29](https://github.com/ramayac/papyrwm/blob/8b5b0f4/ipc.go#L29), [ipc.go:188](https://github.com/ramayac/papyrwm/blob/8b5b0f4/ipc.go#L188)).
+[ipc.go:73-84](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/ipc.go#L73-L84) `continue`s with no delay on error. Backoff 50 ms → 1 s. Remove `Args` ([ipc.go:29](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/ipc.go#L29), [ipc.go:188](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/ipc.go#L188)).
 
 #### #40 — `papyrwm-ctl` can lose the reply
 [papyrwm-ctl:43](https://github.com/ramayac/papyrwm/blob/8b5b0f4/papyrwm-ctl#L43) `nc -U`: OpenBSD nc exits at stdin EOF before the reply.
@@ -433,16 +433,16 @@ else nc -N -U "$SOCK" 2>/dev/null || nc -U "$SOCK"; fi
 ### Layout
 
 #### #41 — strip width math does not match the drawn frame
-[layout.go:56-58](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L56-L58) adds `2×BorderWidth` (not drawn when framed) and omits the frame's `2×buttonSize` ([layout.go:245-247](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L245-L247)). Example at 1280 px, 50 %, gap 16, border 3: `winW = 608`, frame = 624, strip = 646 → two 50 % windows need 1292 px > 1280.
+[layout.go:56-58](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L56-L58) adds `2×BorderWidth` (not drawn when framed) and omits the frame's `2×buttonSize` ([layout.go:245-247](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L245-L247)). Example at 1280 px, 50 %, gap 16, border 3: `winW = 608`, frame = 624, strip = 646 → two 50 % windows need 1292 px > 1280.
 Test: `windowStripWidth(0) + windowStripWidth(1) == ScreenWidth` for two 50 % windows.
 
 #### #42 — drag threshold uses the default width
-[main.go:543](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main.go#L543) uses `stripWidth()` ([layout.go:118-120](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L118-L120)) = global `WinWidth`. Use `windowStripWidth(neighbour)/2`. If `WinWidth`, `computeWinWidth`, `stripWidth` become unused, remove them.
+[main.go:543](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L543) uses `stripWidth()` ([layout.go:118-120](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L118-L120)) = global `WinWidth`. Use `windowStripWidth(neighbour)/2`. If `WinWidth`, `computeWinWidth`, `stripWidth` become unused, remove them.
 
 ### Found by the wiki/test audit (2026-10-16)
 
 #### #43 — minimized frame hit area is half the drawn width
-[layout.go:181-183](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L181-L183) adds `2×buttonSize` only when not minimized → 16 px hit area, while the frame is 32 px ([layout.go:239-245](https://github.com/ramayac/papyrwm/blob/8b5b0f4/layout.go#L239-L245)). [main_test.go:2238](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L2238) pins the bug. Fix with #41 (one function returns the frame outer width; hit-test uses it). WP-H.
+[layout.go:181-183](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L181-L183) adds `2×buttonSize` only when not minimized → 16 px hit area, while the frame is 32 px ([layout.go:239-245](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L239-L245)). [main_test.go:2238](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L2238) pins the bug. Fix with #41 (one function returns the frame outer width; hit-test uses it). WP-H.
 
 #### #44 — `papyrwm-ctl --help` / unknown command pipe usage into `nc`
 [papyrwm-ctl:29-44](https://github.com/ramayac/papyrwm/blob/8b5b0f4/papyrwm-ctl#L29-L44): `usage` runs inside the `case … esac | nc` pipeline, so its text goes to the socket and the user sees "Cannot connect". Fix: validate and print usage **before** the pipeline. Test: `sh papyrwm-ctl --help` exits 1 with usage on stdout, no socket needed. WP-D.
@@ -451,11 +451,11 @@ Test: `windowStripWidth(0) + windowStripWidth(1) == ScreenWidth` for two 50 % wi
 Local golangci-lint v1.64.8 (built with go1.25) refuses the `go 1.26.0` module; CI uses `version: latest` ([ci.yml:43-45](https://github.com/ramayac/papyrwm/blob/8b5b0f4/.github/workflows/ci.yml#L43-L45)). Fix: pin golangci-lint v2.x built with Go ≥ 1.26 in CI and in the Docker `test` stage; migrate [.golangci.yml](https://github.com/ramayac/papyrwm/blob/8b5b0f4/.golangci.yml) to the v2 format if required (`golangci-lint migrate`). The gate runs lint **inside Docker**, so host versions do not matter. WP-T.
 
 #### #46 — `parseHexColour` accepts 1–8 hex digits, docs say exactly 6
-[config.go:177-183](https://github.com/ramayac/papyrwm/blob/8b5b0f4/config.go#L177-L183): `"abc"` → `0x000ABC`; 8 digits → alpha silently overwritten. [wiki/colors.md:34](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wiki/colors.md?plain=1#L34) says 6 only. Decision: **enforce exactly 6 digits, accept an optional leading `#`** (matches the docs; an invalid value already falls back to the default with a log line). Rewrite [main_test.go:96](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L96), [main_test.go:1314-1315](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L1314-L1315). WP-E.
+[config.go:177-183](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/config.go#L177-L183): `"abc"` → `0x000ABC`; 8 digits → alpha silently overwritten. [wiki/colors.md:34](https://github.com/ramayac/papyrwm/blob/8b5b0f4/wiki/colors.md?plain=1#L34) says 6 only. Decision: **enforce exactly 6 digits, accept an optional leading `#`** (matches the docs; an invalid value already falls back to the default with a log line). Rewrite [main_test.go:96](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L96), [main_test.go:1314-1315](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L1314-L1315). WP-E.
 
 #### #47 — build, install and CI loose ends
 - `make install` does not install `papyrwm-ctl` ([Makefile:126-133](https://github.com/ramayac/papyrwm/blob/8b5b0f4/Makefile#L126-L133)) → WP-A.
-- CI installs `xdotool` ([ci.yml:20](https://github.com/ramayac/papyrwm/blob/8b5b0f4/.github/workflows/ci.yml#L20)) but only a dead loop uses it ([main_integration_test.go:121-126](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_integration_test.go#L121-L126)); no Docker job; release job omits `papyrwm-ctl` → WP-T: drop xdotool from CI unless the new tests use it, add a `docker-build` + `docker-test` job, ship `papyrwm-ctl` in the release.
+- CI installs `xdotool` ([ci.yml:20](https://github.com/ramayac/papyrwm/blob/8b5b0f4/.github/workflows/ci.yml#L20)) but only a dead loop uses it ([main_integration_test.go:121-126](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_integration_test.go#L121-L126)); no Docker job; release job omits `papyrwm-ctl` → WP-T: drop xdotool from CI unless the new tests use it, add a `docker-build` + `docker-test` job, ship `papyrwm-ctl` in the release.
 - A bare Xvfb root shows the "X" cursor, which hides the stuck-grab symptom from lessons #23 → WP-A: `xsetroot -cursor_name left_ptr` in the entrypoint (add `xsetroot` to the image).
 
 ---
@@ -479,21 +479,21 @@ Baseline (`go test -cover`, 2026-10-16): root package **23.2 %**, `anim` 100 %. 
 
 | Test | Location | Pins | Owner |
 |---|---|---|---|
-| `TestLoadSessionFocusIdxOutOfBounds` (expects 5, unclamped) | [main_test.go:2790](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L2790) | #30 | WP-G |
-| `TestLoadSessionNegativeFocusIdx` (expects −1) | [main_test.go:2818](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L2818) | #30 | WP-G |
-| `TestLoadSessionWithFile`, `TestLoadSessionPendingOrderPreserved` (raw FocusIdx right after load) | [main_test.go:1181](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L1181), [:2625](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L2625) | #30, #34 | WP-G |
-| `TestPendingRestoredWindowsConsumed` (copies the matching logic inline, cannot fail) | [main_test.go:2335](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L2335) | #34 | WP-G — rewrite to call `manage()` |
-| `TestRemoveWindowClearsFrameState` ("removeWindow leaves Frames alone") | [main_test.go:2016](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L2016) | #18 | WP-G |
-| `TestFindWindowIndexAtWithFrame` (hardcodes strip 646, frame 624, gap 22) | [main_test.go:2196](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L2196) | #41 | WP-H |
-| `TestCameraXCentersFocusedWindow`, `TestCameraXForManyWindows` (centre ignores frame) | [main_test.go:667](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L667), [:804](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L804) | #41 | WP-H |
-| `TestWindowStripWidthMinimized`; minimized hit-area test | [main_test.go:1740](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L1740), [:2238](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L2238) | #41, #43 | WP-H |
-| `TestCameraX`, `TestWindowScreenX`, `TestFindWindowIndexAt`, `TestFindWindowIndexAtBoundaries` (hardcoded 646/329/333) | [main_test.go:636](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L636), [:706](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L706), [:549](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L549), [:782](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L782) | #41 (only if unframed math changes) | WP-H |
-| `TestStripWidth`, `TestComputeWinWidthConsistency`, `TestCycleWidthRecalculatesWinWidth`; 40 uses of `WinWidth` | [main_test.go:619](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L619), [:1813](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L1813), [:1395](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L1395) | #42 | WP-H |
+| `TestLoadSessionFocusIdxOutOfBounds` (expects 5, unclamped) | [main_test.go:2790](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L2790) | #30 | WP-G |
+| `TestLoadSessionNegativeFocusIdx` (expects −1) | [main_test.go:2818](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L2818) | #30 | WP-G |
+| `TestLoadSessionWithFile`, `TestLoadSessionPendingOrderPreserved` (raw FocusIdx right after load) | [main_test.go:1181](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L1181), [:2625](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L2625) | #30, #34 | WP-G |
+| `TestPendingRestoredWindowsConsumed` (copies the matching logic inline, cannot fail) | [main_test.go:2335](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L2335) | #34 | WP-G — rewrite to call `manage()` |
+| `TestRemoveWindowClearsFrameState` ("removeWindow leaves Frames alone") | [main_test.go:2016](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L2016) | #18 | WP-G |
+| `TestFindWindowIndexAtWithFrame` (hardcodes strip 646, frame 624, gap 22) | [main_test.go:2196](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L2196) | #41 | WP-H |
+| `TestCameraXCentersFocusedWindow`, `TestCameraXForManyWindows` (centre ignores frame) | [main_test.go:667](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L667), [:804](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L804) | #41 | WP-H |
+| `TestWindowStripWidthMinimized`; minimized hit-area test | [main_test.go:1740](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L1740), [:2238](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L2238) | #41, #43 | WP-H |
+| `TestCameraX`, `TestWindowScreenX`, `TestFindWindowIndexAt`, `TestFindWindowIndexAtBoundaries` (hardcoded 646/329/333) | [main_test.go:636](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L636), [:706](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L706), [:549](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L549), [:782](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L782) | #41 (only if unframed math changes) | WP-H |
+| `TestStripWidth`, `TestComputeWinWidthConsistency`, `TestCycleWidthRecalculatesWinWidth`; 40 uses of `WinWidth` | [main_test.go:619](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L619), [:1813](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L1813), [:1395](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L1395) | #42 | WP-H |
 | `TestLoadConfigInvalidJSON` (lenient reset) | `main_test.go` | #27 | WP-E — keep for startup, add strict reload test |
-| hex colour tests accepting 3/8 digits | [main_test.go:96](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L96), [:1314-1315](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L1314-L1315) | #46 | WP-E |
+| hex colour tests accepting 3/8 digits | [main_test.go:96](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L96), [:1314-1315](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L1314-L1315) | #46 | WP-E |
 
 ### WP-T — test harness (Wave 2)
-- **Shared helpers** in `testhelpers_test.go`: `withTempHome(t)` via `t.Setenv` (replaces 32 copies of `origHome := os.Getenv("HOME")`), one `newTestWM(t, opts…)` (replaces ~19 inline literals and the 6× `wm.WinWidth = …` lines), and merge `mockExecutor` / `recordingExecutor` ([main_test.go:195-209](https://github.com/ramayac/papyrwm/blob/8b5b0f4/main_test.go#L195-L209)). Fold the 8 `TestRunAutostart*` tests into one table test.
+- **Shared helpers** in `testhelpers_test.go`: `withTempHome(t)` via `t.Setenv` (replaces 32 copies of `origHome := os.Getenv("HOME")`), one `newTestWM(t, opts…)` (replaces ~19 inline literals and the 6× `wm.WinWidth = …` lines), and merge `mockExecutor` / `recordingExecutor` ([main_test.go:195-209](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L195-L209)). Fold the 8 `TestRunAutostart*` tests into one table test.
 - **Integration harness**: `startXvfb` uses `Xvfb -displayfd` instead of fixed displays `:94`–`:99` + `sleep 500ms`; `newIntegrationWM(t)` builds through `newWM` (#1) and calls `wm.internAtoms()` (extracted by WP-C), so `if wm.xAtom != 0` branches run in tests (#23, #25, #26 can fail). Add `runEventLoop(t, wm)` (goroutine `xevent.Main` + cleanup) so integration tests exercise MapRequest/Unmap/Destroy for real.
 - **Fix weak tests**: `TestIntegration_SessionRoundTrip` saves 0 windows (no WM_CLASS) → use `spawnMock`, assert the JSON content. Delete or rewrite: `TestFullscreenStateTracking`, `TestStringsUsage`, `TestAllExportedTypesExist`, `TestVersionVarsExist`, `TestBitmapDataValid`, `TestCloseFocusedWindowWithNilX` (empty body), `TestSaveAndLoadSession` (tests only `encoding/json`), and the 2 `t.Skip` tests.
 - **CI and lint**: #45, #47 (CI part); coverage step prints the root-package % and fails below the previous run's value.

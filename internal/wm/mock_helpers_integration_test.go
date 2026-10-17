@@ -1,7 +1,7 @@
 //go:build integration
 // +build integration
 
-package main
+package wm
 
 import (
 	"fmt"
@@ -28,7 +28,7 @@ var (
 func getMockBinary(t *testing.T) string {
 	mockBinOnce.Do(func() {
 		bin := filepath.Join(os.TempDir(), fmt.Sprintf("papyr-mock-test-%d", os.Getpid()))
-		cmd := exec.Command("go", "build", "-o", bin, "./cmd/papyr-mock")
+		cmd := exec.Command("go", "build", "-o", bin, repoRootPath(t, "cmd", "papyr-mock"))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("failed to build papyr-mock for tests: %v\n%s", err, string(out))
 		}

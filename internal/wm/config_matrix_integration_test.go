@@ -1,7 +1,7 @@
 //go:build integration
 // +build integration
 
-package main
+package wm
 
 import (
 	"os"
@@ -33,7 +33,7 @@ func TestIntegration_ConfigMatrix(t *testing.T) {
 			cfgPath := filepath.Join(t.TempDir(), "config.json")
 			t.Setenv("PAPYRWM_CONFIG_PATH", cfgPath)
 
-			data, err := os.ReadFile(tc.configFile)
+			data, err := os.ReadFile(repoRootPath(t, tc.configFile))
 			if err != nil {
 				t.Fatalf("read matrix config %s: %v", tc.configFile, err)
 			}

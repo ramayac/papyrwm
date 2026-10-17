@@ -1,4 +1,4 @@
-package main
+package wm
 
 import (
 	"encoding/json"
@@ -16,7 +16,7 @@ import (
 // Running papyrwm-ctl --help outputs usage directly to stdout without attempting
 // to connect to any IPC socket.
 func TestIPC_HelpCommand(t *testing.T) {
-	cmd := exec.Command("sh", "./papyrwm-ctl", "--help")
+	cmd := exec.Command("sh", repoRootPath(t, "papyrwm-ctl"), "--help")
 	out, err := cmd.CombinedOutput()
 	// Should exit non-zero (usage exit 1)
 	if err == nil {
