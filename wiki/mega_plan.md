@@ -2,6 +2,7 @@
 
 **Generated:** 2026-08-08 | **Based on:** Full codebase audit
 **Status key:** 🔲 = Planned, 🟡 = In Progress, ✅ = Done
+**Execution source of truth:** [`docker_audit_plan.md`](docker_audit_plan.md)
 
 ---
 
@@ -11,12 +12,11 @@
 |----|------|--------|
 | C1 | Virtual desktops/workspaces (Super+1–Super+0) | 🔲 → [plan](workspaces_plan.md) |
 | C2 | Window rules (pin class→width, class→workspace) | 🔲 → depends on [config](config_and_session_plan.md) |
-| C3 | Configuration hot-reload (IPC reload or SIGHUP) | ✅ → [plan](config_and_session_plan.md) |
+| C3 | Configuration hot-reload (IPC reload or SIGHUP) | ✅ → [plan](config_and_session_plan.md) (audit #27) |
 | C4 | Session restore reliability (race-free FocusIdx) | 🔲 → [plan](config_and_session_plan.md) |
-| C5 | IPC/control socket (papyrwm-ctl) | ✅ → [plan](ipc_plan.md) |
+| C5 | IPC/control socket (papyrwm-ctl) | ✅ → [plan](ipc_plan.md) (audit #4, #38) |
 | C6 | `_NET_WM_WINDOW_TYPE` handling (DOCK, DESKTOP, etc.) | 🔲 |
-| B1 | `_NET_WM_STATE_DEMANDS_ATTENTION` (urgent windows) | 🔲 |
-| A3 | Fix `DBUS_SESSION_BUS_ADDRESS` stripping in `buildSpawnEnv` | ✅ |
+| C7 | Save-set ownership for client windows | ✅ (audit #7) |
 
 ## Phase 2 — Code Quality & Architecture
 
@@ -27,8 +27,9 @@
 | A3 | Fix `buildSpawnEnv` stripping `DBUS_SESSION_BUS_ADDRESS` | ✅ |
 | A4 | Fix `Quit()` blocking `time.Sleep(2s)` — event-driven grace period | ✅ |
 | A5 | Evaluate `context.Context` for goroutine lifecycle | ✅ Deferred — `xDead atomic.Bool` is sufficient |
-| A6 | Replace `Spawn func(...)` with `Executor` interface | ✅ |
+| A6 | Replace `Spawn func(...)` with `Executor` interface | ✅ (audit #1) |
 | A7 | Add `ensureWinWidthMap()` helper to reduce map-init duplication | ✅ |
+| A8 | Mouse binding replay/sync correctness | ✅ (audit #17) |
 
 ## Phase 3 — Protocol Compliance (ICCCM/EWMH)
 
@@ -43,6 +44,8 @@
 | B7 | `_NET_WM_DESKTOP` per-window | 🔲 → depends on [workspaces](workspaces_plan.md) |
 | B8 | Startup Notification Protocol (`_NET_STARTUP_INFO`) | 🔲 |
 | B9 | `_NET_REQUEST_FRAME_EXTENTS` dynamic response | 🔲 |
+| B10 | `_NET_SUPPORTING_WM_CHECK` root hint | ✅ (audit #26) |
+| B11 | `WM_TRANSIENT_FOR` floating dialog behavior | ✅ (audit #15) |
 
 ## Phase 4 — Polish & Delight
 

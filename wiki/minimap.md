@@ -1,4 +1,4 @@
-# Minimap Position Bar
+# Removed v1 design: Minimap Position Bar
 
 **Status:** ❌ Removed (2026-08-02)
 

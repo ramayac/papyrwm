@@ -51,14 +51,11 @@ Phase 3.
 - [x] WP-H focus / EWMH / layout — [x] #23 · [x] #24 · [x] #25 · [x] #26 · [x] #41 · [x] #42 · [x] #43 · [x] pinned tests rewritten · [x] tests · [x] docs
 - [ ] Gate 4 — [x] tests current · [x] docs current · [ ] coverage ≥ 60 % · [x] pushed
 
-**Wave 4.5**
-- [ ] update documentation wiki pages to reflect changes in Waves 3 and 4
-
 **Wave 5**
-- [ ] WP-I docs sweep — every Phase 3 row I item done
+- [x] WP-I docs sweep — every Phase 3 row I item done
 - [ ] Final verification (section below) passed
 - [ ] User checked the noVNC desktop manually
-- [ ] update documentation wiki pages to reflect changes in Waves 5
+- [x] update documentation wiki pages to reflect changes in Waves 5
 - [ ] PR #1 marked ready for review
 
 ---

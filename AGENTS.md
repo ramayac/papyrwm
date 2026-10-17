@@ -18,7 +18,7 @@ There is a `wiki/` folder with design notes, evaluation of Wayland, and other do
 ## Architecture
 
 ```
-main.go                       (~770 lines)
+main.go
 ├── Version var                   (injected via -ldflags at build time)
 ├── PapyrWM struct                (core WM state + FullscreenWin + stipplePixmap)
 ├── main()                        (X connection, event loop, keybinding wiring)
@@ -28,17 +28,17 @@ main.go                       (~770 lines)
 ├── removeWindow                  (slice management + quitting guard)
 └── debugf                        (thread-safe debug logging)
 
-config.go                     (~170 lines)
+config.go
 ├── Config / ConfigColors / ConfigKeys / ConfigMouse types
 ├── DefaultConfig()
 ├── loadConfig() / configDir()
 └── parseHexColour()             (prepends 0xFF alpha for 32-bit visuals)
 
-config_reload.go              (~220 lines)
+config_reload.go
 ├── applyConfig()                 (hot-reload: validate → apply colours/gaps → re-grab keys)
 └── reregisterKeybindings()       (detach + re-attach all grab-based bindings)
 
-frame.go                      (~330 lines)
+frame.go
 ├── Frame struct                 (FrameID, ClientID, Minimized)
 ├── framePattern [8]byte         (checkerboard texture — edit to customise)
 ├── createFrame()                (create frame window, reparent client, wire events, set _NET_FRAME_EXTENTS)
@@ -53,7 +53,7 @@ frame.go                      (~330 lines)
 ├── gcSolid()                    (helper: GC with foreground colour)
 └── toggleMinimize() / frameForIndex()
 
-layout.go                     (~280 lines)
+layout.go
 ├── computeWinWidth / CycleWidth  (cyclic width ratios: 25%→33%→50%→75%)
 ├── ToggleWider                   (deprecated alias for CycleWidth)
 ├── windowWidth / windowStripWidth / ribbonX (per-window dynamic ribbon geometry)
@@ -64,13 +64,13 @@ layout.go                     (~280 lines)
 ├── focusWindow()                  (ICCCM WM_TAKE_FOCUS + WM_STATE compliance)
 └── Relayout()                     (applies positions/borders via X protocol)
 
-session.go                    (~110 lines)
+session.go
 ├── SavedWindow / SessionState types
 ├── SaveSession()              (saves WM_CLASS + exec + width ratios)
 ├── LoadSession()              (restores via WM_CLASS matching with bounds-checked FocusIdx)
-└── resolveExec()              (_NET_WM_PID → /proc/PID/cmdline fallback)
+└── resolveExec()              (_NET_WM_PID → /proc/PID/comm fallback)
 
-ipc.go                        (~190 lines)
+ipc.go
 ├── IPCServer struct             (Unix socket listener + accept loop)
 ├── StartIPC() / Stop()          (lifecycle — remove stale socket, chmod 0600)
 ├── dispatch()                   (routes read-only vs mutating commands)
@@ -79,23 +79,23 @@ ipc.go                        (~190 lines)
 ├── postIPCCommand()             (packs command into PAPYRWM_IPC_COMMAND ClientMessage)
 └── marshalResp()                (JSON response encoding)
 
-wm_animation.go               (~120 lines)
+wm_animation.go
 ├── postAnimTick()               (ClientMessage back to main thread)
 ├── animateTo()                  (spawns background goroutine, EaseOutCubic tween)
 └── swapWindows / slideWindowLeft / slideWindowRight
 
-wm_fullscreen.go              (~80 lines)
+wm_fullscreen.go
 ├── handleNetWMState()           (_NET_WM_STATE_ADD/REMOVE/TOGGLE dispatch)
 └── setFullscreen()              (hide/show other windows on toggle)
 
-wm_lifecycle.go               (~170 lines)
+wm_lifecycle.go
 ├── CloseFocusedWindow()         (sends WM_DELETE_WINDOW)
 ├── sendDeleteWindow()           (WM_PROTOCOLS check → graceful or KillClient)
 ├── ensureWMDeleteWindow()       (adds WM_DELETE_WINDOW to WM_PROTOCOLS)
 ├── Quit()                       (async grace period — AfterFunc 2s timer)
 └── ClearSession()               (close all, delete session.json, reset)
 
-wm_spawn.go                   (~70 lines)
+wm_spawn.go
 ├── Executor interface           (Exec method — mockable for tests)
 ├── OSExecutor                   (real exec.Command with cleaned env)
 ├── buildSpawnEnv()              (strips WAYLAND/DISPLAY leaks, preserves DBUS)
@@ -122,7 +122,7 @@ anim/
 | Config as JSON | `~/.config/papyrwm/config.json` — gap, borders, colors, keybindings, terminals, runners, animation |
 | Session persistence | `~/.config/papyrwm/session.json` — WM_CLASS + exec + width ratios, restored via WM_CLASS matching |
 | Autostart | `~/.config/papyrwm/autostart` — one command per line, `#` comments |
-| Environment sanitization | `buildSpawnEnv()` strips DISPLAY, WAYLAND_DISPLAY, D-Bus to prevent leaks |
+| Environment sanitization | `buildSpawnEnv()` strips DISPLAY/WAYLAND vars while preserving DBus variables |
 | No external runner | Uses `dmenu_run` / `rofi` / `wofi` — configurable via `runners` list, follows Unix philosophy |
 | Fullscreen support | `_NET_WM_STATE_FULLSCREEN` toggling with hide/show of other windows |
 
@@ -130,40 +130,52 @@ anim/
 
 ```
 PapyrWM/
-├── main.go                       # Core WM (~550 lines)
-├── config.go                     # Config types & loading (~170 lines)
-├── layout.go                     # Layout math & Relayout (~280 lines)
-├── frame.go                      # Frame decorations (~330 lines)
-├── session.go                    # Session persistence (~110 lines)
-├── main_test.go                  # Unit tests
-├── main_integration_test.go      # Xvfb integration tests (3 tests)
+├── main.go
+├── config.go
+├── config_reload.go
+├── layout.go
+├── frame.go
+├── session.go
+├── ipc.go
+├── wm_animation.go
+├── wm_fullscreen.go
+├── wm_lifecycle.go
+├── wm_spawn.go
+├── main_test.go
+├── main_integration_test.go
+├── ipc_test.go
+├── session_test.go
+├── wm_lifecycle_test.go
+├── cmd/
+│   └── papyr-mock/
 ├── anim/
-│   ├── anim.go                   # Tween engine (~117 lines)
-│   └── anim_test.go              # Tween tests (9 tests)
-├── .github/
-│   └── workflows/
-│       └── ci.yml                # CI/CD pipeline
-├── Makefile                      # Build, test, dev, coverage targets
-├── go.mod / go.sum               # Go module
-├── LICENSE                       # MIT License
-├── CHANGELOG.md                  # Links to wiki for detailed history
-├── wiki/
-│   ├── colors.md                 # Colour config reference
-│   ├── cursor.md                 # Mouse cursor documentation
-│   ├── cyclic-width.md           # Cyclic width ratios feature doc
-│   ├── dependencies.md           # Dependency reference
-│   ├── fixplan.md                # Enhancement & fix plan
-│   ├── frame-decorations.md      # Frame system: reparenting, buttons, checkerboard
-│   ├── keyboard-mappings.md      # Keybinding & mouse reference
-│   ├── lessons.md                # Bugs discovered, root causes, fixes
-│   ├── margins.md                # Gap & border documentation
-│   ├── minimap.md                # ❌ Removed feature (historical)
-│   ├── original-idea.md          # Original design document
-│   ├── paperwm-concepts.md       # PaperWM concept evaluation
-│   └── wontdo.md                 # Why not Wayland
-├── plan.md                       # Original design document
-├── AGENTS.md                     # This file
-└── README.md                     # User-facing documentation
+│   ├── anim.go
+│   └── anim_test.go
+├── .github/workflows/ci.yml
+├── Makefile
+├── go.mod / go.sum
+├── CHANGELOG.md
+├── README.md
+└── wiki/
+    ├── colors.md
+    ├── config_and_session_plan.md
+    ├── cursor.md
+    ├── cyclic-width.md
+    ├── dependencies.md
+    ├── docker.md
+    ├── docker_audit_plan.md
+    ├── fixplan.md
+    ├── frame-decorations.md
+    ├── ipc_plan.md
+    ├── keyboard-mappings.md
+    ├── lessons.md
+    ├── margins.md
+    ├── mega_plan.md
+    ├── minimap.md
+    ├── original-idea.md
+    ├── paperwm-concepts.md
+    ├── wontdo.md
+    └── workspaces_plan.md
 ```
 
 ## Build & development commands
@@ -206,7 +218,7 @@ sudo make uninstall     # Remove installation
 
 1. Add the key string to `ConfigKeys` in `config.go`
 2. Add a default in `DefaultConfig()` in `config.go`
-3. Wire the `keybind.KeyPressFun(...)` handler in `main()`
+3. Register the binding in `registerBindings()` (`config_reload.go`)
 4. Update the keybinding table in `README.md`
 
 ### Adding a new width ratio
@@ -256,7 +268,7 @@ for range tw.C {
 
 ### Adding a new layout mode
 
-1. Modify `stripWidth()`, `cameraX()`, `windowScreenX()` in `layout.go`
+1. Modify `windowStripWidth()`, `ribbonX()`, and related geometry helpers in `layout.go`
 2. These are pure math — add tests in `main_test.go` first
 3. Update `Relayout()` if window geometry changes
 
@@ -277,7 +289,7 @@ for range tw.C {
 
 - **Pure functions** (config, layout math, navigation logic) → 100% unit tested
 - **X-dependent code** (Relayout, SaveSession, setupRootBackground) → Xvfb integration tests
-- **Event loop** (main) → manual testing via `make dev` with Xephyr or Docker desktop
+- **Event loop** (main) → integration-tested in Xvfb, plus manual checks via `make dev`
 - **Animation** → unit tested in `anim/` package, visually verified in Xephyr / Docker
 - **Visual & test clients** → [`papyr-mock`](wiki/docker.md#test-windows-papyr-mock) for distinguishable windows and `assertRibbonOrder` for geometric & color verification
 
