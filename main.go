@@ -447,7 +447,9 @@ func main() {
 	// Save session
 	keybind.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: SaveSession (%s)", cfg.Keys.SaveSession)
-		wm.SaveSession()
+		if err := wm.SaveSession(); err != nil {
+			log.Printf("SaveSession FAILED: %v", err)
+		}
 	}).Connect(X, root.Id, cfg.Keys.SaveSession, true)
 
 	// Quit PapyrWM
@@ -669,7 +671,9 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 			cmdErr = err
 		}
 	case "save-session":
-		wm.SaveSession()
+		if err := wm.SaveSession(); err != nil {
+			cmdErr = err
+		}
 	case "clear-session":
 		wm.ClearSession()
 	default:
@@ -901,4 +905,3 @@ func (wm *PapyrWM) internAtoms() {
 	wm.animTickAtom = internAtom(X, "PAPYRWM_ANIM_TICK")
 	wm.ipcCommandAtom = internAtom(X, "PAPYRWM_IPC_COMMAND")
 }
-

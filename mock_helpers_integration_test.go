@@ -225,8 +225,7 @@ func assertRibbonOrder(t *testing.T, X *xgbutil.XUtil, expectedNames ...string) 
 }
 
 func TestIntegration_MockRibbonOrder(t *testing.T) {
-	display := ":93"
-	cleanup := startXvfb(t, display)
+	display, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConnDisplay(display)

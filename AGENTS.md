@@ -68,7 +68,7 @@ session.go                    (~110 lines)
 ├── SavedWindow / SessionState types
 ├── SaveSession()              (saves WM_CLASS + exec + width ratios)
 ├── LoadSession()              (restores via WM_CLASS matching with bounds-checked FocusIdx)
-└── resolveExec()              (_NET_WM_PID → /proc/PID/comm fallback)
+└── resolveExec()              (_NET_WM_PID → /proc/PID/cmdline fallback)
 
 ipc.go                        (~190 lines)
 ├── IPCServer struct             (Unix socket listener + accept loop)
@@ -184,7 +184,7 @@ make race               # Run tests with Go data race detector
 make verify             # Verify go.mod integrity
 make coverage           # Unit test coverage report
 make cover-html         # Open coverage in browser
-make test-integration   # Xvfb integration tests (needs xvfb + xdotool)
+make test-integration   # Xvfb integration tests (needs xvfb)
 make cover-integration  # Combined unit + integration coverage
 
 # Docker desktop & test environment
@@ -289,7 +289,7 @@ make test          # All unit tests pass without an X server
 ### Running integration tests
 
 ```bash
-sudo apt install xvfb xdotool
+sudo apt install xvfb
 make cover-integration
 ```
 

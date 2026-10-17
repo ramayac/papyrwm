@@ -17,7 +17,7 @@ jobs:
           go-version: "1.26"
 
       - name: Install test dependencies
-        run: sudo apt-get update && sudo apt-get install -y xvfb xdotool
+        run: sudo apt-get update && sudo apt-get install -y xvfb
 
       - name: Verify module integrity
         run: go mod verify
@@ -42,12 +42,21 @@ jobs:
 
       - uses: golangci/golangci-lint-action@v6
         with:
-          version: latest
+          version: v2.15.0
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker images
+        run: make docker-build
+      - name: Run tests and lint in Docker
+        run: make docker-test
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    needs: [test, lint]
+    needs: [test, lint, docker]
     steps:
       - uses: actions/checkout@v4
 
@@ -73,5 +82,7 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: bin/papyrwm
+          files: |
+            bin/papyrwm
+            papyrwm-ctl
           generate_release_notes: true

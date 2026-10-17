@@ -161,7 +161,9 @@ func (wm *PapyrWM) reregisterKeybindings() {
 
 	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("Key: SaveSession (%s)", cfg.Keys.SaveSession)
-		wm.SaveSession()
+		if err := wm.SaveSession(); err != nil {
+			log.Printf("SaveSession FAILED: %v", err)
+		}
 	}).Connect(wm.X, root, cfg.Keys.SaveSession, true)
 
 	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {

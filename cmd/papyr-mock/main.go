@@ -178,7 +178,7 @@ func main() {
 	r := (val >> 16) & 0xff
 	g := (val >> 8) & 0xff
 	b := val & 0xff
-	if (r*299 + g*587 + b*114) / 1000 < 128 {
+	if (r*299+g*587+b*114)/1000 < 128 {
 		textColor = 0xffffff
 	}
 	if depth == 32 {
