@@ -198,6 +198,8 @@ make verify             # Verify go.mod integrity
 make coverage           # Unit test coverage report
 make cover-html         # Open coverage in browser
 make test-integration   # Xvfb integration tests (needs xvfb)
+make test-matrix        # Config matrix integration tests
+make test-matrix-artifacts # Matrix tests + screenshot artifacts
 make cover-integration  # Combined unit + integration coverage
 
 # Docker desktop & test environment
@@ -309,6 +311,7 @@ make cover-integration
 ## Configuration reference
 
 See `README.md` for the full config.json schema with defaults.
+Use `PAPYRWM_CONFIG_PATH` to override the config file path for controlled test runs.
 
 ## Known limitations
 

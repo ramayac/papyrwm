@@ -3,7 +3,7 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration test-matrix test-matrix-artifacts cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
@@ -79,6 +79,14 @@ cover-html: coverage
 test-integration:
 	@echo "==> Running integration tests (requires Xvfb + xdotool)..."
 	go test -v -count=1 -tags=integration -timeout=60s ./...
+
+test-matrix:
+	@echo "==> Running config matrix integration tests..."
+	go test -v -count=1 -tags=integration -run TestIntegration_ConfigMatrix -timeout=60s ./...
+
+test-matrix-artifacts:
+	@echo "==> Running config matrix integration tests with screenshot artifacts..."
+	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run TestIntegration_ConfigMatrix -timeout=60s ./...
 
 cover-integration:
 	@echo "==> Running all tests with coverage (unit + integration)..."

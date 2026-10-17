@@ -58,6 +58,12 @@ Phase 3.
 - [x] update documentation wiki pages to reflect changes in Waves 5
 - [ ] PR #1 marked ready for review
 
+**Wave 5.1**
+- [x] automated config-matrix integration tests (`make test-matrix`)
+- [x] screenshot artifacts for integration runs (`make test-matrix-artifacts`)
+- [x] CI screenshot artifact upload wiring
+- [x] configurable config path for CLI-driven matrix scenarios (`PAPYRWM_CONFIG_PATH`)
+
 ---
 
 ## Phase 0 — Docker images (first, used to verify everything else)
