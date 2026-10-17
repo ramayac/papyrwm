@@ -23,12 +23,12 @@ func (wm *PapyrWM) handleNetWMState(e xevent.ClientMessageEvent) {
 
 	toggleWin := e.Window
 
-	switch {
-	case action == 1: // _NET_WM_STATE_ADD
+	switch action {
+	case 1: // _NET_WM_STATE_ADD
 		wm.setFullscreen(toggleWin, true)
-	case action == 0: // _NET_WM_STATE_REMOVE
+	case 0: // _NET_WM_STATE_REMOVE
 		wm.setFullscreen(toggleWin, false)
-	case action == 2: // _NET_WM_STATE_TOGGLE
+	case 2: // _NET_WM_STATE_TOGGLE
 		wm.setFullscreen(toggleWin, toggleWin != wm.FullscreenWin)
 	}
 }

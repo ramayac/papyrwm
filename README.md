@@ -214,7 +214,7 @@ see [`wiki/docker.md`](wiki/docker.md). Run `make docker-build && make docker-ru
 
 ```bash
 # Requirements
-sudo apt install xserver-xephyr xvfb xdotool dmenu
+sudo apt install xserver-xephyr xvfb dmenu gcc
 
 # Build & test in Xephyr
 make dev
@@ -222,10 +222,14 @@ make dev
 # Run unit tests (no X needed)
 make test
 
+# Run race detector (requires cgo toolchain, e.g. gcc)
+make race
+
 # Run integration tests (needs Xvfb)
 make test-integration
 
-# Coverage report
+# Coverage reports
+make coverage
 make cover-integration
 make cover-html
 ```
@@ -252,11 +256,12 @@ PapyrWM/
 
 ## Requirements
 
-- **Go** 1.24+
+- **Go** 1.26+
 - **X11** server (Xorg or Xephyr for testing)
 - **Optional:** `dmenu`, `rofi`, or `wofi` for application runner
 - **Optional:** `feh` (or `nitrogen`/`hsetroot`) for wallpaper
-- **Optional:** `Xvfb` + `xdotool` for integration tests
+- **Optional:** `Xvfb` for integration tests
+- **Optional:** `gcc`/cgo toolchain for `go test -race`
 
 ## Why X11 and not Wayland?
 

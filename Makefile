@@ -138,7 +138,7 @@ docker-run-vnc:
 docker-test:
 	@echo "==> Running tests in Docker container..."
 	docker build --target test -t papyrwm:test .
-	docker run --rm -v $(CURDIR):/src -w /src papyrwm:test sh -c "go test -v -count=1 ./... && go test -v -count=1 -tags=integration ./..."
+	docker run --rm -v $(CURDIR):/src -w /src papyrwm:test sh -c "go test -v -count=1 ./... && go test -v -count=1 -tags=integration ./... && golangci-lint run"
 
 # ----------------------------------------------------------------------
 # Housekeeping

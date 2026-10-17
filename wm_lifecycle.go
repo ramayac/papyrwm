@@ -107,12 +107,19 @@ func (wm *PapyrWM) ensureWMDeleteWindow(winID xproto.Window) {
 // during the grace period, so windows that close promptly don't leave stale
 // state. The quitting flag suppresses Relayout/animation during shutdown.
 func (wm *PapyrWM) Quit() {
+	if wm.quitting {
+		wm.debugf("Quit: already in progress")
+		return
+	}
+	wm.quitting = true
 	wm.debugf("Quit: saving session then shutting down")
 	// Clear fullscreen state first so all windows are remapped before close.
 	if wm.FullscreenWin != 0 {
 		wm.setFullscreen(wm.FullscreenWin, false)
 	}
-	wm.SaveSession()
+	if err := wm.SaveSession(); err != nil {
+		log.Printf("SaveSession FAILED during quit: %v", err)
+	}
 	log.Println("Quitting PapyrWM...")
 
 	// Stop the IPC server — no new control connections accepted.
@@ -121,13 +128,19 @@ func (wm *PapyrWM) Quit() {
 		wm.ipcServer.Stop(ipcPath)
 	}
 
-	// Enter quitting mode — suppresses Relayout in removeWindow.
-	wm.quitting = true
-
 	// Close all managed windows gracefully.
 	wm.debugf("Quit: closing %d windows", len(wm.Windows))
 	for _, winID := range wm.Windows {
 		wm.sendDeleteWindow(winID)
+	}
+
+	if len(wm.Windows) == 0 {
+		wm.debugf("Quit: no windows, closing X connection now")
+		wm.xDead.Store(true)
+		if wm.X != nil {
+			wm.X.Conn().Close()
+		}
+		return
 	}
 
 	// Schedule forced shutdown after grace period.
@@ -136,10 +149,10 @@ func (wm *PapyrWM) Quit() {
 	time.AfterFunc(2*time.Second, func() {
 		wm.debugf("Quit: grace period expired — force shutdown")
 		wm.xDead.Store(true)
-		xproto.KillClient(wm.X.Conn(), uint32(wm.X.RootWin()))
-		wm.X.Conn().Close()
-		wm.debugf("Quit: exiting")
-		os.Exit(0)
+		if wm.X != nil {
+			wm.X.Conn().Close()
+		}
+		wm.debugf("Quit: connection closed")
 	})
 }
 
@@ -152,7 +165,7 @@ func (wm *PapyrWM) ClearSession() {
 	for _, winID := range wm.Windows {
 		wm.sendDeleteWindow(winID)
 	}
-	wm.Windows = nil
+	wm.FullscreenWin = 0
 	wm.FocusIdx = 0
 	// Reset per-window ratio tracking so stale entries don't accumulate.
 	wm.winWidthRatioIdx = make(map[xproto.Window]int)

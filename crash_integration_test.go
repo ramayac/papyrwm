@@ -16,8 +16,7 @@ import (
 // Windows reparented into frames are added to the save-set so that if the WM
 // exits/crashes, the X server restores them with parent == root rather than destroying them.
 func TestIntegration_SaveSetOnWMExit(t *testing.T) {
-	display := ":92"
-	cleanup := startXvfb(t, display)
+	display, cleanup := startXvfb(t)
 	defer cleanup()
 
 	// Client connection
@@ -72,8 +71,7 @@ func TestIntegration_SaveSetOnWMExit(t *testing.T) {
 // 32-bit (ARGB) clients have their frames created with CwBorderPixel so CreateWindow
 // does not fail with BadMatch.
 func TestIntegration_ARGB32BitFrame(t *testing.T) {
-	display := ":91"
-	cleanup := startXvfb(t, display)
+	display, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConnDisplay(display)

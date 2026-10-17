@@ -1,6 +1,6 @@
 # Configuration Hot-Reload & Session Reliability Plan
 
-**Status:** 🔲 Planned | **Target:** Phase 1 (gold release) | **Date:** 2026-08-08
+**Status:** 🟡 In progress (Part 1 implemented; session reliability partially implemented) | **Date:** 2026-08-08
 
 ---
 
@@ -147,6 +147,12 @@ breaking a running session.
    mapped, `wm.Windows` may be shorter or in a different order.
 3. **Duplicate class ambiguity.** Two windows with the same WM_CLASS
    (e.g., two `konsole` instances) can't be distinguished at map time.
+
+### Implemented reliability fixes (2026-10-16)
+
+- Session writes are now atomic (`session.json.tmp` + `rename`) to prevent partial/truncated files on crash or power loss.
+- `resolveExec()` now prefers `/proc/<pid>/cmdline` (full argv, quoted when needed) and falls back to `/proc/<pid>/comm`.
+- Invalid persisted `width_ratio_idx` values are sanitized during `LoadSession()` to avoid out-of-range panics during restore.
 
 ### Design
 

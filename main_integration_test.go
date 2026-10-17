@@ -4,9 +4,11 @@
 package main
 
 import (
+	"bufio"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,30 +22,39 @@ import (
 // Run with: make test-integration
 // ---------------------------------------------------------------------------
 
-// startXvfb launches a virtual X server on the given display.
-func startXvfb(t *testing.T, display string) func() {
+// startXvfb launches a virtual X server using -displayfd and returns
+// the allocated display (e.g. ":1") and cleanup function.
+func startXvfb(t *testing.T) (string, func()) {
 	t.Helper()
-	cmd := exec.Command("Xvfb", display, "-ac", "-screen", "0", "1280x720x24")
-	cmd.Env = append(os.Environ(), "DISPLAY="+display)
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("failed to start Xvfb on %s: %v", display, err)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("failed to create displayfd pipe: %v", err)
 	}
-	// Wait for Xvfb to be ready.
-	time.Sleep(500 * time.Millisecond)
+	cmd := exec.Command("Xvfb", "-displayfd", "3", "-ac", "-screen", "0", "1280x720x24")
+	cmd.ExtraFiles = []*os.File{w}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("failed to start Xvfb: %v", err)
+	}
+	_ = w.Close()
+	scanner := bufio.NewScanner(r)
+	if !scanner.Scan() {
+		t.Fatalf("failed to read Xvfb displayfd output")
+	}
+	display := ":" + strings.TrimSpace(scanner.Text())
+	_ = r.Close()
 
 	origDisplay := os.Getenv("DISPLAY")
 	os.Setenv("DISPLAY", display)
 
-	return func() {
+	return display, func() {
 		os.Setenv("DISPLAY", origDisplay)
-		cmd.Process.Kill()
-		cmd.Wait()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
 	}
 }
 
 func TestIntegration_WMStartsAndStops(t *testing.T) {
-	display := ":99"
-	cleanup := startXvfb(t, display)
+	display, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -92,8 +103,7 @@ func TestIntegration_WMStartsAndStops(t *testing.T) {
 }
 
 func TestIntegration_SessionRoundTrip(t *testing.T) {
-	display := ":98"
-	cleanup := startXvfb(t, display)
+	_, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -102,12 +112,7 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	// Save original HOME.
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
+	withTempHome(t)
 
 	wm := &PapyrWM{
 		X:            X,
@@ -117,14 +122,6 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 		Exec:         mockExecutor{},
 	}
 	wm.WinWidth = (wm.ScreenWidth / 2) - (wm.Cfg.Gap * 2)
-
-	// Create two windows using xdotool (simple X clients).
-	for i := 0; i < 2; i++ {
-		cmd := exec.Command("xdotool", "search", "--onlyvisible", "--class", ".")
-		// xdotool may not find anything — that's OK for this test.
-		// We'll create windows directly via X.
-		_ = cmd
-	}
 
 	// Directly create X windows.
 	win1, _ := xwindow.Create(X, X.RootWin())
@@ -136,7 +133,9 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 	wm.FocusIdx = 0
 
 	// Test SaveSession.
-	wm.SaveSession()
+	if err := wm.SaveSession(); err != nil {
+		t.Fatalf("SaveSession failed: %v", err)
+	}
 
 	// Verify session file was created.
 	sessionPath := filepath.Join(configDir(), "session.json")
@@ -157,8 +156,7 @@ func TestIntegration_SessionRoundTrip(t *testing.T) {
 }
 
 func TestIntegration_RelayoutWithWindows(t *testing.T) {
-	display := ":97"
-	cleanup := startXvfb(t, display)
+	_, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -236,8 +234,7 @@ func TestIntegration_RelayoutWithWindows(t *testing.T) {
 }
 
 func TestIntegration_MultiWindowPanning(t *testing.T) {
-	display := ":96"
-	cleanup := startXvfb(t, display)
+	_, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -296,8 +293,7 @@ func TestIntegration_MultiWindowPanning(t *testing.T) {
 }
 
 func TestIntegration_FrameCreation(t *testing.T) {
-	display := ":95"
-	cleanup := startXvfb(t, display)
+	_, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
@@ -363,8 +359,7 @@ func TestIntegration_FrameCreation(t *testing.T) {
 }
 
 func TestIntegration_FrameResize(t *testing.T) {
-	display := ":94"
-	cleanup := startXvfb(t, display)
+	_, cleanup := startXvfb(t)
 	defer cleanup()
 
 	X, err := xgbutil.NewConn()
