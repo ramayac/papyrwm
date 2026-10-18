@@ -1,3 +1,10 @@
+---
+status: current
+description: "All keyboard and mouse bindings and frame control activation."
+created: 2026-08-02
+updated: 2026-10-17
+tags: [keybindings, mouse]
+---
 # Keyboard & Mouse Mappings
 
 **Feature:** All keybindings and mouse bindings  

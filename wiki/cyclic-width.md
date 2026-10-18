@@ -1,3 +1,10 @@
+---
+status: current
+description: "PaperWM-style cyclic window width ratios and per-window ratio mapping."
+created: 2026-08-02
+updated: 2026-10-17
+tags: [layout, width]
+---
 # Cyclic Width Ratios
 
 **Feature:** PaperWM-style cyclic window width cycling  

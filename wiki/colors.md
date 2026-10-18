@@ -1,3 +1,10 @@
+---
+status: current
+description: "Colour roles, JSON theme files, override precedence and theme previews."
+created: 2026-08-02
+updated: 2026-10-17
+tags: [themes, colors]
+---
 # Colors
 
 **Feature:** Colour configuration via JSON theme files  

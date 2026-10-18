@@ -1,3 +1,10 @@
+---
+status: current
+description: "Unix-socket IPC and papyrwm-ctl commands (implemented v1)."
+created: 2026-08-08
+updated: 2026-10-16
+tags: [ipc, papyrwm-ctl]
+---
 # IPC / Control Socket Plan
 
 **Status:** ✅ Implemented v1 | **Date:** 2026-10-16

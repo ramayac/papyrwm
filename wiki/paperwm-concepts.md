@@ -1,3 +1,10 @@
+---
+status: legacy
+description: "Evaluation of PaperWM design concepts and which PapyrWM adopts."
+created: 2026-08-02
+updated: 2026-10-17
+tags: [concepts, historical]
+---
 # PapyrWM ↔ PaperWM: Concept Evaluation & Implementation Plan
 
 *Evaluated 2026-08-02*

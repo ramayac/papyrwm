@@ -1,3 +1,10 @@
+---
+status: legacy
+description: "Historical v0 prompt and early scaffold used to bootstrap PapyrWM."
+created: 2026-08-02
+updated: 2026-10-16
+tags: [historical]
+---
 # Original Idea (Historical v0 Prompt)
 
 This page preserves the initial prompt and early scaffold used to bootstrap PapyrWM.
