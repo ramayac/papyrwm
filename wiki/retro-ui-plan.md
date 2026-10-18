@@ -1,5 +1,5 @@
 ---
-status: current
+status: done
 description: "Implemented retro UI plan: Windows 3.11 default, Window Maker and papyr themes, JSON theme files and configurable button placement."
 created: 2026-10-17
 updated: 2026-10-17
