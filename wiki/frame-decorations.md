@@ -1,3 +1,10 @@
+---
+status: current
+description: "Frame geometry, controls, button placement and rendering for the win31, windowmaker and papyr themes."
+created: 2026-08-08
+updated: 2026-10-17
+tags: [themes, frames, ui]
+---
 # Frame decorations
 
 PapyrWM is a reparenting WM: each client lives in one decorative X11 frame.

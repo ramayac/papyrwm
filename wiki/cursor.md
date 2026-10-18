@@ -1,3 +1,10 @@
+---
+status: current
+description: "Mouse cursor behaviour: PapyrWM inherits X11 defaults; optional user setup."
+created: 2026-08-02
+updated: 2026-10-17
+tags: [cursor, x11]
+---
 # Mouse Cursor
 
 **Feature:** X11 cursor behaviour  

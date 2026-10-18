@@ -1,3 +1,10 @@
+---
+status: current
+description: "Runtime, build and test dependencies of PapyrWM."
+created: 2026-08-02
+updated: 2026-10-17
+tags: [dependencies, build]
+---
 # Dependencies
 
 **Documented:** 2026-08-02
