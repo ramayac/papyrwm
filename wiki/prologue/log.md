@@ -7,6 +7,14 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-10-18] plan | TrueType rendering for a future branch
+
+- Added a planned design for pure-Go antialiased picker/caption fonts, bundled
+  font licensing, configuration precedence and transactional reload.
+- Included API sketches, X11 upload constraints, enabled/disabled tests,
+  screenshot validation, references and implementation documentation checklist.
+- No runtime code, font dependency or current rendering behavior changed.
+
 ## [2026-10-18] themes | add Dark+-inspired palette and verify discovery
 
 - Added [dark-plus.json](../../theme/dark-plus.json), using win31 geometry
