@@ -58,6 +58,16 @@ type themePalette struct {
 	TitleActive, TitleInactive, TextActive, TextInactive uint32
 }
 
+// Decoration styles (renderer + geometry family) a theme file can select.
+const (
+	stylePapyr       = "papyr"
+	styleWin31       = "win31"
+	styleWindowMaker = "windowmaker"
+)
+
+// defaultThemeName is used when appearance.theme is omitted.
+const defaultThemeName = styleWin31
+
 type frameExtents struct{ Left, Right, Top, Bottom int }
 type Theme struct {
 	Name          string
@@ -84,7 +94,7 @@ var buttonActionNames = map[string]frameAction{
 }
 
 func defaultButtons(style string) *ConfigButtons {
-	if style == "windowmaker" {
+	if style == styleWindowMaker {
 		return &ConfigButtons{TitleLeft: []string{"collapse", "left"}, TitleRight: []string{"right", "close"}}
 	}
 	return &ConfigButtons{TitleLeft: []string{"collapse"}, TitleRight: []string{"close"}, BottomLeft: []string{"left"}, BottomRight: []string{"right"}}
@@ -146,11 +156,10 @@ var userThemeDir = func() string {
 	if p := os.Getenv("PAPYRWM_CONFIG_PATH"); p != "" {
 		return filepath.Join(filepath.Dir(p), "theme")
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return ""
+	if d := userConfigDir(); d != "" {
+		return filepath.Join(d, "theme")
 	}
-	return filepath.Join(home, ".config", "papyrwm", "theme")
+	return ""
 }
 
 func decodeThemeFile(data []byte) (themeFile, error) {
@@ -261,7 +270,7 @@ func mustBuiltinTheme(name string) Theme {
 func resolveThemeWith(cfg Config, load func(string) (themeFile, error)) (Theme, error) {
 	name := cfg.Appearance.Theme
 	if name == "" {
-		name = "win31"
+		name = defaultThemeName
 	}
 	tf, err := load(name)
 	if err != nil {
@@ -283,14 +292,14 @@ func resolveThemeWith(cfg Config, load func(string) (themeFile, error)) (Theme, 
 		height = cfg.Appearance.TitlebarHeight
 	}
 	switch tf.Style {
-	case "papyr":
+	case stylePapyr:
 		t.Extents = frameExtents{8, 8, 8, 8}
 		if height != nil && *height != 0 {
 			return Theme{}, fmt.Errorf("appearance.titlebar_height must be 0 for papyr")
 		}
-	case "win31", "windowmaker":
+	case styleWin31, styleWindowMaker:
 		t.CaptionHeight = 22
-		if tf.Style == "windowmaker" {
+		if tf.Style == styleWindowMaker {
 			t.CaptionHeight = 20
 		}
 		if height != nil {
@@ -301,7 +310,7 @@ func resolveThemeWith(cfg Config, load func(string) (themeFile, error)) (Theme, 
 		}
 		c := t.CaptionHeight
 		// The bottom bar only grows to caption height when it holds controls.
-		if tf.Style == "windowmaker" {
+		if tf.Style == styleWindowMaker {
 			t.Extents = frameExtents{1, 1, c + 2, wmResizebarHeight}
 			if t.Buttons.hasBottom() {
 				t.Extents.Bottom = c + 2
@@ -383,9 +392,9 @@ type decorationLayout struct {
 
 func (t Theme) minWidth() int {
 	switch t.Style {
-	case "papyr":
+	case stylePapyr:
 		return 32
-	case "windowmaker":
+	case styleWindowMaker:
 		// The widest button row, its spacing and the side outlines; no title space.
 		return max(t.Extents.Left+t.Extents.Right+1, 4+t.Buttons.widestRow()*(t.CaptionHeight-2))
 	}
@@ -403,9 +412,9 @@ func (t Theme) layout(w, h int, minimized bool) decorationLayout {
 	// Per-style button size, pitch, row origins and first left/right slots.
 	var size, step, xl, xr, top, bottom int
 	switch t.Style {
-	case "papyr":
+	case stylePapyr:
 		size, step, xl, xr, top, bottom = buttonSize, buttonSize, 0, w-buttonSize, 0, h-buttonSize
-	case "windowmaker":
+	case styleWindowMaker:
 		// [min][<]  centered title  [>][x] by default.
 		size = c - 4
 		step, xl, xr, top, bottom = size+2, 3, w-3-size, 3, h-c+1

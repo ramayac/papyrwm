@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Removed duplicated code: one mock colour table (`internal/mockcolors`),
+  theme style constants, a shared config-dir helper, table-driven key/mouse
+  bindings, one root ClientMessage dispatcher, shared screenshot/pixel test
+  helpers, and table-driven scroll/slide/autostart/four-window tests.
+  Mock indigo/violet windows now render in colour instead of grey.
+- **Fixed uneven vertical margins:** framed windows no longer subtract the
+  unused `border_width` from their height (bottom margin was `gap + 2×border`).
+  Unframed fallback windows no longer subtract theme extents they don't draw.
+  Top and bottom margins now both equal `gap` (default win31 client height
+  630 → 636px).
+- Integration screenshots/panoramas write a same-name `.json` layout sidecar
+  (window order, expected vs actual geometry, margins, gaps, warnings).
 - Added the Window Maker-inspired `windowmaker` theme: black focused title bar
   with centered title, raised title-bar buttons (□ ◄ ► ✕), 1px outline and a
   bottom resize bar with grips on a `#505075` desktop.

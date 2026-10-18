@@ -39,8 +39,7 @@ func pickerTestWM(t *testing.T) (*PapyrWM, *xgbutil.XUtil) {
 	}
 	cfg := DefaultConfig()
 	cfg.AnimationDurationMs = 0
-	wm := newWM(X, cfg, 1280, 720)
-	wm.internAtoms()
+	wm := newIntegrationWMWith(X, cfg)
 	wm.initStipple()
 	wm.setupRootBackground()
 	wm.registerBindings()
@@ -159,15 +158,15 @@ func TestIntegration_ThemePicker(t *testing.T) {
 		assertThemeExtents(t, wm, frame)
 		pickerAssertTop(t, wm)
 		// Check the popup paints using the live palette, not stale or hard-coded colours.
-		pixel := themePixel(t, wm.X, &Frame{FrameID: p.window}, 8, 8) & 0xffffff
+		pixel := rgb(pixelAt(t, wm.X, xproto.Drawable(p.window), 8, 8))
 		if pixel != wm.Theme.Palette.TitleActive&0xffffff {
 			t.Fatalf("picker palette stale: %x", pixel)
 		}
-		if pixel := themePixel(t, wm.X, &Frame{FrameID: wm.X.RootWin()}, 0, 0) & 0xffffff; pixel != wm.Theme.Palette.Background&0xffffff {
+		if pixel := rgb(pixelAt(t, wm.X, xproto.Drawable(wm.X.RootWin()), 0, 0)); pixel != wm.Theme.Palette.Background&0xffffff {
 			t.Fatalf("root background did not switch: %x", pixel)
 		}
 	}
-	screenshotOnExit(t, wm.X, "theme-picker")()
+	screenshotOnExit(t, wm.X, wm, "theme-picker")()
 	if clients, err := ewmh.ClientListGet(wm.X); err != nil || !reflect.DeepEqual(clients, []xproto.Window{win.Id}) {
 		t.Fatalf("picker entered client list: %v %v", clients, err)
 	}
@@ -246,7 +245,7 @@ func TestIntegration_ThemePickerLifecycle(t *testing.T) {
 	}
 	xproto.ClearArea(wm.X.Conn(), true, p.window, 0, 0, 0, 0)
 	themePump(t, wm.X)
-	if pixel := themePixel(t, wm.X, &Frame{FrameID: p.window}, 8, 8) & 0xffffff; pixel != wm.Theme.Palette.TitleActive&0xffffff {
+	if pixel := rgb(pixelAt(t, wm.X, xproto.Drawable(p.window), 8, 8)); pixel != wm.Theme.Palette.TitleActive&0xffffff {
 		t.Fatal("Expose did not repaint popup")
 	}
 	second.Unmap()
@@ -336,7 +335,7 @@ func TestIntegration_ThemePickerErrors(t *testing.T) {
 	if wm.picker.names[0] != "papyr" || wm.Theme.Name == "papyr" || !strings.Contains(wm.picker.err, "titlebar_height") {
 		t.Fatal("incompatible theme did not show error")
 	}
-	screenshotOnExit(t, wm.X, "theme-picker-error")()
+	screenshotOnExit(t, wm.X, wm, "theme-picker-error")()
 }
 
 func TestIntegration_ThemePickerScrolling(t *testing.T) {

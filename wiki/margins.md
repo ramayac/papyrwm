@@ -20,9 +20,9 @@ PapyrWM separates **gap**, fallback X11 **border width**, and theme-owned
 ```
 
 - `gap` is the top/side spacing and trailing space between ribbon entries.
-- `border_width` controls the X11 border of an unframed fallback client. For
-  compatibility, twice this value also remains a vertical layout allowance
-  for framed clients. It is **not** the retro frame thickness.
+- `border_width` controls the X11 border of an unframed fallback client only.
+  Frames have no X border, so it does not affect framed geometry. It is
+  **not** the retro frame thickness.
 - Theme extents determine visible decoration thickness and client offset.
   Default `win31`: left/right 4px, top/bottom `titlebar_height + 4px`.
   Explicit `papyr`: 8px on each side.
@@ -35,12 +35,28 @@ For ordinary frames (before minimum/maximum dimension guards):
 clientWidth = screenWidth * ratio - 2 * gap
 outerWidth  = clientWidth + leftExtent + rightExtent
 stripWidth  = outerWidth + gap
-clientHeight = screenHeight - 2 * gap - 2 * border_width
-               - topExtent - bottomExtent
-outerHeight = clientHeight + topExtent + bottomExtent
+clientHeight = screenHeight - 2 * gap - topExtent - bottomExtent
+outerHeight = clientHeight + topExtent + bottomExtent   # = screenHeight - 2 * gap
 screenX = gap + cumulativePreviousStripWidths - cameraX
 screenY = gap
 ```
+
+Unframed fallback clients (and test fixtures that assign `wm.Windows`
+without creating frames) use `windowClientHeight(idx)`, which subtracts their
+real X border instead of theme extents:
+
+```text
+clientHeight = screenHeight - 2 * gap - 2 * border_width
+outerHeight  = clientHeight + 2 * border_width          # = screenHeight - 2 * gap
+```
+
+Either way the top and bottom margins both equal `gap`.
+
+> **Fixed asymmetry (2026-10):** `windowHeight()` used to subtract both
+> `2 * border_width` and the theme extents for every window. Framed windows
+> got `gap + 2 * border_width` at the bottom (22px vs 16px), and unframed ones
+> also lost the unused theme extents (68px vs 16px with `win31`). Screenshot
+> layout sidecars (see below) now flag this as an "asymmetric margins" warning.
 
 Client width is still ratio-based; the theme does not redefine width ratios.
 Two 50% windows happen to fill 1280px at the old `papyr`/gap=16 defaults, but
@@ -51,8 +67,9 @@ At 1280x720, gap=16, border_width=3 and the 50% ratio:
 
 | Theme | Client width | Outer width | Client height | Outer height |
 |---|---|---|---|---|
-| Default `win31` (22px caption) | 608 | 616 | 630 | 682 |
-| Explicit `papyr` | 608 | 624 | 666 | 682 |
+| Default `win31` (22px caption) | 608 | 616 | 636 | 688 |
+| Explicit `papyr` | 608 | 624 | 672 | 688 |
+| Unframed fallback | 608 | 614 | 682 | 688 |
 
 Collapsed frames do not use a ratio: `win31` outer width is
 `2 * titlebar_height + 8` (52px by default), while `papyr` retains 32px.
@@ -67,10 +84,20 @@ silently shrunk or assigned negative dimensions.
 ## Zero and large values
 
 `gap: 0` removes spacing, **not decorations**. `border_width: 0` removes the
-fallback X11 border and its compatibility height allowance, **not themed
-frames**. A large border_width does not make a retro frame thicker; use
+fallback X11 border, **not themed frames**. A large border_width does not make a retro frame thicker; use
 `appearance.titlebar_height` (18..40 for `win31`) for larger controls.
 
 Fullscreen is separate: client/frame fill the screen at (0,0), effective
 extents are zero, and neither gaps nor decoration hit areas apply. Leaving
 fullscreen restores the selected theme and prior collapse state.
+
+## Troubleshooting with layout sidecars
+
+Integration screenshots and panoramas get a JSON file with the same base name
+(`rainbow-close-keep-green.png` → `rainbow-close-keep-green.json`). Each
+window entry has `expected_outer`, `actual_outer` (queried from X),
+`actual_client`, `screen_margins` (top/bottom/left/right) and `gap_to_next`.
+The top-level `warnings` lists asymmetric margins, unexpected gaps and
+expected/actual mismatches. Panorama files also list `panorama_strips` (source
+crop X, panorama X, width and camera per strip). Generate them with
+`PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1`.
