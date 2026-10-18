@@ -2,3 +2,6 @@ bin/papyrwm
 coverage.out
 coverage_integration.out
 test-artifacts/
+papyrwm
+papyrwm-ctl
+bin/papyr-mock
