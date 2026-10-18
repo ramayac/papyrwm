@@ -42,6 +42,7 @@ type PapyrWM struct {
 	X                      *xgbutil.XUtil
 	Theme                  Theme
 	titleFont              *titleFont
+	picker                 *themePicker
 	pressedFrame           *Frame
 	Cfg                    Config
 	Windows                []xproto.Window
@@ -311,6 +312,11 @@ func Run(version, commit, buildTime string) {
 		xwindow.New(X, e.Window).Configure(
 			int(e.ValueMask), int(e.X), int(e.Y), int(e.Width), int(e.Height), e.Sibling, e.StackMode,
 		)
+		wm.raiseThemePicker()
+	}).Connect(X, root.Id)
+
+	xevent.MapNotifyFun(func(_ *xgbutil.XUtil, _ xevent.MapNotifyEvent) {
+		wm.raiseThemePicker()
 	}).Connect(X, root.Id)
 
 	// -------------------------------------------------------------------
@@ -591,10 +597,12 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	wm.debugf("ManageWindow: window=0x%x", winID)
 	if wm.isOverrideRedirect(winID) {
 		xwindow.New(wm.X, winID).Map()
+		wm.raiseThemePicker()
 		return
 	}
 	if wm.isTransient(winID) {
 		xwindow.New(wm.X, winID).Map()
+		wm.raiseThemePicker()
 		return
 	}
 
