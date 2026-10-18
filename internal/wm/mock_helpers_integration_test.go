@@ -18,6 +18,8 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
 	"github.com/jezek/xgbutil/icccm"
+
+	"papyrwm/internal/mockcolors"
 )
 
 var (
@@ -37,23 +39,19 @@ func getMockBinary(t *testing.T) string {
 	return mockBinPath
 }
 
-var mockPalette = map[string]string{
-	"red":     "ff0000",
-	"green":   "00ff00",
-	"blue":    "0000ff",
-	"yellow":  "ffff00",
-	"magenta": "ff00ff",
-	"cyan":    "00ffff",
-	"orange":  "ffa500",
-	"white":   "ffffff",
-}
-
 // spawnMock builds (if needed) and starts a papyr-mock client on the current DISPLAY.
 func spawnMock(t *testing.T, name string, flags ...string) *exec.Cmd {
 	t.Helper()
 
 	bin := getMockBinary(t)
 	args := append([]string{"-name", name}, flags...)
+	// Pass the colour explicitly so assertRibbonOrder checks exactly what the
+	// mock painted. Names unknown to mockcolors render grey and fail colour checks.
+	if !strings.Contains(strings.Join(flags, " "), "-color") {
+		if hexCol, ok := mockcolors.Lookup(name); ok {
+			args = append(args, "-color", hexCol)
+		}
+	}
 	cmd := exec.Command(bin, args...)
 	cmd.Env = os.Environ()
 
@@ -181,8 +179,9 @@ func assertRibbonOrder(t *testing.T, X *xgbutil.XUtil, expectedNames ...string) 
 
 	// Verify pixel colors at center of each window
 	for _, pos := range found {
-		hexCol, ok := mockPalette[strings.ToLower(pos.name)]
+		hexCol, ok := mockcolors.Lookup(pos.name)
 		if !ok {
+			t.Errorf("assertRibbonOrder: no colour for %q in internal/mockcolors", pos.name)
 			continue
 		}
 		val, _ := strconv.ParseUint(hexCol, 16, 32)
@@ -216,7 +215,7 @@ func assertRibbonOrder(t *testing.T, X *xgbutil.XUtil, expectedNames ...string) 
 				}
 
 				if diffR > 10 || diffG > 10 || diffB > 10 {
-					t.Logf("assertRibbonOrder: pixel check for %s at (%d,%d): got #%02x%02x%02x, expected #%02x%02x%02x",
+					t.Errorf("assertRibbonOrder: pixel check for %s at (%d,%d): got #%02x%02x%02x, expected #%02x%02x%02x",
 						pos.name, centerX, centerY, actualR, actualG, actualB, expectedR, expectedG, expectedB)
 				}
 			}
