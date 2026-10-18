@@ -363,6 +363,8 @@ make cover-html
 - `PAPYRWM_TEST_DUMP_SCREENSHOTS=1` forces screenshot capture even on passing tests.
 - `PAPYRWM_TEST_DUMP_PANORAMA=1` forces full-ribbon panorama capture even on passing tests.
 - `PAPYRWM_TEST_ARTIFACT_DIR=/path` overrides artifact output directory.
+- Each captured `foo.png` gets a `foo.json` sidecar with the window order, expected vs actual
+  geometry, screen margins, gaps and layout warnings (see `wiki/margins.md`).
 - `PAPYRWM_CONFIG_PATH=/path/to/config.json` overrides the runtime config path
   (used by matrix tests and useful for local CLI-driven config experiments).
 

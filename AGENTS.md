@@ -72,7 +72,7 @@ internal/wm/layout.go
 ├── CycleWidth                    (cyclic width ratios: 25%→33%→50%→75%)
 ├── cameraTarget / cameraX        (single camera formula for static + animated pan)
 ├── windowWidth / windowStripWidth / ribbonX (per-window dynamic ribbon geometry)
-├── Layout helpers                 (windowScreenX/windowScreenY/windowHeight — pure math)
+├── Layout helpers                 (windowScreenX/windowScreenY/windowHeight/windowClientHeight — pure math)
 ├── Fullscreen support             (Relayout handles fullscreenWin specially)
 ├── EWMH desktop hints             (setEWMHDesktopHints: viewport, workarea, geometry)
 ├── findWindowIndexAt()
@@ -337,6 +337,34 @@ other characters display as `?`. Theme choice never rewrites toolkit settings.
 - **Event loop** (main) → integration-tested in Xvfb, plus manual checks via `make dev`
 - **Animation** → unit tested in `anim/` package, visually verified in Xephyr / Docker
 - **Visual & test clients** → [`papyr-mock`](wiki/docker.md#test-windows-papyr-mock) for distinguishable windows and `assertRibbonOrder` for geometric & color verification
+
+### X11 screenshot fixtures
+
+- Initialize the root with `setupRootBackground()` before capturing a themed desktop.
+- Give every dummy client an explicit `CwBackPixel` before mapping, or run a
+  client repaint handler. Bare `xwindow.Create()` clients have undefined contents;
+  resize/reparent/theme changes can expose stale black, grey or gold pixels.
+  Theme drawing must not paint over client interiors to hide a broken fixture.
+- Drain X events with the existing test pump before capture; do not use sleeps.
+- Assert desktop palette pixels and client fill pixels, including after resize,
+  fullscreen and theme reload, rather than only checking decoration pixels.
+- Label captures by phase (`-initial`, `-pressed`, `-collapsed`, `-final-state`).
+  Deferred captures show the final mutated scenario, not necessarily the theme
+  named by the subtest. Use `make theme-snapshots` for representative previews.
+- Regenerate and visually inspect affected screenshots; a passing test alone
+  does not establish that its visual artifacts are useful or correctly labeled.
+- Every capture written through `screenshotOnExit`/`panoramaOnExit`/
+  `logLayoutMetadata` gets a JSON file with the same base name
+  (`foo.png` → `foo.json`). It records screen, theme extents, gap,
+  border, camera, focus, panorama crop strips, and per window: ribbon order,
+  title, framed/minimized/fullscreen, expected vs actual outer rect (from X),
+  client rect, screen margins and gap to the next window, plus `warnings`.
+  Read it before measuring pixels by hand.
+- Call `assertLayoutClean(t, X, wm)` after layout in new visual tests; it fails
+  on asymmetric top/bottom margins, unexpected inter-window gaps, or X geometry
+  differing from the layout math.
+- Mock-client tests that set `wm.Windows` directly have **unframed** windows;
+  use `windowClientHeight(idx)` (not `windowHeight()`) for expected heights.
 
 ### Running tests without X
 

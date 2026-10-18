@@ -49,11 +49,12 @@ func TestIntegration_ConfigMatrix(t *testing.T) {
 				t.Fatalf("connect display %s: %v", display, err)
 			}
 			defer X.Conn().Close()
-			defer screenshotOnExit(t, X, "config-matrix-"+tc.name)()
 
 			cfg := loadConfig()
 			wm := newWM(X, cfg, 1280, 720)
 			wm.internAtoms()
+			wm.setupRootBackground()
+			defer screenshotOnExit(t, X, wm, "config-matrix-"+tc.name)()
 			defer panoramaOnExit(t, X, wm, "config-matrix-"+tc.name)()
 
 			spawnMock(t, "red")
@@ -70,13 +71,14 @@ func TestIntegration_ConfigMatrix(t *testing.T) {
 			time.Sleep(120 * time.Millisecond)
 
 			assertRibbonOrder(t, X, "red", "green", "blue")
+			assertLayoutClean(t, X, wm)
 
 			firstGeom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(wm.Windows[0])).Reply()
 			if err != nil {
 				t.Fatalf("get first geometry: %v", err)
 			}
 			expectedW := wm.windowWidth(0)
-			expectedH := wm.windowHeight()
+			expectedH := wm.windowClientHeight(0)
 			if int(firstGeom.Width) != expectedW {
 				t.Fatalf("unexpected width for %s: got %d want %d", tc.name, firstGeom.Width, expectedW)
 			}
@@ -100,7 +102,8 @@ func TestIntegration_FourWindowsSmallestWidth(t *testing.T) {
 	cfg.WidthRatios = []float64{0.25}
 	wm := newWM(X, cfg, 1280, 720)
 	wm.internAtoms()
-	defer screenshotOnExit(t, X, "smallest-width-4-windows")()
+	wm.setupRootBackground()
+	defer screenshotOnExit(t, X, wm, "smallest-width-4-windows")()
 	defer panoramaOnExit(t, X, wm, "smallest-width-4-windows")()
 
 	names := []string{"red", "green", "blue", "yellow"}
@@ -141,7 +144,8 @@ func TestIntegration_FourWindowsLargestWidth(t *testing.T) {
 	cfg.WidthRatios = []float64{0.75}
 	wm := newWM(X, cfg, 1280, 720)
 	wm.internAtoms()
-	defer screenshotOnExit(t, X, "largest-width-4-windows")()
+	wm.setupRootBackground()
+	defer screenshotOnExit(t, X, wm, "largest-width-4-windows")()
 	defer panoramaOnExit(t, X, wm, "largest-width-4-windows")()
 
 	names := []string{"red", "green", "blue", "yellow"}
@@ -181,7 +185,8 @@ func TestIntegration_RainbowShuffleThenOrder(t *testing.T) {
 	cfg := DefaultConfig()
 	wm := newWM(X, cfg, 1280, 720)
 	wm.internAtoms()
-	defer screenshotOnExit(t, X, "rainbow-shuffle-ordered")()
+	wm.setupRootBackground()
+	defer screenshotOnExit(t, X, wm, "rainbow-shuffle-ordered")()
 	defer panoramaOnExit(t, X, wm, "rainbow-shuffle-ordered")()
 
 	shuffled := []string{"green", "violet", "orange", "blue", "red", "indigo", "yellow"}
@@ -208,6 +213,7 @@ func TestIntegration_RainbowShuffleThenOrder(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 
 	assertRibbonOrder(t, X, rainbow...)
+	assertLayoutClean(t, X, wm)
 }
 
 func TestIntegration_RainbowCloseAllKeepGreen(t *testing.T) {
@@ -222,7 +228,8 @@ func TestIntegration_RainbowCloseAllKeepGreen(t *testing.T) {
 	cfg := DefaultConfig()
 	wm := newWM(X, cfg, 1280, 720)
 	wm.internAtoms()
-	defer screenshotOnExit(t, X, "rainbow-close-keep-green")()
+	wm.setupRootBackground()
+	defer screenshotOnExit(t, X, wm, "rainbow-close-keep-green")()
 	defer panoramaOnExit(t, X, wm, "rainbow-close-keep-green")()
 
 	rainbow := []string{"red", "orange", "yellow", "green", "blue", "indigo", "violet"}
@@ -258,6 +265,7 @@ func TestIntegration_RainbowCloseAllKeepGreen(t *testing.T) {
 		t.Fatalf("expected remaining window to be green, got %q", name)
 	}
 	assertRibbonOrder(t, X, "green")
+	assertLayoutClean(t, X, wm)
 }
 
 func indexOfWindowByName(t *testing.T, X *xgbutil.XUtil, wins []xproto.Window, want string) int {

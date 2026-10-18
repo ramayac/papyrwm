@@ -86,6 +86,8 @@ func TestIntegration_ThemeScreenshots(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("screenshot saved: %s", path)
+			logLayoutMetadata(t, X, wm, "theme-"+name+"-screenshot", "screenshot", path, nil)
+			assertLayoutClean(t, X, wm)
 
 			pal := wm.Theme.Palette
 			pixel := func(x, y int) uint32 {
@@ -143,6 +145,7 @@ func TestIntegration_ThemeScreenshots(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("collapsed screenshot saved: %s", path)
+			logLayoutMetadata(t, X, wm, "theme-"+name+"-collapsed", "screenshot", path, nil)
 		})
 	}
 }

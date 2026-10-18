@@ -713,9 +713,30 @@ func TestWindowHeight(t *testing.T) {
 	wm.ScreenHeight = 720
 	wm.Cfg = DefaultConfig()
 	wm.Cfg.Appearance.Theme = "papyr" // Gap=16, BorderWidth=3
-	// 720 - 16*2 - 3*2 - 8*2 = 666 (with 2x button bars of 8px)
-	if h := wm.windowHeight(); h != 666 {
-		t.Errorf("expected 666, got %d", h)
+	// Framed: 720 - 16*2 - 8*2 = 672 (frames have no X border)
+	if h := wm.windowHeight(); h != 672 {
+		t.Errorf("expected 672, got %d", h)
+	}
+}
+
+func TestWindowClientHeightSymmetricMargins(t *testing.T) {
+	for _, theme := range []string{"papyr", "win31", "windowmaker"} {
+		wm := newWM(nil, DefaultConfig(), 1280, 720)
+		wm.Cfg.Appearance.Theme = theme
+		wm.Theme = Theme{}
+		wm.Windows = []xproto.Window{1, 2}
+		wm.Frames[1] = &Frame{ClientID: 1}
+		e := wm.decorationTheme().Extents
+
+		framedBottom := wm.ScreenHeight - (wm.windowScreenY() + wm.windowClientHeight(0) + e.Top + e.Bottom)
+		if framedBottom != wm.windowScreenY() {
+			t.Errorf("%s framed: top margin %d, bottom margin %d", theme, wm.windowScreenY(), framedBottom)
+		}
+		bw := wm.Cfg.BorderWidth
+		unframedBottom := wm.ScreenHeight - (wm.windowScreenY() + wm.windowClientHeight(1) + 2*bw)
+		if unframedBottom != wm.windowScreenY() {
+			t.Errorf("%s unframed: top margin %d, bottom margin %d", theme, wm.windowScreenY(), unframedBottom)
+		}
 	}
 }
 
@@ -726,9 +747,9 @@ func TestWindowHeightWithButtonBars(t *testing.T) {
 	wm.Cfg.Appearance.Theme = "papyr"
 	wm.Cfg.Gap = 10
 	wm.Cfg.BorderWidth = 2
-	// 1080 - 10*2 - 2*2 - 8*2 = 1040
-	if h := wm.windowHeight(); h != 1040 {
-		t.Errorf("expected 1040, got %d", h)
+	// 1080 - 10*2 - 8*2 = 1044 (border_width only applies to unframed windows)
+	if h := wm.windowHeight(); h != 1044 {
+		t.Errorf("expected 1044, got %d", h)
 	}
 }
 
