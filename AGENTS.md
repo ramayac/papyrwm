@@ -353,6 +353,9 @@ other characters display as `?`. Theme choice never rewrites toolkit settings.
   named by the subtest. Use `make theme-snapshots` for representative previews.
 - Regenerate and visually inspect affected screenshots; a passing test alone
   does not establish that its visual artifacts are useful or correctly labeled.
+- Write captures with `writeArtifactPNG` only. Relative `PAPYRWM_TEST_ARTIFACT_DIR`
+  values (and the default `test-artifacts/screenshots`) resolve from the
+  project root via `artifactDir()`, never the package dir `go test` runs in.
 - Every capture written through `screenshotOnExit`/`panoramaOnExit`/
   `logLayoutMetadata` gets a JSON file with the same base name
   (`foo.png` → `foo.json`). It records screen, theme extents, gap,

@@ -187,11 +187,21 @@ func zPixmapToImage(data []byte, w, h int) (*image.RGBA, error) {
 	return img, nil
 }
 
-func writeArtifactPNG(img image.Image, fileName string) (string, error) {
+// artifactDir returns PAPYRWM_TEST_ARTIFACT_DIR (default test-artifacts/screenshots).
+// Relative paths are resolved from the project root, not the package directory.
+func artifactDir() string {
 	dir := os.Getenv("PAPYRWM_TEST_ARTIFACT_DIR")
 	if dir == "" {
 		dir = filepath.Join("test-artifacts", "screenshots")
 	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(repoRoot(), dir)
+	}
+	return dir
+}
+
+func writeArtifactPNG(img image.Image, fileName string) (string, error) {
+	dir := artifactDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("mkdir %s: %w", dir, err)
 	}
