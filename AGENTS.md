@@ -368,6 +368,9 @@ other characters display as `?`. Theme choice never rewrites toolkit settings.
   differing from the layout math.
 - Mock-client tests that set `wm.Windows` directly have **unframed** windows;
   use `windowClientHeight(idx)` (not `windowHeight()`) for expected heights.
+- `papyr-mock` names map to colours; unknown names render grey `#888888`.
+  The single source is `internal/mockcolors` (used by `papyr-mock` and the
+  tests). Never duplicate it. `assertRibbonOrder` fails on missing or wrong colours.
 
 ### Running tests without X
 
