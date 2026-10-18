@@ -145,11 +145,21 @@ func (wm *PapyrWM) windowScreenY() int {
 	return wm.Cfg.Gap
 }
 
-// windowHeight returns the available height for windows (screen minus
-// vertical gaps, borders, and button bars).
+// windowHeight returns the client height for a framed window: screen minus
+// vertical gaps and theme decorations. Frames have no X border, so the outer
+// frame leaves equal top and bottom gaps.
 func (wm *PapyrWM) windowHeight() int {
 	e := wm.decorationTheme().Extents
-	return max(1, wm.ScreenHeight-(wm.Cfg.Gap*2)-(wm.Cfg.BorderWidth*2)-e.Top-e.Bottom)
+	return max(1, wm.ScreenHeight-(wm.Cfg.Gap*2)-e.Top-e.Bottom)
+}
+
+// windowClientHeight returns the client height for the window at idx.
+// Unframed fallback windows use an X border instead of theme decorations.
+func (wm *PapyrWM) windowClientHeight(idx int) int {
+	if wm.frameForIndex(idx) != nil {
+		return wm.windowHeight()
+	}
+	return max(1, wm.ScreenHeight-(wm.Cfg.Gap*2)-(wm.Cfg.BorderWidth*2))
 }
 
 // findWindowIndexAt returns the ribbon index of the window at rootX, or -1.
@@ -239,7 +249,7 @@ func (wm *PapyrWM) applyGeometry(redraw bool) {
 		screenX := wm.windowScreenX(i)
 		screenY := wm.windowScreenY()
 		winW := wm.windowWidth(i)
-		clientH := wm.windowHeight()
+		clientH := wm.windowClientHeight(i)
 
 		frame, hasFrame := wm.Frames[clientID]
 		if hasFrame {

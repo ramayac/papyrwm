@@ -118,13 +118,15 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			defer wm.releaseDecorationResources()
 			var xErrors []string
 			xevent.ErrorHandlerSet(X, func(err xgb.Error) { xErrors = append(xErrors, err.Error()) })
+			wm.setupRootBackground()
 			keybind.Initialize(X)
 			mousebind.Initialize(X)
 			wm.registerBindings()
 			if err := xtest.Init(X.Conn()); err != nil {
 				t.Fatal(err)
 			}
-			for i := 0; i < 2; i++ {
+			clientFills := []uint32{0xffcc3333, 0xff3366cc}
+			for i, fill := range clientFills {
 				win, err := xwindow.Create(client, client.RootWin())
 				if err != nil {
 					t.Fatal(err)
@@ -138,7 +140,9 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 				if err := icccm.WmProtocolsSet(client, win.Id, []string{"WM_DELETE_WINDOW"}); err != nil {
 					t.Fatal(err)
 				}
-				if err := xproto.ChangeWindowAttributesChecked(client.Conn(), win.Id, xproto.CwEventMask, []uint32{xproto.EventMaskStructureNotify}).Check(); err != nil {
+				if err := xproto.ChangeWindowAttributesChecked(client.Conn(), win.Id,
+					xproto.CwBackPixel|xproto.CwEventMask,
+					[]uint32{fill, xproto.EventMaskStructureNotify}).Check(); err != nil {
 					t.Fatal(err)
 				}
 				wm.manageWindow(win.Id, false)
@@ -150,10 +154,39 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			if f == nil {
 				t.Fatal("no managed frame")
 			}
-			defer panoramaOnExit(t, X, wm, "theme-"+tc.id)()
-			defer screenshotOnExit(t, X, "theme-"+tc.id)()
+			defer panoramaOnExit(t, X, wm, "theme-"+tc.id+"-final-state")()
+			defer screenshotOnExit(t, X, wm, "theme-"+tc.id+"-final-state")()
+			assertFixturePixels := func() {
+				t.Helper()
+				if got := themePixel(t, X, &Frame{FrameID: X.RootWin()}, 0, 0) & 0xffffff; got != wm.Theme.Palette.Background&0xffffff {
+					t.Fatalf("desktop background %06x, want %06x", got, wm.Theme.Palette.Background&0xffffff)
+				}
+				for i, id := range wm.Windows {
+					g, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(id)).Reply()
+					if err != nil {
+						t.Fatal(err)
+					}
+					frame := wm.Frames[id]
+					left, top := max(0, frame.X+int(g.X)), max(0, frame.Y+int(g.Y))
+					right := min(wm.ScreenWidth, frame.X+int(g.X)+int(g.Width))
+					bottom := min(wm.ScreenHeight, frame.Y+int(g.Y)+int(g.Height))
+					if right <= left || bottom <= top {
+						continue
+					}
+					// GetImage on off-screen portions of a window is not valid X11.
+					for _, x := range []int{left + (right-left)/4, left + (right-left)/2, left + (right-left)*3/4} {
+						for _, y := range []int{top + (bottom-top)/4, top + (bottom-top)/2, top + (bottom-top)*3/4} {
+							if got := themePixel(t, X, &Frame{FrameID: X.RootWin()}, x, y) & 0xffffff; got != clientFills[i]&0xffffff {
+								t.Fatalf("client %d pixel %d,%d: %06x, want %06x", i, x, y, got, clientFills[i]&0xffffff)
+							}
+						}
+					}
+				}
+			}
+			assertFixturePixels()
 			assertThemeExtents(t, wm, f)
-			screenshotOnExit(t, X, "theme-"+tc.id+"-initial")()
+			assertLayoutClean(t, X, wm)
+			screenshotOnExit(t, X, wm, "theme-"+tc.id+"-initial")()
 			g, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(f.ClientID)).Reply()
 			if err != nil {
 				t.Fatal(err)
@@ -243,7 +276,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			input(xproto.MotionNotify, 0, rootX, rootY)
 			input(xproto.ButtonPress, 1, 0, 0)
 			if name != "papyr" {
-				screenshotOnExit(t, X, "theme-"+tc.id+"-pressed")()
+				screenshotOnExit(t, X, wm, "theme-"+tc.id+"-pressed")()
 				if f.Minimized || f.Pressed != collapseAction {
 					t.Fatal("control fired on press or press not received")
 				}
@@ -255,7 +288,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			if !f.Minimized {
 				t.Fatal("collapse action not received")
 			}
-			screenshotOnExit(t, X, "theme-"+tc.id+"-collapsed")()
+			screenshotOnExit(t, X, wm, "theme-"+tc.id+"-collapsed")()
 			button = wm.Theme.layout(f.W, f.H, true).Buttons[0].Rect
 			input(xproto.MotionNotify, 0, wm.windowScreenX(0)+button.X+2, wm.windowScreenY()+button.Y+2)
 			input(xproto.ButtonPress, 1, 0, 0)
@@ -434,6 +467,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			if !reflect.DeepEqual(wm.Cfg, oldCfg) || wm.Theme != oldTheme {
 				t.Fatal("failed preparation changed live theme")
 			}
+			assertFixturePixels()
 			// No queued BadMatch/BadGC or other unchecked drawing errors.
 			themePump(t, X)
 			if len(xErrors) > 0 {
