@@ -120,9 +120,13 @@ func pickerAssertTop(t *testing.T, wm *PapyrWM) {
 }
 
 func TestIntegration_ThemePickerScreenshots(t *testing.T) {
-	for _, name := range []string{stylePapyr, styleWin31, styleWindowMaker} {
+	withUserThemes(t, nil)
+	names, err := availableThemes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			withUserThemes(t, nil)
 			wm, client := pickerTestWM(t)
 			cfg := wm.Cfg
 			cfg.WidthRatios = []float64{0.25}
@@ -433,10 +437,14 @@ func TestIntegration_ThemePickerErrors(t *testing.T) {
 	if err := wm.openThemePicker(); err != nil {
 		t.Fatal(err)
 	}
-	for wm.picker.selected > 0 {
+	target := slices.Index(wm.picker.names, stylePapyr)
+	if target < 0 {
+		t.Fatal("missing papyr theme")
+	}
+	for wm.picker.selected > target {
 		pickerTap(t, wm, "Up")
 	}
-	if wm.picker.names[0] != "papyr" || wm.Theme.Name == "papyr" || !strings.Contains(wm.picker.err, "titlebar_height") {
+	if wm.picker.names[wm.picker.selected] != stylePapyr || wm.Theme.Name == stylePapyr || !strings.Contains(wm.picker.err, "titlebar_height") {
 		t.Fatal("incompatible theme did not show error")
 	}
 	screenshotOnExit(t, wm.X, wm, "theme-picker-error")()
@@ -460,7 +468,7 @@ func TestIntegration_ThemePickerScrolling(t *testing.T) {
 		}
 	}
 	assertVisible()
-	for i := 0; i < 28; i++ {
+	for i := 0; i <= len(p.names); i++ {
 		pickerTap(t, wm, "Up")
 		assertVisible()
 	}
@@ -471,7 +479,7 @@ func TestIntegration_ThemePickerScrolling(t *testing.T) {
 	if p.selected != 0 {
 		t.Fatal("navigation wrapped")
 	}
-	for i := 0; i < 28; i++ {
+	for i := 0; i <= len(p.names); i++ {
 		pickerTap(t, wm, "Down")
 		assertVisible()
 	}

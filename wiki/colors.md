@@ -16,7 +16,18 @@ tags: [themes, colors]
 **All colours live in theme files**, not in `config.json`. Built-in themes are
 [`theme/papyr.json`](../theme/papyr.json), [`theme/win31.json`](../theme/win31.json)
 and [`theme/windowmaker.json`](../theme/windowmaker.json), compiled into the
-binary with `go:embed`. `config.json` only picks one:
+binary with `go:embed`.
+
+[`theme/dark-plus.json`](../theme/dark-plus.json) adds a VS Code Dark+-inspired
+palette using the existing win31 renderer: `1E1E1E` desktop, `252526` controls,
+`094771` focused caption and light text. Select it with
+`{"appearance":{"theme":"dark-plus"}}` or the live picker (Super+T).
+The filename/picker identifier is `dark-plus` because theme names do not allow
+uppercase letters or `+`. This changes WM decorations, not application themes.
+Its light outline also keeps button glyphs and picker help readable: the
+existing renderer uses that colour role for both.
+
+`config.json` only picks a theme:
 
 ```json
 {"appearance": {"theme": "windowmaker"}}

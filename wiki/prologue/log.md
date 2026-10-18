@@ -7,6 +7,14 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-10-18] themes | add Dark+-inspired palette and verify discovery
+
+- Added [dark-plus.json](../../theme/dark-plus.json), using win31 geometry
+  with a charcoal/blue palette; documented selection in [colors](../colors.md).
+- Picker screenshot cases now discover all built-in themes automatically.
+  Removed test assumptions that theme names must equal renderer names or that
+  the built-in list always has three entries.
+
 ## [2026-10-18] merge | reconcile live theme picker with main
 
 - Added three keyboard-driven picker screenshot cases and
