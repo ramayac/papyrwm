@@ -15,6 +15,8 @@ through sheets of paper.
 ## Wiki/Documentation
 There is a `wiki/` folder with design notes, evaluation of Wayland, and other documentation, basically all documentation lives there, feel free to add insights after big blunders or work. YOU keep the wiki up to date, not me. I will only update the wiki if I make a big change that breaks something.
 
+The wiki follows the `wiki-engine` contract (`.wikirc`, [wiki/prologue/schema.md](wiki/prologue/schema.md)): every page needs YAML front matter (`status`: planned/current/legacy/deprecated, plus `description`), must be listed in `wiki/index.md` and link to related pages. Append a dated entry to `wiki/prologue/log.md` and keep `wiki-engine lint` clean.
+
 ## Architecture
 
 ```
@@ -164,7 +166,12 @@ PapyrWM/
 ├── go.mod / go.sum
 ├── CHANGELOG.md
 ├── README.md
-└── wiki/
+└── wiki/                         # wiki-engine managed: run `wiki-engine lint` after edits
+    ├── README.md / index.md      # wiki rules and page catalog (keep index.md updated)
+    ├── prologue/                 # schema, repo-map, phases, log (append-only)
+    ├── operations/               # ingest / query / lint workflows
+    ├── screenshots/              # theme preview PNGs
+    ├── audit001.md
     ├── colors.md
     ├── config_and_session_plan.md
     ├── cursor.md
