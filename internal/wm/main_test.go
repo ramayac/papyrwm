@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,14 +24,8 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.BorderWidth != 3 {
 		t.Errorf("expected BorderWidth=3, got %d", cfg.BorderWidth)
 	}
-	if cfg.Colors.Background != "000000" {
-		t.Errorf("expected Background=000000, got %s", cfg.Colors.Background)
-	}
-	if cfg.Colors.BorderActive != "FFD700" {
-		t.Errorf("expected BorderActive=FFD700, got %s", cfg.Colors.BorderActive)
-	}
-	if cfg.Colors.BorderInactive != "996515" {
-		t.Errorf("expected BorderInactive=996515, got %s", cfg.Colors.BorderInactive)
+	if cfg.Colors != (ConfigColors{}) {
+		t.Errorf("expected no legacy colour overrides (colours live in theme files), got %+v", cfg.Colors)
 	}
 	if cfg.Keys.Terminal != "Mod4-Return" {
 		t.Errorf("expected Terminal=Mod4-Return, got %s", cfg.Keys.Terminal)
@@ -140,9 +135,9 @@ func TestLoadConfigRoundtrip(t *testing.T) {
 	if cfg.Colors.BorderActive != "FF0000" {
 		t.Errorf("expected BorderActive=FF0000, got %s", cfg.Colors.BorderActive)
 	}
-	// Unspecified fields should keep defaults.
-	if cfg.Colors.Background != "000000" {
-		t.Errorf("expected Background=000000 (default), got %s", cfg.Colors.Background)
+	// Unspecified fields should keep defaults (no legacy background override).
+	if cfg.Colors.Background != "" {
+		t.Errorf("expected empty Background override, got %s", cfg.Colors.Background)
 	}
 }
 
@@ -290,65 +285,28 @@ func newTestWM(windows []xproto.Window, focusIdx int) *PapyrWM {
 	return wm
 }
 
-func TestScrollRight(t *testing.T) {
-	winIDs := []xproto.Window{1, 2, 3, 4}
-	wm := newTestWM(winIDs, 0)
-
-	wm.ScrollRight()
-	if wm.FocusIdx != 1 {
-		t.Errorf("expected FocusIdx=1, got %d", wm.FocusIdx)
-	}
-	wm.ScrollRight()
-	if wm.FocusIdx != 2 {
-		t.Errorf("expected FocusIdx=2, got %d", wm.FocusIdx)
-	}
-	wm.ScrollRight()
-	if wm.FocusIdx != 3 {
-		t.Errorf("expected FocusIdx=3, got %d", wm.FocusIdx)
-	}
-	// Already at last — should not go past.
-	wm.ScrollRight()
-	if wm.FocusIdx != 3 {
-		t.Errorf("expected FocusIdx=3 (clamped), got %d", wm.FocusIdx)
-	}
-}
-
-func TestScrollRightEmpty(t *testing.T) {
-	wm := newTestWM(nil, 0)
-	wm.ScrollRight()
-	if wm.FocusIdx != 0 {
-		t.Errorf("expected FocusIdx=0, got %d", wm.FocusIdx)
-	}
-}
-
-func TestScrollLeft(t *testing.T) {
-	winIDs := []xproto.Window{1, 2, 3, 4}
-	wm := newTestWM(winIDs, 3)
-
-	wm.ScrollLeft()
-	if wm.FocusIdx != 2 {
-		t.Errorf("expected FocusIdx=2, got %d", wm.FocusIdx)
-	}
-	wm.ScrollLeft()
-	if wm.FocusIdx != 1 {
-		t.Errorf("expected FocusIdx=1, got %d", wm.FocusIdx)
-	}
-	wm.ScrollLeft()
-	if wm.FocusIdx != 0 {
-		t.Errorf("expected FocusIdx=0, got %d", wm.FocusIdx)
-	}
-	// Already at first — should not go past.
-	wm.ScrollLeft()
-	if wm.FocusIdx != 0 {
-		t.Errorf("expected FocusIdx=0 (clamped), got %d", wm.FocusIdx)
-	}
-}
-
-func TestScrollLeftEmpty(t *testing.T) {
-	wm := newTestWM(nil, 0)
-	wm.ScrollLeft()
-	if wm.FocusIdx != 0 {
-		t.Errorf("expected FocusIdx=0, got %d", wm.FocusIdx)
+func TestScrollClamped(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		wins   []xproto.Window
+		start  int
+		scroll func(*PapyrWM)
+		want   []int
+	}{
+		{"right", []xproto.Window{1, 2, 3, 4}, 0, (*PapyrWM).ScrollRight, []int{1, 2, 3, 3}},
+		{"right-empty", nil, 0, (*PapyrWM).ScrollRight, []int{0}},
+		{"left", []xproto.Window{1, 2, 3, 4}, 3, (*PapyrWM).ScrollLeft, []int{2, 1, 0, 0}},
+		{"left-empty", nil, 0, (*PapyrWM).ScrollLeft, []int{0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wm := newTestWM(tc.wins, tc.start)
+			for step, want := range tc.want {
+				tc.scroll(wm)
+				if wm.FocusIdx != want {
+					t.Errorf("step %d: FocusIdx=%d, want %d", step, wm.FocusIdx, want)
+				}
+			}
+		})
 	}
 }
 
@@ -695,6 +653,7 @@ func TestWindowScreenY(t *testing.T) {
 func TestWindowStripWidthTwoHalfWindowsFillScreen(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1, 2}, 0)
 	wm.Cfg = DefaultConfig()
+	wm.Cfg.Appearance.Theme = "papyr"
 	wm.ScreenWidth = 1280
 	wm.ScreenHeight = 720
 	wm.widthRatioIdx = 2
@@ -716,10 +675,32 @@ func TestWindowStripWidthTwoHalfWindowsFillScreen(t *testing.T) {
 func TestWindowHeight(t *testing.T) {
 	wm := newTestWM(nil, 0)
 	wm.ScreenHeight = 720
-	wm.Cfg = DefaultConfig() // Gap=16, BorderWidth=3
-	// 720 - 16*2 - 3*2 - 8*2 = 666 (with 2x button bars of 8px)
-	if h := wm.windowHeight(); h != 666 {
-		t.Errorf("expected 666, got %d", h)
+	wm.Cfg = DefaultConfig()
+	wm.Cfg.Appearance.Theme = "papyr" // Gap=16, BorderWidth=3
+	// Framed: 720 - 16*2 - 8*2 = 672 (frames have no X border)
+	if h := wm.windowHeight(); h != 672 {
+		t.Errorf("expected 672, got %d", h)
+	}
+}
+
+func TestWindowClientHeightSymmetricMargins(t *testing.T) {
+	for _, theme := range []string{"papyr", "win31", "windowmaker"} {
+		wm := newWM(nil, DefaultConfig(), 1280, 720)
+		wm.Cfg.Appearance.Theme = theme
+		wm.Theme = Theme{}
+		wm.Windows = []xproto.Window{1, 2}
+		wm.Frames[1] = &Frame{ClientID: 1}
+		e := wm.decorationTheme().Extents
+
+		framedBottom := wm.ScreenHeight - (wm.windowScreenY() + wm.windowClientHeight(0) + e.Top + e.Bottom)
+		if framedBottom != wm.windowScreenY() {
+			t.Errorf("%s framed: top margin %d, bottom margin %d", theme, wm.windowScreenY(), framedBottom)
+		}
+		bw := wm.Cfg.BorderWidth
+		unframedBottom := wm.ScreenHeight - (wm.windowScreenY() + wm.windowClientHeight(1) + 2*bw)
+		if unframedBottom != wm.windowScreenY() {
+			t.Errorf("%s unframed: top margin %d, bottom margin %d", theme, wm.windowScreenY(), unframedBottom)
+		}
 	}
 }
 
@@ -727,11 +708,12 @@ func TestWindowHeightWithButtonBars(t *testing.T) {
 	wm := newTestWM(nil, 0)
 	wm.ScreenHeight = 1080
 	wm.Cfg = DefaultConfig()
+	wm.Cfg.Appearance.Theme = "papyr"
 	wm.Cfg.Gap = 10
 	wm.Cfg.BorderWidth = 2
-	// 1080 - 10*2 - 2*2 - 8*2 = 1040
-	if h := wm.windowHeight(); h != 1040 {
-		t.Errorf("expected 1040, got %d", h)
+	// 1080 - 10*2 - 8*2 = 1044 (border_width only applies to unframed windows)
+	if h := wm.windowHeight(); h != 1044 {
+		t.Errorf("expected 1044, got %d", h)
 	}
 }
 
@@ -739,6 +721,7 @@ func TestWindowWidthMinimized(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1}, 0)
 	wm.ScreenWidth = 1280
 	wm.Cfg = DefaultConfig()
+	wm.Cfg.Appearance.Theme = "papyr"
 	wm.Frames = make(map[xproto.Window]*Frame)
 	wm.Frames[1] = &Frame{Minimized: true}
 
@@ -851,8 +834,8 @@ func TestConfigPartialOverride(t *testing.T) {
 	if cfg.BorderWidth != 3 {
 		t.Errorf("BorderWidth should keep default 3, got %d", cfg.BorderWidth)
 	}
-	if cfg.Colors.Background != "000000" {
-		t.Errorf("Background should keep default, got %s", cfg.Colors.Background)
+	if cfg.Appearance.Theme != "win31" {
+		t.Errorf("Appearance.Theme should keep default, got %s", cfg.Appearance.Theme)
 	}
 }
 
@@ -968,138 +951,41 @@ func TestBuildSpawnEnvEmptyDisplay(t *testing.T) {
 // Autostart tests
 // ---------------------------------------------------------------------------
 
+// TestRunAutostart checks runAutostart tolerates every file shape without
+// panicking; nil content means the autostart file is absent.
 func TestRunAutostart(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	// Create autostart file.
-	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
-	os.MkdirAll(cfgDir, 0755)
-	autostartPath := filepath.Join(cfgDir, "autostart")
-
-	// Write commands — use 'true' which always succeeds.
-	content := "# comment line\n/bin/true\n/usr/bin/true\n"
-	os.WriteFile(autostartPath, []byte(content), 0644)
-
-	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
-	// Should not panic.
-	wm.runAutostart()
+	for _, tc := range []struct {
+		name    string
+		content *string
+	}{
+		{"commands", ptr("# comment line\n/bin/true\n/usr/bin/true\n")},
+		{"no-file", nil},
+		{"empty", ptr("")},
+		{"only-comments", ptr("# comment\n  # indented comment\n\n")},
+		{"with-args", ptr("/bin/echo hello world\n")},
+		{"command-fails", ptr("/nonexistent/binary_xyzzy\n")},
+		{"mixed", ptr("/bin/true\n/nonexistent/fail_cmd\n/bin/true\n")},
+		{"blank-lines", ptr("   \n\t\n/bin/true\n  \t  \n")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			if tc.content != nil {
+				cfgDir := filepath.Join(home, ".config", "papyrwm")
+				if err := os.MkdirAll(cfgDir, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(cfgDir, "autostart"), []byte(*tc.content), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
+			wm.runAutostart()
+		})
+	}
 }
 
-func TestRunAutostartNoFile(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
-	// Should not panic when no autostart file exists.
-	wm.runAutostart()
-}
-
-func TestRunAutostartEmptyFile(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
-	os.MkdirAll(cfgDir, 0755)
-	os.WriteFile(filepath.Join(cfgDir, "autostart"), []byte(""), 0644)
-
-	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
-	wm.runAutostart()
-}
-
-func TestRunAutostartOnlyComments(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
-	os.MkdirAll(cfgDir, 0755)
-	os.WriteFile(filepath.Join(cfgDir, "autostart"),
-		[]byte("# comment\n  # indented comment\n\n"), 0644)
-
-	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
-	wm.runAutostart()
-}
-
-func TestRunAutostartWithArgs(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
-	os.MkdirAll(cfgDir, 0755)
-	// echo with args — should succeed.
-	os.WriteFile(filepath.Join(cfgDir, "autostart"),
-		[]byte("/bin/echo hello world\n"), 0644)
-
-	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
-	wm.runAutostart()
-}
-
-func TestRunAutostartCommandFails(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
-	os.MkdirAll(cfgDir, 0755)
-	// Command that definitely doesn't exist.
-	os.WriteFile(filepath.Join(cfgDir, "autostart"),
-		[]byte("/nonexistent/binary_xyzzy\n"), 0644)
-
-	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
-	// Should not panic — just logs the error.
-	wm.runAutostart()
-}
-
-func TestRunAutostartMixedSuccessAndFailure(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
-	os.MkdirAll(cfgDir, 0755)
-	// Mix of working and failing commands.
-	os.WriteFile(filepath.Join(cfgDir, "autostart"),
-		[]byte("/bin/true\n/nonexistent/fail_cmd\n/bin/true\n"), 0644)
-
-	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
-	wm.runAutostart()
-}
-
-func TestRunAutostartBlankLines(t *testing.T) {
-	origHome := os.Getenv("HOME")
-	defer os.Setenv("HOME", origHome)
-
-	tmpDir := t.TempDir()
-	os.Setenv("HOME", tmpDir)
-
-	cfgDir := filepath.Join(tmpDir, ".config", "papyrwm")
-	os.MkdirAll(cfgDir, 0755)
-	// Whitespace-only lines should be skipped.
-	os.WriteFile(filepath.Join(cfgDir, "autostart"),
-		[]byte("   \n\t\n/bin/true\n  \t  \n"), 0644)
-
-	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
-	wm.runAutostart()
-}
+func ptr[T any](v T) *T { return &v }
 
 func TestClearSessionWithNoWindows(t *testing.T) {
 	origHome := os.Getenv("HOME")
@@ -1678,6 +1564,7 @@ func TestWindowStripWidthMinimized(t *testing.T) {
 	wm := newTestWM([]xproto.Window{1}, 0)
 	wm.ScreenWidth = 1280
 	wm.Cfg = DefaultConfig()
+	wm.Cfg.Appearance.Theme = "papyr"
 	wm.Frames = map[xproto.Window]*Frame{
 		1: {Minimized: true},
 	}
@@ -2016,69 +1903,57 @@ func TestScrollRightWithNilX(t *testing.T) {
 // slideWindowLeft / slideWindowRight tests
 // ---------------------------------------------------------------------------
 
-func TestSlideWindowLeft(t *testing.T) {
-	winIDs := []xproto.Window{10, 20, 30, 40}
-	wm := newTestWM(winIDs, 2) // focus on 30 (idx 2)
-	wm.ScreenWidth = 1280
-
-	// Slide window 30 left — should swap with 20 (idx 1).
-	wm.slideWindowLeft(30)
-	if wm.Windows[0] != 10 || wm.Windows[1] != 30 || wm.Windows[2] != 20 || wm.Windows[3] != 40 {
-		t.Errorf("slideWindowLeft(30): unexpected order: %v", wm.Windows)
+func TestSlideWindow(t *testing.T) {
+	type step struct {
+		right     bool
+		client    xproto.Window
+		wantOrder []xproto.Window
+		wantFocus int
 	}
-	if wm.FocusIdx != 1 {
-		t.Errorf("slideWindowLeft should move FocusIdx from 2 to 1, got %d", wm.FocusIdx)
-	}
-
-	// Slide again — should swap 30 with 10 (idx 0).
-	wm.slideWindowLeft(30)
-	if wm.Windows[0] != 30 || wm.Windows[1] != 10 || wm.Windows[2] != 20 || wm.Windows[3] != 40 {
-		t.Errorf("slideWindowLeft(30) second: unexpected order: %v", wm.Windows)
-	}
-	if wm.FocusIdx != 0 {
-		t.Errorf("slideWindowLeft should move FocusIdx to 0, got %d", wm.FocusIdx)
-	}
-
-	// Already at left edge — should be no-op.
-	wm.slideWindowLeft(30)
-	if wm.Windows[0] != 30 {
-		t.Errorf("slideWindowLeft at left edge should be no-op")
-	}
-	if wm.FocusIdx != 0 {
-		t.Errorf("FocusIdx should remain 0, got %d", wm.FocusIdx)
-	}
-}
-
-func TestSlideWindowRight(t *testing.T) {
-	winIDs := []xproto.Window{10, 20, 30, 40}
-	wm := newTestWM(winIDs, 1) // focus on 20 (idx 1)
-	wm.ScreenWidth = 1280
-
-	// Slide window 20 right — should swap with 30 (idx 2).
-	wm.slideWindowRight(20)
-	if wm.Windows[0] != 10 || wm.Windows[1] != 30 || wm.Windows[2] != 20 || wm.Windows[3] != 40 {
-		t.Errorf("slideWindowRight(20): unexpected order: %v", wm.Windows)
-	}
-	if wm.FocusIdx != 2 {
-		t.Errorf("slideWindowRight should move FocusIdx from 1 to 2, got %d", wm.FocusIdx)
-	}
-
-	// Slide again — should swap with 40 (idx 3).
-	wm.slideWindowRight(20)
-	if wm.Windows[0] != 10 || wm.Windows[1] != 30 || wm.Windows[2] != 40 || wm.Windows[3] != 20 {
-		t.Errorf("slideWindowRight(20) second: unexpected order: %v", wm.Windows)
-	}
-	if wm.FocusIdx != 3 {
-		t.Errorf("slideWindowRight should move FocusIdx to 3, got %d", wm.FocusIdx)
-	}
-
-	// Already at right edge — should be no-op.
-	wm.slideWindowRight(20)
-	if wm.Windows[3] != 20 {
-		t.Errorf("slideWindowRight at right edge should be no-op")
-	}
-	if wm.FocusIdx != 3 {
-		t.Errorf("FocusIdx should remain 3, got %d", wm.FocusIdx)
+	for _, tc := range []struct {
+		name  string
+		wins  []xproto.Window
+		focus int
+		steps []step
+	}{
+		{"left-to-edge", []xproto.Window{10, 20, 30, 40}, 2, []step{
+			{false, 30, []xproto.Window{10, 30, 20, 40}, 1},
+			{false, 30, []xproto.Window{30, 10, 20, 40}, 0},
+			{false, 30, []xproto.Window{30, 10, 20, 40}, 0},
+		}},
+		{"right-to-edge", []xproto.Window{10, 20, 30, 40}, 1, []step{
+			{true, 20, []xproto.Window{10, 30, 20, 40}, 2},
+			{true, 20, []xproto.Window{10, 30, 40, 20}, 3},
+			{true, 20, []xproto.Window{10, 30, 40, 20}, 3},
+		}},
+		{"left-edge-cases", []xproto.Window{10, 20, 30}, 1, []step{
+			{false, 10, []xproto.Window{10, 20, 30}, 1},
+			{false, 99, []xproto.Window{10, 20, 30}, 1},
+			{false, 20, []xproto.Window{20, 10, 30}, 0},
+		}},
+		{"right-edge-cases", []xproto.Window{10, 20, 30}, 1, []step{
+			{true, 30, []xproto.Window{10, 20, 30}, 1},
+			{true, 99, []xproto.Window{10, 20, 30}, 1},
+			{true, 20, []xproto.Window{10, 30, 20}, 2},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wm := newTestWM(tc.wins, tc.focus)
+			wm.ScreenWidth = 1280
+			for i, st := range tc.steps {
+				if st.right {
+					wm.slideWindowRight(st.client)
+				} else {
+					wm.slideWindowLeft(st.client)
+				}
+				if !slices.Equal(wm.Windows, st.wantOrder) {
+					t.Errorf("step %d: order %v, want %v", i, wm.Windows, st.wantOrder)
+				}
+				if wm.FocusIdx != st.wantFocus {
+					t.Errorf("step %d: FocusIdx=%d, want %d", i, wm.FocusIdx, st.wantFocus)
+				}
+			}
+		})
 	}
 }
 
@@ -2705,53 +2580,5 @@ func TestLoadSessionNegativeFocusIdx(t *testing.T) {
 	// FocusIdx is preserved as-is — clamping is deferred to Relayout.
 	if wm.FocusIdx != -1 {
 		t.Errorf("expected FocusIdx=-1 (preserved from session), got %d", wm.FocusIdx)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Slide window edge case tests
-// ---------------------------------------------------------------------------
-
-func TestSlideWindowLeftEdgeCases(t *testing.T) {
-	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
-
-	wm.slideWindowLeft(10)
-	if wm.Windows[0] != 10 {
-		t.Error("first window should not slide left")
-	}
-
-	wm.slideWindowLeft(99)
-	if wm.FocusIdx != 1 {
-		t.Error("focus should not change for non-existent window")
-	}
-
-	wm.slideWindowLeft(20)
-	if wm.Windows[0] != 20 || wm.Windows[1] != 10 {
-		t.Errorf("expected [20,10,30], got %v", wm.Windows)
-	}
-	if wm.FocusIdx != 0 {
-		t.Errorf("focus should follow slide: got %d, want 0", wm.FocusIdx)
-	}
-}
-
-func TestSlideWindowRightEdgeCases(t *testing.T) {
-	wm := newTestWM([]xproto.Window{10, 20, 30}, 1)
-
-	wm.slideWindowRight(30)
-	if wm.Windows[2] != 30 {
-		t.Error("last window should not slide right")
-	}
-
-	wm.slideWindowRight(99)
-	if wm.FocusIdx != 1 {
-		t.Error("focus should not change for non-existent window")
-	}
-
-	wm.slideWindowRight(20)
-	if wm.Windows[1] != 30 || wm.Windows[2] != 20 {
-		t.Errorf("expected [10,30,20], got %v", wm.Windows)
-	}
-	if wm.FocusIdx != 2 {
-		t.Errorf("focus should follow slide: got %d, want 2", wm.FocusIdx)
 	}
 }

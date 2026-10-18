@@ -1,3 +1,10 @@
+---
+status: planned
+description: "Config hot-reload and session reliability plan; Wave 2 delivered, Wave 3 pending."
+created: 2026-08-08
+updated: 2026-10-16
+tags: [config, session, plan]
+---
 # Configuration Hot-Reload & Session Reliability Plan
 
 **Status:** 🟡 In progress (Wave 2 delivered key reliability fixes; Wave 3 items pending) | **Date:** 2026-10-16
@@ -275,3 +282,9 @@ For v2, track `_NET_WM_PID` + `spawnOrder` to match windows more precisely.
   `_NET_WM_PID` is stale. Mitigation: fall back to WM_CLASS matching.
 - **`pendingRestore` map never cleaned up** if some apps never map.
   Mitigation: clear the map after the 5-second timeout.
+
+## Related
+
+- [ipc_plan.md](ipc_plan.md) — `papyrwm-ctl reload` triggers config reload
+- [docker_audit_plan.md](docker_audit_plan.md) — execution tracking for reload/session fixes
+- [keyboard-mappings.md](keyboard-mappings.md) — keybindings re-grabbed on reload

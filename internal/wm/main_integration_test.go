@@ -5,6 +5,7 @@ package wm
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,6 +24,12 @@ import (
 // Run with: make test-integration
 // ---------------------------------------------------------------------------
 
+// Xvfb screen size used by every integration test; WMs must match it.
+const (
+	xvfbWidth  = 1280
+	xvfbHeight = 720
+)
+
 // startXvfb launches a virtual X server using -displayfd and returns
 // the allocated display (e.g. ":1") and cleanup function.
 func startXvfb(t *testing.T) (string, func()) {
@@ -31,7 +38,7 @@ func startXvfb(t *testing.T) (string, func()) {
 	if err != nil {
 		t.Fatalf("failed to create displayfd pipe: %v", err)
 	}
-	cmd := exec.Command("Xvfb", "-displayfd", "3", "-ac", "-screen", "0", "1280x720x24")
+	cmd := exec.Command("Xvfb", "-displayfd", "3", "-ac", "-screen", "0", fmt.Sprintf("%dx%dx24", xvfbWidth, xvfbHeight))
 	cmd.ExtraFiles = []*os.File{w}
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("failed to start Xvfb: %v", err)
@@ -55,9 +62,29 @@ func startXvfb(t *testing.T) (string, func()) {
 }
 
 func newIntegrationWM(X *xgbutil.XUtil) *PapyrWM {
-	wm := newWM(X, DefaultConfig(), 1280, 720)
+	return newIntegrationWMWith(X, DefaultConfig())
+}
+
+func newIntegrationWMWith(X *xgbutil.XUtil, cfg Config) *PapyrWM {
+	wm := newWM(X, cfg, xvfbWidth, xvfbHeight)
 	wm.internAtoms()
 	return wm
+}
+
+// startMockDesktop starts Xvfb, connects and returns a WM with the themed
+// desktop background, ready for papyr-mock clients and screenshots.
+func startMockDesktop(t *testing.T, cfg Config) (*xgbutil.XUtil, *PapyrWM) {
+	t.Helper()
+	display, cleanup := startXvfb(t)
+	t.Cleanup(cleanup)
+	X, err := xgbutil.NewConnDisplay(display)
+	if err != nil {
+		t.Fatalf("connect display %s: %v", display, err)
+	}
+	t.Cleanup(func() { X.Conn().Close() })
+	wm := newIntegrationWMWith(X, cfg)
+	wm.setupRootBackground()
+	return X, wm
 }
 
 func runEventLoop(t *testing.T, X *xgbutil.XUtil) func() {
@@ -200,7 +227,7 @@ func TestIntegration_RelayoutWithWindows(t *testing.T) {
 		expectedX := wm.windowScreenX(i)
 		expectedY := wm.windowScreenY()
 		expectedW := wm.windowWidth(i)
-		expectedH := wm.windowHeight()
+		expectedH := wm.windowClientHeight(i)
 
 		if geom.X() != expectedX {
 			t.Errorf("window %d: expected X=%d, got %d", i, expectedX, geom.X())
@@ -365,8 +392,8 @@ func TestIntegration_FrameResize(t *testing.T) {
 	wm.Frames[clientWin.Id] = frame
 	wm.frameToClient[frame.FrameID] = clientWin.Id
 
-	// Resize frame: 500x400 -> client area is 500-16=484 x 400-16=384.
-	bs := buttonSize
+	// Resize using the selected theme's asymmetric extents.
+	e := wm.decorationTheme().Extents
 	wm.resizeFrame(frame, 50, 60, 500, 400)
 
 	// Verify frame geometry.
@@ -384,13 +411,13 @@ func TestIntegration_FrameResize(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to get client geometry: %v", err)
 	}
-	expectedClientW := 500 - bs*2
-	expectedClientH := 400 - bs*2
-	if cGeom.X() != bs || cGeom.Y() != bs ||
+	expectedClientW := 500 - e.Left - e.Right
+	expectedClientH := 400 - e.Top - e.Bottom
+	if cGeom.X() != e.Left || cGeom.Y() != e.Top ||
 		cGeom.Width() != expectedClientW || cGeom.Height() != expectedClientH {
 		t.Errorf("unexpected client geometry: x=%d, y=%d, w=%d, h=%d (want x=%d, y=%d, w=%d, h=%d)",
 			cGeom.X(), cGeom.Y(), cGeom.Width(), cGeom.Height(),
-			bs, bs, expectedClientW, expectedClientH)
+			e.Left, e.Top, expectedClientW, expectedClientH)
 	}
 
 	// Clean up

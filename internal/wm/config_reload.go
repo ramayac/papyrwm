@@ -21,15 +21,6 @@ import (
 // restarting the WM.
 func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	// Phase 1: Validate everything before applying anything.
-	if _, err := parseHexColour(newCfg.Colors.Background); err != nil {
-		return fmt.Errorf("invalid colours.background: %w", err)
-	}
-	if _, err := parseHexColour(newCfg.Colors.BorderActive); err != nil {
-		return fmt.Errorf("invalid colours.border_active: %w", err)
-	}
-	if _, err := parseHexColour(newCfg.Colors.BorderInactive); err != nil {
-		return fmt.Errorf("invalid colours.border_inactive: %w", err)
-	}
 	fillConfigDefaults(&newCfg)
 	if err := validateWidthRatios(newCfg.WidthRatios); err != nil {
 		return err
@@ -38,19 +29,29 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 		return fmt.Errorf("animation_duration_ms out of range [0, 5000]")
 	}
 
+	theme, err := resolveTheme(newCfg)
+	if err != nil {
+		return err
+	}
+	font, err := wm.prepareTitleFont(theme)
+	if err != nil {
+		return err
+	}
+
 	// Phase 2: Check if keybindings changed (requires re-grab).
 	oldCfg := wm.Cfg
 	keysChanged := oldCfg.Keys != newCfg.Keys || oldCfg.Mouse != newCfg.Mouse
 
 	// Phase 3: Apply non-keybinding changes.
+	wm.cancelFramePress()
+	wm.invalidateAnimation()
+	oldFont := wm.titleFont
 	wm.Cfg = newCfg
-
-	bg, _ := parseHexColour(newCfg.Colors.Background)
-	ba, _ := parseHexColour(newCfg.Colors.BorderActive)
-	bi, _ := parseHexColour(newCfg.Colors.BorderInactive)
-	wm.BgColor = bg
-	wm.BorderActive = ba
-	wm.BorderInactive = bi
+	wm.setTheme(theme)
+	wm.titleFont = font
+	if oldFont != nil && oldFont != font && wm.X != nil {
+		xproto.CloseFont(wm.X.Conn(), oldFont.ID)
+	}
 
 	// Clamp per-window ratio indices if the new ratio list is shorter.
 	maxIdx := len(newCfg.WidthRatios) - 1
@@ -88,77 +89,62 @@ func (wm *PapyrWM) registerBindings() {
 	cfg := wm.Cfg
 
 	// Re-attach keyboard bindings.
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: Terminal (%s)", cfg.Keys.Terminal)
-		for _, term := range cfg.Terminals {
-			err := wm.launch(term)
-			if err == nil {
-				log.Printf("Launched terminal: %s", term)
-				return
+	keys := []struct {
+		name, key string
+		run       func()
+	}{
+		{"Terminal", cfg.Keys.Terminal, func() {
+			for _, term := range cfg.Terminals {
+				err := wm.launch(term)
+				if err == nil {
+					log.Printf("Launched terminal: %s", term)
+					return
+				}
+				log.Printf("Terminal '%s' not available: %v", term, err)
 			}
-			log.Printf("Terminal '%s' not available: %v", term, err)
-		}
-		log.Println("ERROR: No terminal found")
-	}).Connect(wm.X, root, cfg.Keys.Terminal, true)
-
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: Runner (%s)", cfg.Keys.Runner)
-		for _, r := range cfg.Runners {
-			if err := wm.launch(r); err == nil {
-				log.Printf("Launched runner: %s", r)
-				return
+			log.Println("ERROR: No terminal found")
+		}},
+		{"Runner", cfg.Keys.Runner, func() {
+			for _, r := range cfg.Runners {
+				if err := wm.launch(r); err == nil {
+					log.Printf("Launched runner: %s", r)
+					return
+				}
 			}
-		}
-		log.Println("No runner found — install dmenu, rofi, or wofi")
-	}).Connect(wm.X, root, cfg.Keys.Runner, true)
-
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: FocusLeft (%s)", cfg.Keys.FocusLeft)
-		wm.ScrollLeft()
-	}).Connect(wm.X, root, cfg.Keys.FocusLeft, true)
-
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: FocusRight (%s)", cfg.Keys.FocusRight)
-		wm.ScrollRight()
-	}).Connect(wm.X, root, cfg.Keys.FocusRight, true)
-
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: CycleWidth (%s)", cfg.Keys.CycleWidth)
-		wm.CycleWidth()
-	}).Connect(wm.X, root, cfg.Keys.CycleWidth, true)
-
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: SaveSession (%s)", cfg.Keys.SaveSession)
-		if err := wm.SaveSession(); err != nil {
-			log.Printf("SaveSession FAILED: %v", err)
-		}
-	}).Connect(wm.X, root, cfg.Keys.SaveSession, true)
-
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: Quit (%s)", cfg.Keys.Quit)
-		wm.Quit()
-	}).Connect(wm.X, root, cfg.Keys.Quit, true)
-
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: ClearSession (%s)", cfg.Keys.ClearSession)
-		wm.ClearSession()
-	}).Connect(wm.X, root, cfg.Keys.ClearSession, true)
-
-	keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		wm.debugf("Key: CloseWindow (%s)", cfg.Keys.CloseWindow)
-		wm.CloseFocusedWindow()
-	}).Connect(wm.X, root, cfg.Keys.CloseWindow, true)
+			log.Println("No runner found — install dmenu, rofi, or wofi")
+		}},
+		{"FocusLeft", cfg.Keys.FocusLeft, wm.ScrollLeft},
+		{"FocusRight", cfg.Keys.FocusRight, wm.ScrollRight},
+		{"CycleWidth", cfg.Keys.CycleWidth, wm.CycleWidth},
+		{"SaveSession", cfg.Keys.SaveSession, func() {
+			if err := wm.SaveSession(); err != nil {
+				log.Printf("SaveSession FAILED: %v", err)
+			}
+		}},
+		{"Quit", cfg.Keys.Quit, wm.Quit},
+		{"ClearSession", cfg.Keys.ClearSession, wm.ClearSession},
+		{"CloseWindow", cfg.Keys.CloseWindow, wm.CloseFocusedWindow},
+	}
+	for _, k := range keys {
+		keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
+			wm.debugf("Key: %s (%s)", k.name, k.key)
+			k.run()
+		}).Connect(wm.X, root, k.key, true)
+	}
 
 	// Re-attach mouse bindings.
-	mousebind.ButtonPressFun(func(xu *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		wm.debugf("Mouse: ScrollRight (%s)", cfg.Mouse.ScrollRight)
-		wm.ScrollRight()
-	}).Connect(wm.X, root, cfg.Mouse.ScrollRight, false, true)
-
-	mousebind.ButtonPressFun(func(xu *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		wm.debugf("Mouse: ScrollLeft (%s)", cfg.Mouse.ScrollLeft)
-		wm.ScrollLeft()
-	}).Connect(wm.X, root, cfg.Mouse.ScrollLeft, false, true)
+	for _, b := range []struct {
+		name, button string
+		run          func()
+	}{
+		{"ScrollRight", cfg.Mouse.ScrollRight, wm.ScrollRight},
+		{"ScrollLeft", cfg.Mouse.ScrollLeft, wm.ScrollLeft},
+	} {
+		mousebind.ButtonPressFun(func(xu *xgbutil.XUtil, e xevent.ButtonPressEvent) {
+			wm.debugf("Mouse: %s (%s)", b.name, b.button)
+			b.run()
+		}).Connect(wm.X, root, b.button, false, true)
+	}
 
 	mousebind.ButtonPressFun(func(xu *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 		clickIdx := wm.findWindowIndexAt(e.RootX)

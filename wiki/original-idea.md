@@ -1,3 +1,10 @@
+---
+status: legacy
+description: "Historical v0 prompt and early scaffold used to bootstrap PapyrWM."
+created: 2026-08-02
+updated: 2026-10-16
+tags: [historical]
+---
 # Original Idea (Historical v0 Prompt)
 
 This page preserves the initial prompt and early scaffold used to bootstrap PapyrWM.
@@ -345,9 +352,9 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) {
  test:
 
  2.Build PapyrWM:Compile binary using Makefile or Go.In your project folder, compile the binary using make (or go build directly):Bashmake build
-# or: go build -o bin/papyrwm main.go
+`# or: go build -o bin/papyrwm main.go`
 3.Launch Xephyr Test Server:Creates a nested window inside your KDE Plasma session.Start a nested X11 server on display :1:BashXephyr -ac -br -noreset -screen 1280x720 :1 &
 A blank black/gray window will appear on your desktop.4.Run PapyrWM in Xephyr:Target display :1.Target PapyrWM to display :1 using make run or running the binary directly:Bashmake run
-# or: DISPLAY=:1 ./bin/papyrwm
+`# or: DISPLAY=:1 ./bin/papyrwm`
 5.Test Interactions Inside Xephyr:Konsole is pre-installed on Kubuntu.Click inside the Xephyr window to focus it. Since Konsole is the default terminal in Kubuntu, you can test spawning windows by opening Konsole explicitly into display :1 from another terminal tab:BashDISPLAY=:1 konsole &
 Once windows appear, test your controls:Super + H / Super + L: Focus left / right.Super + Mouse Scroll: Pan horizontally across paper strips.Super + Left Click & Drag: Drag a window left/right to swap its ribbon order.Super + Shift + S: Save session state.

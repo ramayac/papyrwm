@@ -1,3 +1,10 @@
+---
+status: legacy
+description: "Removed v1 minimap position bar design and why it was dropped."
+created: 2026-08-02
+updated: 2026-10-16
+tags: [removed, historical]
+---
 # Removed v1 design: Minimap Position Bar
 
 **Status:** ❌ Removed (2026-08-02)

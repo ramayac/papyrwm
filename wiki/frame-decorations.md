@@ -1,133 +1,169 @@
-# Windows 2.x-Style Frame Decorations for PapyrWM
+---
+status: current
+description: "Frame geometry, controls, button placement and rendering for the win31, windowmaker and papyr themes."
+created: 2026-08-08
+updated: 2026-10-17
+tags: [themes, frames, ui]
+---
+# Frame decorations
 
-Add retro Windows 2.x / ratpoison-style window decorations with native X11-drawn corner buttons. The WM is a **reparenting window manager** that wraps each client window in a frame with four corner buttons.
+PapyrWM is a reparenting WM: each client lives in one decorative X11 frame.
+The **default is Windows 3.1/3.11-inspired `win31`**. Select `papyr` explicitly
+for the original 8px checkerboard surround, or `windowmaker` for a Window
+Maker/NeXTSTEP-inspired frame. Each theme is a JSON file in [`theme/`](../theme)
+(see [colors](colors.md)); its `style` picks one of the three renderers below.
 
-> **Related:** [`colors.md`](colors.md) — colour theming · [`keyboard-mappings.md`](keyboard-mappings.md) — button actions · [`margins.md`](margins.md) — border & gap layout · [`lessons.md`](lessons.md) — CopyPlane depth bug, sub-windows vs direct drawing · [`fixplan.md`](fixplan.md) — reparenting integration plan
+See [the implementation plan and results](retro-ui-plan.md),
+[colors](colors.md), [margins](margins.md), and [button actions](keyboard-mappings.md).
 
-## Resolved Decisions
+## Configuration and migration
 
-- **No title bar** — placeholder structure only, title bar height = 0
-- **No font/text rendering** — buttons only, no window name display
-- **Colors** — buttons use existing `border_active` / `border_inactive` colors (no new config keys)
-- **Minimize** — collapse to a narrow strip in the ribbon
-- **Drawing method** — native X11 primitives (`PolyFillRectangle`, `PolySegment`) directly on the frame window — no sub-windows, no `CopyPlane`
-
-## Visual Design
-
-```
-┌─[▼]──────────────────────[✕]─┐   ← Top edge: minimize (left), close (right)
-│                               │
-│       Client Window           │   ← Client reparented inside frame
-│                               │
-└─[◄]──────────────────────[►]─┘   ← Bottom edge: slide-left (left), slide-right (right)
-```
-
-- **Top-left button (▼):** Minimize (collapse to narrow strip)
-- **Top-right button (✕):** Close (calls `sendDeleteWindow`)
-- **Bottom-left button (◄):** Slide window one position left in the ribbon
-- **Bottom-right button (►):** Slide window one position right in the ribbon
-- **All graphics:** Native X11 primitives — no pixmaps, no `CopyPlane`, no sub-windows
-
-## Architecture
-
-### Data structures
-
-```go
-// buttonSize is the square dimension of corner buttons (pixels).
-const buttonSize = 8
-
-// Frame wraps a client window with decorations.
-// Buttons are drawn directly on the frame window — no sub-windows.
-type Frame struct {
-    FrameID   xproto.Window // The outer frame window (parent)
-    ClientID  xproto.Window // The original client window (reparented child)
-    Minimized bool          // True if collapsed to narrow strip
-    W, H      int           // Current frame geometry for hit-testing/redraw
-    ignoreUnmap int         // WM-initiated unmaps to swallow
+```json
+{
+  "appearance": {
+    "theme": "win31",
+    "titlebar_height": 22
+  }
 }
 ```
 
-### Key functions
+Existing files without `appearance.theme` now use `win31` too. To retain the
+previous appearance, set `"appearance": {"theme": "papyr"}` and run
+`papyrwm-ctl reload`. Unknown themes are rejected. Theme selection changes the
+root background (from the theme file) but not gaps, ratios, animation,
+keybindings, application themes, or sessions.
 
-```go
-func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, error)
-func (wm *PapyrWM) destroyFrame(f *Frame)
-func (wm *PapyrWM) resizeFrame(f *Frame, x, y, w, h int)
-func (wm *PapyrWM) redrawFrame(f *Frame, active bool, fw, fh int)
-func (wm *PapyrWM) drawCheckerboard(drawable, x, y int16, w, h uint16, col, bg uint32)
-func (wm *PapyrWM) drawMinimizeIcon(drawable xproto.Window, cx, cy int16, col uint32)
-func (wm *PapyrWM) drawCloseIcon(drawable xproto.Window, cx, cy int16, col uint32)
-func (wm *PapyrWM) drawLeftIcon(drawable xproto.Window, cx, cy int16, col uint32)
-func (wm *PapyrWM) drawRightIcon(drawable xproto.Window, cx, cy int16, col uint32)
-func (wm *PapyrWM) toggleMinimize(f *Frame)
-func (wm *PapyrWM) frameForIndex(idx int) *Frame
+## Window Maker style
+
+```text
++------------------------------------------------------+   1px black outline
+|[□][◄]        Application title (centered)     [►][✕]|   title bar (20px default)
++------------------------------------------------------+   black separator
+|                    client window                     |   1px side outlines
++------------------------------------------------------+
+|    |          resize bar (decorative)           |    |   8px bar with corner grips
++------------------------------------------------------+
 ```
 
-### createFrame procedure
+Extents are `{left 1, right 1, top titlebar+2, bottom 8}`. All four controls
+sit in the title bar (raised `face` squares of `titlebar-4` px): miniaturize □
+(collapse), slide ◄, slide ►, close ✕. The focused title bar is black with
+white centered text; unfocused is grey with black text. The resize bar is
+decorative (PapyrWM sizes windows via width ratios), with Window Maker-style
+grip notches 28px from each corner. Collapsed width is `4·(titlebar-4)+12`
+(68px at 20px). Press/release semantics match win31.
 
-1. Query client geometry and attributes to match depth, visual, and colormap
-2. Create frame window with `CwBorderPixel` and error checking (child of root, no X11 border — we draw our own)
-3. Remove border from client window (frame provides the visual border)
-4. Add client to save-set (`ChangeSaveSet`) so it survives WM exit/crash, then reparent client into frame, offset by `buttonSize` on all sides
-5. Map the frame (client mapped separately via `Relayout`)
-6. Wire `ButtonPress` on the frame — coordinate-based hit detection
-7. Set `_NET_FRAME_EXTENTS` so clients (such as GTK CSD) know the frame decoration extents
-8. Wire `Expose` handler — redraw decorations when frame is exposed
+## Configurable button placement
 
-### Button hit detection
+Placement comes from `buttons` (theme file or `appearance.buttons` in
+`config.json`). There are four zones, each listed left to right:
+`title_left`, `title_right`, `bottom_left`, `bottom_right`. Each of
+`collapse`, `close`, `left` and `right` must appear exactly once. Defaults:
 
-Coordinate-based on the frame's `ButtonPress` event — no sub-windows:
+| Style | title_left | title_right | bottom_left | bottom_right |
+|---|---|---|---|---|
+| `win31` / `papyr` | collapse | close | left | right |
+| `windowmaker` | collapse, left | right, close | – | – |
 
-```go
-xevent.ButtonPressFun(func(...) {
-    switch {
-    case bx < bs16 && by < bs16:                      wm.toggleMinimize(f)
-    case bx >= fw-bs16 && by < bs16:                 wm.sendDeleteWindow(f.ClientID)
-    case bx < bs16 && by >= fh-bs16:                  wm.slideWindowLeft(f.ClientID)
-    case bx >= fw-bs16 && by >= fh-bs16:             wm.slideWindowRight(f.ClientID)
-    }
-}).Connect(wm.X, frameID)
+Geometry stays in `Theme.layout()`. Placement is parsed into a fixed
+`buttonZones` array, so `Theme` stays comparable and reload diffing still
+works. Effects of an empty bottom row:
+
+- `win31` bottom extent shrinks from `titlebar+4` to 4.
+- `windowmaker` keeps its 8px resize bar.
+
+A `windowmaker` bottom row with controls becomes a `titlebar+2` bar without
+grip notches. Collapsed width follows the widest button row. Layout and
+hit-testing iterate the same placed buttons, so clicks always match what is
+drawn. Unit test: `TestThemeButtonPlacement`. Integration test: the
+`windowmaker-bottom-arrows` case of `TestIntegration_ThemeMatrix`.
+
+## Controls
+
+```text
++------------------------------------------------------+
+| [collapse]       Application title            [close] |
++------------------------------------------------------+
+|                    client window                     |
++------------------------------------------------------+
+| [slide left]                           [slide right]  |
++------------------------------------------------------+
 ```
 
-### Checkerboard pattern
+| Control | Position | Action |
+|---|---|---|
+| Collapse/restore | Top-left | Toggle narrow ribbon entry; not a desktop icon |
+| Close | Top-right | Request WM_DELETE_WINDOW, with existing KillClient fallback |
+| Slide left | Bottom-left | Swap with the previous ribbon entry |
+| Slide right | Bottom-right | Swap with the next ribbon entry |
 
-Static 8×8 bitmap pattern tiled across all four frame border strips. The
-pattern is hardcoded as the `framePattern` array in `frame.go`.
+`win31` has square beveled buttons, a navy active caption, a grey inactive
+caption, and core bitmap-font titles. Primary-button presses show a sunken
+bevel; release inside the same control activates it once. Moving outside shows
+an unpressed control; releasing outside cancels. Reload, fullscreen entry and
+frame destruction cancel any held control and release its pointer grab.
+Super-drag reorder and click-to-focus retain their existing meanings. Bare
+caption clicks focus but do not introduce free-moving or caption-drag behavior.
 
-Each byte is one row of 8 pixels (MSB left, 1 = foreground colour). The pattern
-tiles across all 4 frame border strips. The function `drawCheckerboard` first
-fills the region with the background colour, then draws the set-bit squares
-with the foreground colour on top — self-contained, no dependency on window
-`BackPixel`.
+The visible close X and bottom slide controls are deliberate PapyrWM
+adaptations, not a pixel-perfect Windows 3.11 control-box/maximize UI. The
+bottom bar is not a free-resize handle.
 
-### Drawing primitives
+`papyr` keeps its original 8px corner icons and press-time activation. Its
+checkerboard uses a reusable depth-1 8x8 stipple and a single opaque stipple
+fill per strip, not one rectangle per pixel. Glyphs use native segments and
+fills, without CopyPlane or button subwindows.
 
-All icons use native X11 drawing primitives that work at any depth:
+## Geometry and X11 correctness
 
-- **Checkerboard** → batch `PolyFillRectangle` with 1×1 cells
-- **Minimize dash** → `PolyFillRectangle` (6×2 horizontal bar)
-- **Close X** → `PolySegment` (two diagonal lines)
-- **Left arrow** → `PolySegment` (two lines forming ◄)
-- **Right arrow** → `PolySegment` (two lines forming ►)
+The shared helpers in [theme.go](../internal/wm/theme.go) supply the same
+client insets and button rectangles to drawing, hit-testing and layout.
 
-## Frame ↔ Client relationship
+| Preset | Left/right | Top/bottom | Collapsed outer width |
+|---|---|---|---|
+| `win31` | 4px each | caption height + 4px each (26px by default) | 2 x caption height + 8px (52px by default) |
+| `papyr` | 8px each | 8px each | 32px |
 
-| Concept | Window |
-|---|---|
-| Frame window | Parent, child of root, borderWidth=0, 8px checkerboard surround |
-| Client window | Child of frame, offset by 8px on all sides, borderWidth=0 |
-| `wm.Frames` | `map[clientID]*Frame` — fast lookup by client |
-| `wm.frameToClient` | `map[frameID]clientID` — reverse lookup |
+Retro controls are caption height minus 4px square. `titlebar_height` accepts
+18..40px for `win31`, subject to measured font fit; omitted means 22px.
+`papyr` is titleless and accepts only zero or an omitted height.
+Collapsed entries hide title and client while retaining all four controls.
+Frame/client sizes remain positive and within the signed drawing coordinate
+range. Tiny available areas retain minimum decoration geometry, which may
+extend beyond an unusually small screen rather than overlap buttons.
 
-## Layout impact
+`_NET_FRAME_EXTENTS` belongs to the **client** and is updated during layout
+and reload. It becomes zero for fullscreen and is removed on withdrawal.
+Cached frame positions supply root-relative synthetic ConfigureNotify events.
+Fullscreen clients fill the screen with no decoration or button hit areas;
+entering fullscreen temporarily shows a collapsed client without discarding
+its collapsed state, which resumes on exit.
 
-Frame decorations eat into client area:
-- `windowHeight()` subtracts `buttonBarHeight() * 2` (16px total)
-- Frame total size = `windowWidth() + buttonSize*2` × `windowHeight() + buttonSize*2`
-- Minimized frames collapse to `buttonSize * 2` wide
+## Titles and resources
 
-## Design decisions
+[title.go](../internal/wm/title.go) reads `_NET_WM_NAME` (UTF-8), then ICCCM
+`WM_NAME`, then `WM_CLASS`, then a stable window-ID label. Property changes and
+deletions update the cache. Controls are removed and characters outside
+printable ASCII display as `?`; full Unicode shaping is not implemented.
+Text is measured, bounded to core X11 request limits, clipped between buttons,
+and shortened with `...` when it fits. The X server's `fixed` font requires no
+new Go dependency, FreeType, Pango, or CGo.
 
-- **Direct drawing over sub-windows** — simpler, faster, visually cleaner. One window per frame. See [`lessons.md#6`](lessons.md).
-- **Native drawing over CopyPlane** — avoids depth mismatches. See [`lessons.md#4`](lessons.md).
-- **Checkerboard self-contained** — fills background explicitly rather than relying on window `BackPixel`. See [`lessons.md#3`](lessons.md).
+Font resources are prepared before committing a live reload. A preparation
+failure preserves the previous configuration and returns an IPC error. If the
+font cannot load at startup, a logged fallback explicitly switches effective
+appearance to `papyr`. Temporary drawing GCs match each frame's depth, including
+32-bit clients; colors have opaque alpha. Normal quit releases resources while
+the connection remains usable; the X server releases them on disconnect/crash.
+
+Expose repaints do not depend on a full layout redraw. Theme reload changes
+existing frames in place, invalidates stale animation targets, and preserves
+client IDs, focus, order, width ratios, fullscreen/minimized state and sessions.
+
+## Limits
+
+Only the WM-owned surround is themed. GTK/Qt widgets, browser chrome, terminal
+colors and client-side decorations are separate. There are no system menus,
+maximize emulation, desktop icons, Dock/Clip, automatic DPI scaling or
+compositing effects. See [the delivery report](retro-ui-plan.md) for tests and
+deferred work.

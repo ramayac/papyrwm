@@ -1,127 +1,103 @@
-# Margins & Borders
+---
+status: current
+description: "Gap, fallback border width and theme frame extents."
+created: 2026-08-02
+updated: 2026-10-17
+tags: [layout, themes]
+---
+# Margins and frame extents
 
-**Feature:** Gaps and border-width configuration  
-**Implemented:** day one  
-**Files:** `config.go`, `layout.go`
-
-## Overview
-
-PapyrWM uses two configurable spacing values to separate windows visually:
-a **gap** and a **border width**. For framed windows, the visible outer size
-is the client content plus frame decorations (8px on each side), and the gap
-is applied between neighboring strips.
-
-## Visual layout
-
-```
-┌── screen edge ─────────────────────────────────────┐
-│                                                    │
-│  gap (top)                                         │
-│  ┌── border (border_width px) ────────────────┐    │
-│  │                                              │    │
-│  │              window content                  │    │
-│  │                                              │    │
-│  └──────────────────────────────────────────────┘    │
-│  gap (bottom)                                        │
-│                                                      │
-│         ← gap → [window A] ← gap → [window B]        │
-│                                                      │
-└──────────────────────────────────────────────────────┘
-```
-
-## Config
+PapyrWM separates **gap**, fallback X11 **border width**, and theme-owned
+**frame extents**. See [frame decorations](frame-decorations.md) and
+[cyclic widths](cyclic-width.md).
 
 ```json
 {
   "gap": 16,
-  "border_width": 3
+  "border_width": 3,
+  "appearance": {"theme": "win31"}
 }
 ```
 
-| Key | Default | Range | Description |
-|---|---|---|---|
-| `gap` | `16` | 0–∞ px | Space between screen edges, between windows, and around borders |
-| `border_width` | `3` | 0–∞ px | X11 frame border drawn around each window |
+- `gap` is the top/side spacing and trailing space between ribbon entries.
+- `border_width` controls the X11 border of an unframed fallback client only.
+  Frames have no X border, so it does not affect framed geometry. It is
+  **not** the retro frame thickness.
+- Theme extents determine visible decoration thickness and client offset.
+  Default `win31`: left/right 4px, top/bottom `titlebar_height + 4px`.
+  Explicit `papyr`: 8px on each side.
 
-## How they interact
+## Geometry
 
-### Vertical space
+For ordinary frames (before minimum/maximum dimension guards):
 
-```
-windowHeight = ScreenHeight - (gap × 2) - (border_width × 2) - (buttonBarHeight × 2)
-```
-
-The available height for a window's **content area** is the full screen
-height minus top/bottom gaps, top/bottom borders, and the frame button
-bars (8px each). The gap sits between
-the screen edge and the border, giving each window breathing room.
-
-### Horizontal space
-
-```
-frameOuterWidth = contentWidth + (2 × buttonSize)   // framed windows
-stripWidth      = frameOuterWidth + gap
-```
-
-Each window occupies a strip in the ribbon. For framed windows, strip width
-uses the frame's true outer width plus one trailing gap. With two 50% windows,
-`stripWidth(0) + stripWidth(1) == ScreenWidth`.
-
-### Window positioning
-
-```
-screenX = gap + (idx × stripWidth) - cameraX
+```text
+clientWidth = screenWidth * ratio - 2 * gap
+outerWidth  = clientWidth + leftExtent + rightExtent
+stripWidth  = outerWidth + gap
+clientHeight = screenHeight - 2 * gap - topExtent - bottomExtent
+outerHeight = clientHeight + topExtent + bottomExtent   # = screenHeight - 2 * gap
+screenX = gap + cumulativePreviousStripWidths - cameraX
 screenY = gap
 ```
 
-- **X position:** starts at `gap` from the left screen edge, then each
-  subsequent window is offset by cumulative strip widths, minus the camera
-  offset
-- **Y position:** always starts at `gap` from the top — windows are
-  top-aligned
+Unframed fallback clients (and test fixtures that assign `wm.Windows`
+without creating frames) use `windowClientHeight(idx)`, which subtracts their
+real X border instead of theme extents:
 
-## Effect of zero values
-
-| Setting | Effect |
-|---|---|
-| `"gap": 0` | Windows touch screen edges and each other — no breathing room |
-| `"border_width": 0` | No visible window frame — active/inactive state is invisible |
-
-Setting both to zero produces a seamless ribbon of content-abutting windows
-with no visual separation.
-
-## Effect of large values
-
-| Setting | Effect |
-|---|---|
-| `"gap": 64` | Wide spacing — "gallery wall" aesthetic, fewer windows visible at once |
-| `"border_width": 10` | Thick frame — highly visible focus indicator, but eats screen real estate |
-
-## Width ratio interaction
-
-The gap is subtracted *after* computing the window content width from the
-ratio, so the formula is:
-
-```
-contentWidth = (ScreenWidth × ratio) - (gap × 2)
+```text
+clientHeight = screenHeight - 2 * gap - 2 * border_width
+outerHeight  = clientHeight + 2 * border_width          # = screenHeight - 2 * gap
 ```
 
-At 50% width on a 1920px screen with `gap=16`:
-```
-contentWidth = (1920 × 0.50) - 32 = 928 px
-```
+Either way the top and bottom margins both equal `gap`.
 
-## Design decisions
+> **Fixed asymmetry (2026-10):** `windowHeight()` used to subtract both
+> `2 * border_width` and the theme extents for every window. Framed windows
+> got `gap + 2 * border_width` at the bottom (22px vs 16px), and unframed ones
+> also lost the unused theme extents (68px vs 16px with `win31`). Screenshot
+> layout sidecars (see below) now flag this as an "asymmetric margins" warning.
 
-- **Gap is uniform** (same value for top, bottom, left, right) — simpler
-  config, cleaner aesthetic. PaperWM uses a single gap value too.
-- **Border is drawn by X server** — not an overlay. This means the border
-  is part of the window's configured geometry, not a separate decoration.
-- **No per-window overrides** — all windows share the same gap and border.
-  Per-window spacing would require a column model (deferred).
+Client width is still ratio-based; the theme does not redefine width ratios.
+Two 50% windows happen to fill 1280px at the old `papyr`/gap=16 defaults, but
+that is not an invariant of every theme. The camera centers the focused
+**outer frame**, and hit-testing uses that same outer width.
 
-## See also
+At 1280x720, gap=16, border_width=3 and the 50% ratio:
 
-- [`colors.md`](colors.md) — border colour configuration
-- [`cyclic-width.md`](cyclic-width.md) — width ratio × gap interaction
-- [`frame-decorations.md`](frame-decorations.md) — frame button bars effect on height
+| Theme | Client width | Outer width | Client height | Outer height |
+|---|---|---|---|---|
+| Default `win31` (22px caption) | 608 | 616 | 636 | 688 |
+| Explicit `papyr` | 608 | 624 | 672 | 688 |
+| Unframed fallback | 608 | 614 | 682 | 688 |
+
+Collapsed frames do not use a ratio: `win31` outer width is
+`2 * titlebar_height + 8` (52px by default), while `papyr` retains 32px.
+All controls remain available and client/title are hidden. Padding is not
+added a second time to collapsed outer widths.
+
+Geometry guards keep client sizes positive and frame dimensions within the
+signed X11 drawing range (32767px). An extremely small screen can be smaller
+than minimum frame geometry; controls stay non-overlapping rather than being
+silently shrunk or assigned negative dimensions.
+
+## Zero and large values
+
+`gap: 0` removes spacing, **not decorations**. `border_width: 0` removes the
+fallback X11 border, **not themed frames**. A large border_width does not make a retro frame thicker; use
+`appearance.titlebar_height` (18..40 for `win31`) for larger controls.
+
+Fullscreen is separate: client/frame fill the screen at (0,0), effective
+extents are zero, and neither gaps nor decoration hit areas apply. Leaving
+fullscreen restores the selected theme and prior collapse state.
+
+## Troubleshooting with layout sidecars
+
+Integration screenshots and panoramas get a JSON file with the same base name
+(`rainbow-close-keep-green.png` → `rainbow-close-keep-green.json`). Each
+window entry has `expected_outer`, `actual_outer` (queried from X),
+`actual_client`, `screen_margins` (top/bottom/left/right) and `gap_to_next`.
+The top-level `warnings` lists asymmetric margins, unexpected gaps and
+expected/actual mismatches. Panorama files also list `panorama_strips` (source
+crop X, panorama X, width and camera per strip). Generate them with
+`PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1`.

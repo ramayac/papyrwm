@@ -1,3 +1,10 @@
+---
+status: current
+description: "PaperWM-style cyclic window width ratios and per-window ratio mapping."
+created: 2026-08-02
+updated: 2026-10-17
+tags: [layout, width]
+---
 # Cyclic Width Ratios
 
 **Feature:** PaperWM-style cyclic window width cycling  
@@ -22,8 +29,10 @@ screen-width ratios in a loop for the currently focused window.
 
 After 75%, the cycle wraps back to 25%.
 
-> The values above are content widths. Framed outer width is content + 16px
-> (`2 × buttonSize`), and ribbon strip width is `outer + gap`.
+> The values above are content widths. Framed outer width is content plus
+> left/right theme extents: +8px for default `win31`, +16px for explicit `papyr`.
+> Ribbon strip width is `outer + gap`; the camera centers this outer rectangle.
+> Collapsed entries use their theme's minimum outer width instead of a ratio.
 
 ## Keybindings
 
