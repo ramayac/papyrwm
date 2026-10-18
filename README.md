@@ -141,6 +141,7 @@ Themes are JSON files. The built-in ones live in the repo's
 | `win31` (default, also for configs that omit the theme) | Windows 3.1/3.11-inspired: teal desktop, navy active caption, grey bevels, square controls |
 | `windowmaker` | Window Maker/NeXTSTEP-inspired: `#505075` desktop, black focused title bar with centered title, raised grey title-bar buttons, bottom resize bar with grips |
 | `papyr` | The original 8px gold checkerboard frame |
+| `dark-plus` | VS Code Dark+-inspired charcoal desktop and controls, blue focused caption, light text; uses win31 geometry |
 
 ```json
 {"appearance": {"theme": "windowmaker"}}
@@ -402,6 +403,7 @@ PapyrWM/
 ├── internal/
 │   └── wm/                       # Core WM implementation + tests
 ├── theme/                        # Built-in theme JSON files (embedded via go:embed)
+│   ├── dark-plus.json
 │   ├── embed.go
 │   ├── papyr.json
 │   ├── win31.json

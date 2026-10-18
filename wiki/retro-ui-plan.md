@@ -334,8 +334,8 @@ Tests cover discovery, config patching/failure preservation, default shortcut,
 real XTEST keyboard switching, all built-in styles, user themes, errors,
 fullscreen, reload, focus restoration, resize/Expose and popup cleanup.
 
-Run `make theme-picker-snapshots` for three dedicated screenshot cases
-(`papyr`, `win31`, `windowmaker`). Each opens with Super+T and navigates from
+Run `make theme-picker-snapshots` for a dedicated screenshot case for every
+built-in JSON theme (including `dark-plus`). Each opens with Super+T and navigates from
 another theme with real keyboard input, over explicitly painted managed clients.
 The tests assert theme persistence, focus/stacking, popup centering, palette
 pixels, client fills and ribbon geometry before always writing
