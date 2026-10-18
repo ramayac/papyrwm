@@ -8,8 +8,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"papyrwm/internal/mockcolors"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
@@ -113,6 +116,107 @@ func pickerAssertTop(t *testing.T, wm *PapyrWM) {
 	focus, err := xproto.GetInputFocus(wm.X.Conn()).Reply()
 	if err != nil || focus.Focus != wm.picker.window {
 		t.Fatalf("picker lost focus: %+v %v", focus, err)
+	}
+}
+
+func TestIntegration_ThemePickerScreenshots(t *testing.T) {
+	for _, name := range []string{stylePapyr, styleWin31, styleWindowMaker} {
+		t.Run(name, func(t *testing.T) {
+			withUserThemes(t, nil)
+			wm, client := pickerTestWM(t)
+			cfg := wm.Cfg
+			cfg.WidthRatios = []float64{0.25}
+			cfg.Appearance.Theme = stylePapyr
+			if name == stylePapyr {
+				cfg.Appearance.Theme = styleWindowMaker
+			}
+			if err := wm.applyConfig(cfg); err != nil {
+				t.Fatal(err)
+			}
+			var fills []uint32
+			for _, colorName := range []string{"red", "green", "blue"} {
+				hex, ok := mockcolors.Lookup(colorName)
+				if !ok {
+					t.Fatalf("missing mock colour %s", colorName)
+				}
+				fill, err := strconv.ParseUint(hex, 16, 32)
+				if err != nil {
+					t.Fatal(err)
+				}
+				win, err := xwindow.Create(client, client.RootWin())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := xproto.ChangeWindowAttributesChecked(client.Conn(), win.Id,
+					xproto.CwBackPixel, []uint32{uint32(fill)}).Check(); err != nil {
+					t.Fatal(err)
+				}
+				if err := ewmh.WmNameSet(client, win.Id, colorName+" screenshot client"); err != nil {
+					t.Fatal(err)
+				}
+				wm.manageWindow(win.Id, false)
+				fills = append(fills, uint32(fill))
+			}
+			wm.FocusIdx = 1
+			wm.Relayout()
+			themePump(t, wm.X)
+			order := slices.Clone(wm.Windows)
+			pickerOpenShortcut(t, wm)
+			p := wm.picker
+			target := slices.Index(p.names, name)
+			if target < 0 {
+				t.Fatalf("missing theme %s", name)
+			}
+			for p.selected != target {
+				key := "Down"
+				if p.selected > target {
+					key = "Up"
+				}
+				pickerTap(t, wm, key)
+			}
+			themePump(t, wm.X)
+			saved, err := reloadConfig()
+			if err != nil || saved.Appearance.Theme != name || wm.Theme.Name != name || p.err != "" {
+				t.Fatalf("theme switch failed: active=%s saved=%s error=%q: %v",
+					wm.Theme.Name, saved.Appearance.Theme, p.err, err)
+			}
+			pickerAssertTop(t, wm)
+			geom, err := xproto.GetGeometry(wm.X.Conn(), xproto.Drawable(p.window)).Reply()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if int(geom.X) != (wm.ScreenWidth-int(geom.Width))/2 ||
+				int(geom.Y) != (wm.ScreenHeight-int(geom.Height))/2 ||
+				geom.X < 0 || geom.Y < 0 || int(geom.Width) > wm.ScreenWidth || int(geom.Height) > wm.ScreenHeight {
+				t.Fatalf("picker is not centered within screen: %+v", geom)
+			}
+			if !slices.Equal(order, wm.Windows) {
+				t.Fatal("theme switch reordered clients")
+			}
+			assertLayoutClean(t, wm.X, wm)
+			for i, win := range wm.Windows {
+				if got := rgb(pixelAt(t, wm.X, xproto.Drawable(win), 8, 8)); got != fills[i] {
+					t.Fatalf("client %d fill=%06x, want %06x", i, got, fills[i])
+				}
+			}
+			if got := rgb(pixelAt(t, wm.X, xproto.Drawable(p.window), 8, 8)); got != rgb(wm.Theme.Palette.TitleActive) {
+				t.Fatalf("popup palette=%06x, want %06x", got, rgb(wm.Theme.Palette.TitleActive))
+			}
+			if got := rgb(pixelAt(t, wm.X, xproto.Drawable(wm.X.RootWin()), 0, 0)); got != rgb(wm.Theme.Palette.Background) {
+				t.Fatalf("desktop palette=%06x, want %06x", got, rgb(wm.Theme.Palette.Background))
+			}
+			label := "theme-picker-" + name
+			path, err := writeArtifactPNG(captureRoot(t, wm.X), label+".png")
+			if err != nil {
+				t.Fatal(err)
+			}
+			metadata := collectLayoutMetadata(wm.X, wm, label, "screenshot", path)
+			if _, err := writeLayoutMetadata(metadata, path); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("screenshot saved: %s", path)
+			pickerTap(t, wm, "Escape")
+		})
 	}
 }
 
