@@ -318,7 +318,7 @@ func TestThemeCameraAndCollapse(t *testing.T) {
 	wm.Frames[1] = &Frame{ClientID: 1}
 	wm.Frames[2] = &Frame{ClientID: 2}
 	wm.FocusIdx = 1
-	if wm.Theme.Name != "win31" || wm.windowHeight() != 630 {
+	if wm.Theme.Name != "win31" || wm.windowHeight() != 636 {
 		t.Fatalf("new default geometry %+v", wm.Theme)
 	}
 	if wm.windowScreenX(1)+wm.windowOuterWidth(1)/2 != 640 {

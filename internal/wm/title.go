@@ -18,7 +18,7 @@ type titleFont struct {
 }
 
 func (wm *PapyrWM) prepareTitleFont(t Theme) (*titleFont, error) {
-	if t.Style == "papyr" || wm.X == nil {
+	if t.Style == stylePapyr || wm.X == nil {
 		return nil, nil
 	}
 	font := wm.titleFont

@@ -104,7 +104,9 @@ renderer interface, plugin system or JSON drawing language was added.
 - Collapsed retro entries use outer width `2 * caption height + 8`, without
   double-counting padding. Client and title are hidden; all controls remain.
 - Ratio-based client width stays intact; camera and ribbon geometry use outer
-  width. The legacy border_width height allowance is retained.
+  width. The legacy border_width height allowance was later removed for
+  framed windows because it made the bottom margin larger than the top one
+  (see [margins](margins.md)).
 - Size guards keep client dimensions positive and drawing coordinates within
   X11 integer limits. Minimum decoration size may exceed a very small screen.
 - `_NET_FRAME_EXTENTS` is on the client, updates with layout/reload, becomes
@@ -287,6 +289,22 @@ session was claimed.
 
 Generated screenshots are test artifacts, not source assets. Full desktop
 appearance still depends on external client/toolkit themes.
+
+### Screenshot fixture correction
+
+The managed theme matrix initializes the root background and gives its dummy
+clients explicit, distinguishable background pixels before mapping. These
+fixtures have no application drawing loop; without a background, X11 leaves
+their contents undefined after resizing/reparenting. Black, grey or gold client
+regions in older captures were fixture artifacts, not theme palette choices.
+Desktop and client pixels are now checked initially and after the lifecycle
+scenario, in addition to the existing decoration assertions.
+
+Matrix captures use `-initial`, `-pressed`, `-collapsed` and `-final-state`
+labels. The final screenshot/panorama is a diagnostic of the mutated scenario:
+width, title and even theme may differ from the subtest's starting theme.
+For representative per-theme previews, use `make theme-snapshots`, not the
+matrix's final-state images. See [screenshot fixture rules](../AGENTS.md#x11-screenshot-fixtures).
 
 ## 9. Live theme picker
 

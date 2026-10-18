@@ -18,6 +18,8 @@ import (
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
 	"github.com/jezek/xgbutil/icccm"
+
+	"papyrwm/internal/mockcolors"
 )
 
 var (
@@ -37,23 +39,19 @@ func getMockBinary(t *testing.T) string {
 	return mockBinPath
 }
 
-var mockPalette = map[string]string{
-	"red":     "ff0000",
-	"green":   "00ff00",
-	"blue":    "0000ff",
-	"yellow":  "ffff00",
-	"magenta": "ff00ff",
-	"cyan":    "00ffff",
-	"orange":  "ffa500",
-	"white":   "ffffff",
-}
-
 // spawnMock builds (if needed) and starts a papyr-mock client on the current DISPLAY.
 func spawnMock(t *testing.T, name string, flags ...string) *exec.Cmd {
 	t.Helper()
 
 	bin := getMockBinary(t)
 	args := append([]string{"-name", name}, flags...)
+	// Pass the colour explicitly so assertRibbonOrder checks exactly what the
+	// mock painted. Names unknown to mockcolors render grey and fail colour checks.
+	if !strings.Contains(strings.Join(flags, " "), "-color") {
+		if hexCol, ok := mockcolors.Lookup(name); ok {
+			args = append(args, "-color", hexCol)
+		}
+	}
 	cmd := exec.Command(bin, args...)
 	cmd.Env = os.Environ()
 
@@ -181,47 +179,34 @@ func assertRibbonOrder(t *testing.T, X *xgbutil.XUtil, expectedNames ...string) 
 
 	// Verify pixel colors at center of each window
 	for _, pos := range found {
-		hexCol, ok := mockPalette[strings.ToLower(pos.name)]
+		hexCol, ok := mockcolors.Lookup(pos.name)
 		if !ok {
+			t.Errorf("assertRibbonOrder: no colour for %q in internal/mockcolors", pos.name)
 			continue
 		}
-		val, _ := strconv.ParseUint(hexCol, 16, 32)
-		expectedR := byte((val >> 16) & 0xff)
-		expectedG := byte((val >> 8) & 0xff)
-		expectedB := byte(val & 0xff)
-
-		centerX := pos.rootX + int16(pos.width/2)
-		centerY := pos.rootY + int16(pos.height/2)
-		if centerX >= 0 && centerY >= 0 && centerX < 1280 && centerY < 720 {
-			img, err := xproto.GetImage(X.Conn(), xproto.ImageFormatZPixmap,
-				xproto.Drawable(X.RootWin()), centerX, centerY, 1, 1, 0xffffffff).Reply()
-			if err == nil && len(img.Data) >= 3 {
-				// X11 ZPixmap 24/32-bit: B, G, R
-				actualB := img.Data[0]
-				actualG := img.Data[1]
-				actualR := img.Data[2]
-
-				// Allow small tolerance for antialiasing/rendering
-				diffR := int(actualR) - int(expectedR)
-				diffG := int(actualG) - int(expectedG)
-				diffB := int(actualB) - int(expectedB)
-				if diffR < 0 {
-					diffR = -diffR
-				}
-				if diffG < 0 {
-					diffG = -diffG
-				}
-				if diffB < 0 {
-					diffB = -diffB
-				}
-
-				if diffR > 10 || diffG > 10 || diffB > 10 {
-					t.Logf("assertRibbonOrder: pixel check for %s at (%d,%d): got #%02x%02x%02x, expected #%02x%02x%02x",
-						pos.name, centerX, centerY, actualR, actualG, actualB, expectedR, expectedG, expectedB)
-				}
-			}
+		want, _ := strconv.ParseUint(hexCol, 16, 32)
+		cx := int(pos.rootX) + int(pos.width)/2
+		cy := int(pos.rootY) + int(pos.height)/2
+		geom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(X.RootWin())).Reply()
+		if err != nil || cx < 0 || cy < 0 || cx >= int(geom.Width) || cy >= int(geom.Height) {
+			continue
+		}
+		got := rgb(pixelAt(t, X, xproto.Drawable(X.RootWin()), cx, cy))
+		if colourDistance(got, uint32(want)) > 10 {
+			t.Errorf("assertRibbonOrder: pixel check for %s at (%d,%d): got #%06x, expected #%06x",
+				pos.name, cx, cy, got, want)
 		}
 	}
+}
+
+// colourDistance returns the largest per-channel difference between two 0xRRGGBB colours.
+func colourDistance(a, b uint32) int {
+	d := 0
+	for shift := 0; shift <= 16; shift += 8 {
+		ca, cb := int(a>>shift&0xff), int(b>>shift&0xff)
+		d = max(d, max(ca-cb, cb-ca))
+	}
+	return d
 }
 
 func TestIntegration_MockRibbonOrder(t *testing.T) {
@@ -276,8 +261,8 @@ func TestIntegration_MockRibbonOrder(t *testing.T) {
 	wm := &PapyrWM{
 		X:              X,
 		Cfg:            DefaultConfig(),
-		ScreenWidth:    1280,
-		ScreenHeight:   720,
+		ScreenWidth:    xvfbWidth,
+		ScreenHeight:   xvfbHeight,
 		BgColor:        0x000000,
 		BorderActive:   0xFFD700,
 		BorderInactive: 0x996515,

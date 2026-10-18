@@ -6,7 +6,7 @@ import (
 )
 
 func (wm *PapyrWM) frameBackground(active bool) uint32 {
-	if wm.decorationTheme().Style != "papyr" {
+	if wm.decorationTheme().Style != stylePapyr {
 		return wm.decorationTheme().Palette.Face
 	}
 	if active {
@@ -54,7 +54,7 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 	}
 	// Only the exposed surround is painted; never overwrite the client interior.
 	e := t.Extents
-	if t.Style == "windowmaker" {
+	if t.Style == styleWindowMaker {
 		// Black outline and separators, flat beveled title bar, resize bar with corner grips.
 		fill(frameRect{0, 0, f.W, e.Top}, t.Palette.Outline)
 		fill(frameRect{0, f.H - e.Bottom, f.W, e.Bottom}, t.Palette.Outline)
@@ -101,7 +101,7 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 		var seg []xproto.Segment
 		switch b.Action {
 		case collapseAction:
-			if t.Style == "windowmaker" {
+			if t.Style == styleWindowMaker {
 				// Miniaturize: a small hollow window.
 				fill(frameRect{x + 1, y + 1, 6, 6}, t.Palette.Outline)
 				fill(frameRect{x + 2, y + 3, 4, 3}, t.Palette.Face)
@@ -132,7 +132,7 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 	xproto.SetClipRectangles(wm.X.Conn(), xproto.ClipOrderingUnsorted, gc, 0, 0, []xproto.Rectangle{{X: int16(l.Title.X), Y: int16(l.Title.Y), Width: uint16(l.Title.W), Height: uint16(l.Title.H)}})
 	baseline := l.Title.Y + (l.Title.H-wm.titleFont.Ascent-wm.titleFont.Descent)/2 + wm.titleFont.Ascent
 	tx := l.Title.X
-	if t.Style == "windowmaker" {
+	if t.Style == styleWindowMaker {
 		tw := 0
 		for i := 0; i < len(s); i++ {
 			tw += wm.titleFont.Widths[s[i]]

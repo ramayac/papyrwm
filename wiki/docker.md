@@ -77,7 +77,11 @@ verification of window placement, ribbon order, and X11 protocol handling.
 
 When `-color` is omitted, `-name` selects from standard colours:
 `red` (`ff0000`), `green` (`00ff00`), `blue` (`0000ff`), `yellow` (`ffff00`),
-`magenta` (`ff00ff`), `cyan` (`00ffff`), `orange` (`ffa500`), `white` (`ffffff`).
+`magenta` (`ff00ff`), `cyan` (`00ffff`), `orange` (`ffa500`), `white` (`ffffff`),
+`indigo` (`4b0082`), `violet` (`ee82ee`). Any other name renders grey
+(`888888`). The table lives in one place, `internal/mockcolors`, shared by
+`papyr-mock` and the integration tests: `spawnMock` passes `-color` from it
+and `assertRibbonOrder` fails on unknown names or wrong centre pixels.
 
 ### Launching Test Sequences
 

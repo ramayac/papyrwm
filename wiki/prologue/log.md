@@ -7,6 +7,14 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-10-18] merge | reconcile live theme picker with main
+
+- Preserved both live-picker behavior and screenshot fixture guidance in
+  [retro-ui-plan](../retro-ui-plan.md).
+- Included picker tests in the shared matrix selector and migrated their
+  captures to the shared pixel helpers and same-name JSON layout sidecars.
+- Restored the shell CLI client referenced by [IPC documentation](../ipc_plan.md).
+
 ## [2026-10-17] lint | bootstrap wiki-engine structure and fix lint findings
 
 - Added required files (README, index, prologue/, operations/) from the wiki-engine scaffold and filled in the PapyrWM repo map and index.
