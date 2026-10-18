@@ -1,3 +1,10 @@
+---
+status: current
+description: "Implemented retro UI plan: Windows 3.11 default, Window Maker and papyr themes, JSON theme files and configurable button placement."
+created: 2026-10-17
+updated: 2026-10-17
+tags: [themes, ui, win31, windowmaker, implemented]
+---
 # Retro UI implementation: Windows 3.11 and Window Maker
 
 **Status:** Implemented and verified. `win31` is the default; `windowmaker`
