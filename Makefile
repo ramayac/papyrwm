@@ -95,6 +95,11 @@ test-matrix-artifacts:
 	@echo "==> Running config matrix + ribbon scenarios with screenshot artifacts..."
 	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run '$(MATRIX_TESTS)' -timeout=60s ./...
 
+.PHONY: theme-picker-snapshots
+theme-picker-snapshots:
+	@echo "==> Snapshotting the theme picker in each built-in theme..."
+	go test -v -count=1 -tags=integration -run '^TestIntegration_ThemePickerScreenshots$$' -timeout=60s ./internal/wm/
+
 theme-snapshots:
 	@echo "==> Snapshotting every theme/*.json into test-artifacts/themes/ (requires Xvfb)..."
 	PAPYRWM_TEST_ARTIFACT_DIR=$(CURDIR)/test-artifacts/themes go test -v -count=1 -tags=integration -run 'TestIntegration_ThemeScreenshots' -timeout=120s ./internal/wm/

@@ -334,6 +334,15 @@ Tests cover discovery, config patching/failure preservation, default shortcut,
 real XTEST keyboard switching, all built-in styles, user themes, errors,
 fullscreen, reload, focus restoration, resize/Expose and popup cleanup.
 
+Run `make theme-picker-snapshots` for three dedicated screenshot cases
+(`papyr`, `win31`, `windowmaker`). Each opens with Super+T and navigates from
+another theme with real keyboard input, over explicitly painted managed clients.
+The tests assert theme persistence, focus/stacking, popup centering, palette
+pixels, client fills and ribbon geometry before always writing
+`test-artifacts/screenshots/theme-picker-<theme>.png` plus a same-name `.json`
+layout sidecar, relative to the project root. The existing
+`PAPYRWM_TEST_ARTIFACT_DIR` override is respected.
+
 ## 10. Deferred and intentional limitations
 
 - Window Maker Dock/Clip, appicons, root menu and shading.

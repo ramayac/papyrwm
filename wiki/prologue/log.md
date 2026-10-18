@@ -9,6 +9,10 @@ Append-only timeline of wiki maintenance activity.
 
 ## [2026-10-18] merge | reconcile live theme picker with main
 
+- Added three keyboard-driven picker screenshot cases and
+  `make theme-picker-snapshots`; documented PNG/JSON outputs in
+  [retro-ui-plan](../retro-ui-plan.md).
+
 - Preserved both live-picker behavior and screenshot fixture guidance in
   [retro-ui-plan](../retro-ui-plan.md).
 - Included picker tests in the shared matrix selector and migrated their
