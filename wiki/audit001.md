@@ -232,7 +232,7 @@ Then delete `WinWidth`, `computeWinWidth`, `stripWidth`, and each
 `windowWidth(idx)`. Optionally inline `buttonBarHeight()` as `buttonSize`;
 it is a one-line wrapper with one production caller.
 
-**Todo:**
+**Tasks:**
 
 - [ ] Add a test: after an animation ends, the camera equals `cameraX()` for
       the same focus index.
@@ -273,7 +273,7 @@ Go's JSON decoder ignores the old unknown key, so old config files still load.
 method, and the alias test. Keep `TestCycleWidth*`. Add one CHANGELOG line
 that tells users to use `cycle_width`.
 
-**Todo:**
+**Tasks:**
 
 - [ ] Get maintainer approval for the key removal.
 - [ ] Delete the alias code and its test.
@@ -303,7 +303,7 @@ Change each CI `go-version` to `"1.27"` and the Dockerfile image to
 `golang:1.27-alpine`. Do not add a `toolchain` line unless a build needs it.
 Do not change code only to use new language features.
 
-**Todo:**
+**Tasks:**
 
 - [ ] Update `go.mod`, CI, Dockerfile, and docs in one commit.
 - [ ] Make sure that the golangci-lint version used by `make lint` supports

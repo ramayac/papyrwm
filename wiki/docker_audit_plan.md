@@ -135,7 +135,7 @@ Wiring:
 > **Links** are permalinks to commit `8b5b0f4` (the audited code), so they stay correct after
 > lines move. Code sketches show the intended shape, not final code.
 
-#### #1 — `wm.Exec` is never set → nil-interface panic
+### #1 — `wm.Exec` is never set → nil-interface panic
 [main.go:190-202](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L190-L202) builds `PapyrWM` without `Exec`. Every launch path calls `wm.Exec.Exec(...)`:
 terminal key [main.go:439](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L439), runner [main.go:453](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L453), autostart [main.go:772](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L772), session restore [session.go:111](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/session.go#L111) → boot crash when `session.json` exists. Tests miss it because they inject `mockExecutor{}` ([main_test.go:1044](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main_test.go#L1044)).
 ```go
@@ -148,17 +148,17 @@ wm = &PapyrWM{
 ```
 Test: extract the literal into `newWM(...)` and assert `newWM(nil, DefaultConfig(), 0, 0, 0).Exec != nil`.
 
-#### #2 — CloseWindow key panics with 0 windows
+### #2 — CloseWindow key panics with 0 windows
 [main.go:503-507](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L503-L507): the `debugf` argument `wm.Windows[wm.FocusIdx]` is evaluated before any bounds check (even with debug off).
 ```go
 wm.debugf("Key: CloseWindow (%s)", cfg.Keys.CloseWindow) // drop the index
 wm.CloseFocusedWindow()                                  // already bounds-checks
 ```
 
-#### #3 — empty `Runners` entry → `parts[0]` panic
+### #3 — empty `Runners` entry → `parts[0]` panic
 [main.go:452-453](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L452-L453) has no `len(parts) > 0` guard; the reload copy has it ([config_reload.go:132](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/config_reload.go#L132)). Solved by #9.
 
-#### #4 — IPC data race → unrecoverable `concurrent map read and map write`
+### #4 — IPC data race → unrecoverable `concurrent map read and map write`
 Readers take `stateMu.RLock()` ([ipc.go:128](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/ipc.go#L128), [ipc.go:157](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/ipc.go#L157)); nothing ever takes `Lock()` ([main.go:106](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L106) is the only other reference). Writers on the event loop: [main.go:330](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L330), [main.go:812](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/main.go#L812), [layout.go:89](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/layout.go#L89) (map write), [wm_animation.go:98](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_animation.go#L98). Fix: immutable snapshot published from the event loop.
 ```go
 type ipcSnapshot struct {
@@ -175,10 +175,10 @@ func (wm *PapyrWM) publishIPCSnapshot() {
 ```
 Test: goroutine hammers `dispatch(list-windows)` while the test mutates state and publishes; must pass under `-race`.
 
-#### #5 — anim goroutine reads `wm.Cfg` during reload
+### #5 — anim goroutine reads `wm.Cfg` during reload
 [wm_animation.go:62-66](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_animation.go#L62-L66) reads `wm.Cfg.AnimationDurationMs` inside `go func`. Read it before the goroutine and pass it in.
 
-#### #6 — zombie child processes
+### #6 — zombie child processes
 [wm_spawn.go:25-29](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/wm_spawn.go#L25-L29) calls `cmd.Start()` and never `Wait()`.
 ```go
 cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -189,7 +189,7 @@ go func() { _ = cmd.Wait() }() // reap
 return nil
 ```
 
-#### #7 — no save-set: WM exit/crash destroys every app window
+### #7 — no save-set: WM exit/crash destroys every app window
 [frame.go:62-66](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L62-L66) reparents without `ChangeSaveSet`; [frame.go:124-131](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L124-L131) is the inverse.
 ```go
 xproto.ChangeSaveSet(wm.X.Conn(), xproto.SetModeInsert, clientID) // before ReparentWindow
@@ -198,7 +198,7 @@ xproto.ChangeSaveSet(wm.X.Conn(), xproto.SetModeDelete, f.ClientID)
 ```
 Test (Xvfb): client on a second connection; close the WM connection; client still exists, parent == root.
 
-#### #8 — 32-bit (ARGB) clients: frame creation fails silently
+### #8 — 32-bit (ARGB) clients: frame creation fails silently
 [frame.go:53-60](https://github.com/ramayac/papyrwm/blob/8b5b0../internal/wm/frame.go#L53-L60): depth ≠ root depth without `CwBorderPixel` → `BadMatch`; unchecked call, so `createFrame` returns success. Value order follows mask bit order.
 ```go
 err = xproto.CreateWindowChecked(conn, depth, frameID, root, x, y, w, h, 0,
@@ -586,7 +586,7 @@ agent fails the gate twice, or down one if the WP turns out mechanical.
 1. Merge worktrees in table order; resolve conflicts.
 2. `make test` → `go test -race ./...` → `make docker-test` (unit + integration + lint in Docker).
 3. **Tests current:** each item has a named test; no Phase 2b pinned test still asserts old behaviour; coverage not lower than the previous gate.
-4. **Docs current:** apply shared-doc text; run the §Ownership grep check; links resolve (`grep -o '](\.\./[^)]*' wiki/*.md` → files exist).
+4. **Docs current:** apply shared-doc text; run the §Ownership grep check; links resolve (`grep -oE '\]\(\.\./[^)]*' wiki/*.md` → files exist).
 5. Read the full diff; tick the tracker; one commit per WP (message ends with `Co-Authored-By: Claude <noreply@anthropic.com>`); push to PR #1.
 6. A failed gate goes back to the same agent via `SendMessage` with the output; no new agent unless context is lost.
 
@@ -619,10 +619,16 @@ doc pages touched. The wiki/test audit that produced #43–#47 cost ≈ $2–4.
 
 ## Verification
 
-1. `make docker-build && make docker-run` → open http://localhost:6080/vnc.html, see red · green · blue mocks left-to-right. `Mod4-Return` opens xterm (proves #1), `Mod4-Shift-c` until empty, then once more — no crash (#2), wheel scrolls inside xterm (#10), slide buttons on green → order becomes green · red · blue (#14 hit-test after `Mod4-w`).
+1. `make docker-build && make docker-run` → open [localhost:6080/vnc.html](http://localhost:6080/vnc.html), see red · green · blue mocks left-to-right. `Mod4-Return` opens xterm (proves #1), `Mod4-Shift-c` until empty, then once more — no crash (#2), wheel scrolls inside xterm (#10), slide buttons on green → order becomes green · red · blue (#14 hit-test after `Mod4-w`).
 2. `make docker-run-vnc` → `open vnc://localhost:5900` (macOS Screen Sharing).
 3. `make docker-test` → full Xvfb integration suite + lint inside the container. New integration tests (all use `papyr-mock`): `assertRibbonOrder` after spawn, slide, drag, session restore; close removes it (#11), minimize keeps it (#12), `kill -9` of papyrwm leaves mocks alive (#7), `-depth 32` mock gets a frame (#8), `-no-delete` mock is killed by close (#13), `-request-size` mock gets synthetic ConfigureNotify (#15), `-fullscreen` mock covers the full screen with no inset (#19), `xrandr --fb 1920x1080` relayouts (#16), `xprop -root _NET_DESKTOP_GEOMETRY` = `1920, 1080` (#25), `xprop -root _NET_SUPPORTING_WM_CHECK` exists (#26).
 4. `go test -race ./...` plus the test that hammers `list-windows` while mapping windows (#4).
 5. `papyrwm-ctl reload` with a broken `config.json` → non-zero exit, old config kept (#27, #38). `papyrwm-ctl --help` prints usage without a running WM (#44).
 6. Coverage: root package ≥ 60 % (Phase 2b target); no touched function at 0 %.
 7. Docs: every row of the Phase 3 table done; `AGENTS.md` wiki index lists every file in `wiki/`; no page claims a behaviour the code does not have (spot-check the audit's stale lines).
+
+## Related
+
+- [docker.md](docker.md) — using the Docker desktop and test images
+- [lessons.md](lessons.md) — bugs found and their fixes
+- [mega_plan.md](mega_plan.md) — earlier roadmap this plan supersedes for execution

@@ -173,3 +173,9 @@ func (wm *PapyrWM) switchWorkspace(n int) {
 
 - A1 (code extraction) — keeps `main.go` manageable after adding workspace logic.
 - A6 (Executor interface) — session restore uses `wm.Exec.Exec()`.
+
+## Related
+
+- [mega_plan.md](mega_plan.md) — roadmap phases A1/A6 referenced above
+- [paperwm-concepts.md](paperwm-concepts.md) — PaperWM concepts behind workspaces
+- [ipc_plan.md](ipc_plan.md) — IPC commands workspaces would extend
