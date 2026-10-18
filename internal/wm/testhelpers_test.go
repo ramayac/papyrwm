@@ -13,13 +13,16 @@ func withTempHome(t *testing.T) string {
 	return tmpDir
 }
 
-func repoRootPath(t *testing.T, parts ...string) string {
-	t.Helper()
+// repoRoot returns the project root; go test runs with the package dir as cwd.
+func repoRoot() string {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
-		t.Fatal("failed to resolve caller path")
+		panic("failed to resolve caller path")
 	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
-	all := append([]string{root}, parts...)
-	return filepath.Join(all...)
+	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+}
+
+func repoRootPath(t *testing.T, parts ...string) string {
+	t.Helper()
+	return filepath.Join(append([]string{repoRoot()}, parts...)...)
 }

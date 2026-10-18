@@ -1,3 +1,10 @@
+---
+status: current
+description: "All keyboard and mouse bindings and frame control activation."
+created: 2026-08-02
+updated: 2026-10-17
+tags: [keybindings, mouse]
+---
 # Keyboard & Mouse Mappings
 
 **Feature:** All keybindings and mouse bindings  
@@ -47,6 +54,11 @@ reconfigured in `config.json`:
 | Close | Top-right | Send `WM_DELETE_WINDOW` |
 | Slide left | Bottom-left | Swap window one position left in the ribbon |
 | Slide right | Bottom-right | Swap window one position right in the ribbon |
+
+`win31` (the default) uses larger beveled controls in the caption and bottom
+bar. Primary-button release inside the original control activates it once;
+release outside cancels. Explicit `papyr` retains its 8px corner controls and
+press-time activation. Theme selection does not rebind shortcuts or Super-drag.
 
 ### Keybinding syntax
 

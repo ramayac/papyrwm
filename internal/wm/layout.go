@@ -45,11 +45,12 @@ func (wm *PapyrWM) windowRatioIdx(idx int) int {
 // windowWidth returns the calculated pixel width for the window at the given ribbon index.
 func (wm *PapyrWM) windowWidth(idx int) int {
 	if f := wm.frameForIndex(idx); f != nil && f.Minimized {
-		return buttonSize * 2 // collapsed: just two buttons wide
+		t := wm.decorationTheme()
+		return t.minWidth() - t.Extents.Left - t.Extents.Right
 	}
 	ratios := wm.widthRatios()
 	ratioIdx := wm.windowRatioIdx(idx) % len(ratios)
-	return int(float64(wm.ScreenWidth)*ratios[ratioIdx]) - (wm.Cfg.Gap * 2)
+	return max(1, min(maxFrameSize-16, int(float64(wm.ScreenWidth)*ratios[ratioIdx])-(wm.Cfg.Gap*2)))
 }
 
 // windowStripWidth returns the total on-screen width occupied by the window strip at idx,
@@ -61,7 +62,8 @@ func (wm *PapyrWM) windowStripWidth(idx int) int {
 func (wm *PapyrWM) windowOuterWidth(idx int) int {
 	w := wm.windowWidth(idx)
 	if wm.frameForIndex(idx) != nil {
-		return w + buttonSize*2
+		outer, _ := wm.decorationTheme().outerSize(w, 1)
+		return outer
 	}
 	return w + (wm.Cfg.BorderWidth * 2)
 }
@@ -143,10 +145,21 @@ func (wm *PapyrWM) windowScreenY() int {
 	return wm.Cfg.Gap
 }
 
-// windowHeight returns the available height for windows (screen minus
-// vertical gaps, borders, and button bars).
+// windowHeight returns the client height for a framed window: screen minus
+// vertical gaps and theme decorations. Frames have no X border, so the outer
+// frame leaves equal top and bottom gaps.
 func (wm *PapyrWM) windowHeight() int {
-	return wm.ScreenHeight - (wm.Cfg.Gap * 2) - (wm.Cfg.BorderWidth * 2) - (buttonSize * 2)
+	e := wm.decorationTheme().Extents
+	return max(1, wm.ScreenHeight-(wm.Cfg.Gap*2)-e.Top-e.Bottom)
+}
+
+// windowClientHeight returns the client height for the window at idx.
+// Unframed fallback windows use an X border instead of theme decorations.
+func (wm *PapyrWM) windowClientHeight(idx int) int {
+	if wm.frameForIndex(idx) != nil {
+		return wm.windowHeight()
+	}
+	return max(1, wm.ScreenHeight-(wm.Cfg.Gap*2)-(wm.Cfg.BorderWidth*2))
 }
 
 // findWindowIndexAt returns the ribbon index of the window at rootX, or -1.
@@ -216,7 +229,6 @@ func (wm *PapyrWM) applyGeometry(redraw bool) {
 	if len(wm.Windows) == 0 {
 		return
 	}
-	bbh := buttonSize
 
 	for i, clientID := range wm.Windows {
 		// Fullscreen window: fill entire screen with no frame/gap/border.
@@ -237,33 +249,21 @@ func (wm *PapyrWM) applyGeometry(redraw bool) {
 		screenX := wm.windowScreenX(i)
 		screenY := wm.windowScreenY()
 		winW := wm.windowWidth(i)
-		clientH := wm.windowHeight()
+		clientH := wm.windowClientHeight(i)
 
 		frame, hasFrame := wm.Frames[clientID]
 		if hasFrame {
-			// Frame wraps 2×buttonSize on each axis (full surround).
-			frameW := winW + bbh*2
-			frameH := clientH + bbh*2
+			frameW, frameH := wm.decorationTheme().outerSize(winW, clientH)
 			wm.resizeFrame(frame, screenX, screenY, frameW, frameH)
 
 			if redraw {
 				active := i == wm.FocusIdx
-				if active {
-					_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
-						xproto.CwBackPixel, []uint32{wm.BorderActive})
-				} else {
-					_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
-						xproto.CwBackPixel, []uint32{wm.BorderInactive})
-				}
+				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
+					xproto.CwBackPixel, []uint32{wm.frameBackground(active)})
 				wm.redrawFrame(frame, active, frameW, frameH)
 			}
 
-			if frame.Minimized {
-				frame.ignoreUnmap++
-				_ = xproto.UnmapWindow(wm.X.Conn(), clientID)
-			} else {
-				_ = xproto.MapWindow(wm.X.Conn(), clientID)
-			}
+			wm.setClientMapped(frame, !frame.Minimized)
 		} else {
 			// Fallback (no frame) — use classic X11 border.
 			bw := wm.Cfg.BorderWidth

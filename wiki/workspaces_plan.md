@@ -1,3 +1,10 @@
+---
+status: planned
+description: "Plan for virtual desktops/workspaces on top of the ribbon."
+created: 2026-08-08
+updated: 2026-08-08
+tags: [workspaces, plan]
+---
 # Virtual Desktops / Workspaces Plan
 
 **Status:** 🔲 Planned | **Target:** Phase 1 (gold release) | **Date:** 2026-08-08
@@ -166,3 +173,9 @@ func (wm *PapyrWM) switchWorkspace(n int) {
 
 - A1 (code extraction) — keeps `main.go` manageable after adding workspace logic.
 - A6 (Executor interface) — session restore uses `wm.Exec.Exec()`.
+
+## Related
+
+- [mega_plan.md](mega_plan.md) — roadmap phases A1/A6 referenced above
+- [paperwm-concepts.md](paperwm-concepts.md) — PaperWM concepts behind workspaces
+- [ipc_plan.md](ipc_plan.md) — IPC commands workspaces would extend

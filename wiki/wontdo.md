@@ -1,3 +1,10 @@
+---
+status: current
+description: "Decision record: why PapyrWM stays on X11 and does not port to Wayland."
+created: 2026-08-02
+updated: 2026-10-16
+tags: [wayland, decision]
+---
 # Won't Do: Wayland Port
 
 **Status:** Evaluated and deferred (2026-08-02)

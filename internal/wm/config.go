@@ -14,11 +14,12 @@ import (
 // Config types
 // ---------------------------------------------------------------------------
 
-// ConfigColors holds the hex colour strings read from config.json.
+// ConfigColors is the deprecated top-level "colors" block. Colours now live in
+// theme files (theme/<name>.json); non-empty values here still override them.
 type ConfigColors struct {
-	Background     string `json:"background"`
-	BorderActive   string `json:"border_active"`
-	BorderInactive string `json:"border_inactive"`
+	Background     string `json:"background,omitempty"`
+	BorderActive   string `json:"border_active,omitempty"`
+	BorderInactive string `json:"border_inactive,omitempty"`
 }
 
 // ConfigKeys holds the keybinding strings.
@@ -44,15 +45,16 @@ type ConfigMouse struct {
 
 // Config is the top-level configuration loaded from config.json.
 type Config struct {
-	Gap                 int          `json:"gap"`
-	BorderWidth         int          `json:"border_width"`
-	WidthRatios         []float64    `json:"width_ratios"`
-	AnimationDurationMs int          `json:"animation_duration_ms"`
-	Colors              ConfigColors `json:"colors"`
-	Keys                ConfigKeys   `json:"keys"`
-	Mouse               ConfigMouse  `json:"mouse"`
-	Terminals           []string     `json:"terminals"`
-	Runners             []string     `json:"runners"`
+	Appearance          ConfigAppearance `json:"appearance"`
+	Gap                 int              `json:"gap"`
+	BorderWidth         int              `json:"border_width"`
+	WidthRatios         []float64        `json:"width_ratios"`
+	AnimationDurationMs int              `json:"animation_duration_ms"`
+	Colors              ConfigColors     `json:"colors,omitzero"`
+	Keys                ConfigKeys       `json:"keys"`
+	Mouse               ConfigMouse      `json:"mouse"`
+	Terminals           []string         `json:"terminals"`
+	Runners             []string         `json:"runners"`
 }
 
 var (
@@ -63,15 +65,11 @@ var (
 // DefaultConfig returns a sensible built-in configuration.
 func DefaultConfig() Config {
 	return Config{
+		Appearance:          ConfigAppearance{Theme: defaultThemeName},
 		Gap:                 16,
 		BorderWidth:         3,
 		WidthRatios:         append([]float64(nil), defaultWidthRatios...),
 		AnimationDurationMs: 180,
-		Colors: ConfigColors{
-			Background:     "000000",
-			BorderActive:   "FFD700",
-			BorderInactive: "996515",
-		},
 		Keys: ConfigKeys{
 			Terminal:     "Mod4-Return",
 			Runner:       "Mod4-d",
@@ -98,10 +96,18 @@ func DefaultConfig() Config {
 // Config loading
 // ---------------------------------------------------------------------------
 
+// userConfigDir returns ~/.config/papyrwm without creating it ("" if HOME is unknown).
+func userConfigDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "papyrwm")
+}
+
 // configDir returns ~/.config/papyrwm, creating it with user-only permissions (0700) if needed.
 func configDir() string {
-	home, _ := os.UserHomeDir()
-	d := filepath.Join(home, ".config", "papyrwm")
+	d := userConfigDir()
 	_ = os.MkdirAll(d, 0700)
 	return d
 }
@@ -153,6 +159,9 @@ func parseConfig(data []byte) (Config, error) {
 		return Config{}, err
 	}
 	fillConfigDefaults(&cfg)
+	if _, err := resolveTheme(cfg); err != nil {
+		return Config{}, err
+	}
 	if err := validateWidthRatios(cfg.WidthRatios); err != nil {
 		return Config{}, err
 	}
@@ -161,15 +170,6 @@ func parseConfig(data []byte) (Config, error) {
 	}
 	if cfg.AnimationDurationMs > 5000 {
 		cfg.AnimationDurationMs = 5000
-	}
-	if _, err := parseHexColour(cfg.Colors.Background); err != nil {
-		return Config{}, fmt.Errorf("invalid config colours.background: %q", cfg.Colors.Background)
-	}
-	if _, err := parseHexColour(cfg.Colors.BorderActive); err != nil {
-		return Config{}, fmt.Errorf("invalid config colours.border_active: %q", cfg.Colors.BorderActive)
-	}
-	if _, err := parseHexColour(cfg.Colors.BorderInactive); err != nil {
-		return Config{}, fmt.Errorf("invalid config colours.border_inactive: %q", cfg.Colors.BorderInactive)
 	}
 	return cfg, nil
 }

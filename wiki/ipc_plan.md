@@ -1,3 +1,10 @@
+---
+status: current
+description: "Unix-socket IPC and papyrwm-ctl commands (implemented v1)."
+created: 2026-08-08
+updated: 2026-10-16
+tags: [ipc, papyrwm-ctl]
+---
 # IPC / Control Socket Plan
 
 **Status:** ✅ Implemented v1 | **Date:** 2026-10-16
@@ -199,3 +206,9 @@ exits non-zero when reply includes `"ok":false`.
 1. **Buffered vs. unbuffered?** Start with newline-delimited (easy to test with `nc -U`). Consider a length-prefixed binary protocol if performance becomes an issue (unlikely).
 2. **Subscribe to events?** i3 supports event subscriptions (`-t subscribe`). For v1, polling `list-windows` is sufficient. Add subscriptions in v1.1 if needed.
 3. **Multiple concurrent connections?** Yes — the accept loop handles multiple clients. Read-only commands are safe; mutating commands are serialized through the event loop.
+
+## Related
+
+- [config_and_session_plan.md](config_and_session_plan.md) — reload and session commands
+- [keyboard-mappings.md](keyboard-mappings.md) — keyboard equivalents of IPC commands
+- [docker_audit_plan.md](docker_audit_plan.md) — IPC fixes #37–#40

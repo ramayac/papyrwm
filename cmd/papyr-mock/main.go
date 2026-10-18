@@ -15,18 +15,9 @@ import (
 	"github.com/jezek/xgbutil/icccm"
 	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xprop"
-)
 
-var defaultColors = map[string]string{
-	"red":     "ff0000",
-	"green":   "00ff00",
-	"blue":    "0000ff",
-	"yellow":  "ffff00",
-	"magenta": "ff00ff",
-	"cyan":    "00ffff",
-	"orange":  "ffa500",
-	"white":   "ffffff",
-}
+	"papyrwm/internal/mockcolors"
+)
 
 func main() {
 	nameFlag := flag.String("name", "mock", "Window name and identifier")
@@ -43,10 +34,10 @@ func main() {
 	name := *nameFlag
 	hexCol := *colorFlag
 	if hexCol == "" {
-		if c, ok := defaultColors[strings.ToLower(name)]; ok {
+		if c, ok := mockcolors.Lookup(name); ok {
 			hexCol = c
 		} else {
-			hexCol = "888888"
+			hexCol = mockcolors.Fallback
 		}
 	}
 	hexCol = strings.TrimPrefix(hexCol, "#")

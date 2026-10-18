@@ -39,6 +39,7 @@ func (wm *PapyrWM) handleNetWMState(e xevent.ClientMessageEvent) {
 func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 	if enable && wm.FullscreenWin == 0 {
 		wm.debugf("Fullscreen: enabling on 0x%x", winID)
+		wm.cancelFramePress()
 		wm.FullscreenWin = winID
 		// Hide all other windows.
 		for _, w := range wm.Windows {

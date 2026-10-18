@@ -15,6 +15,8 @@ through sheets of paper.
 ## Wiki/Documentation
 There is a `wiki/` folder with design notes, evaluation of Wayland, and other documentation, basically all documentation lives there, feel free to add insights after big blunders or work. YOU keep the wiki up to date, not me. I will only update the wiki if I make a big change that breaks something.
 
+The wiki follows the `wiki-engine` contract (`.wikirc`, [wiki/prologue/schema.md](wiki/prologue/schema.md)): every page needs YAML front matter (`status`: planned/current/legacy/deprecated, plus `description`), must be listed in `wiki/index.md` and link to related pages. Append a dated entry to `wiki/prologue/log.md` and keep `wiki-engine lint` clean.
+
 ## Architecture
 
 ```
@@ -38,6 +40,19 @@ internal/wm/config_reload.go
 ├── applyConfig()                 (hot-reload: validate → apply colours/gaps → re-grab keys)
 └── reregisterKeybindings()       (detach + re-attach all grab-based bindings)
 
+internal/wm/theme.go
+├── Theme / ConfigAppearance     (win31 default; windowmaker; explicit papyr legacy)
+├── loadThemeFile()              (user ~/.config/papyrwm/theme/<name>.json → embedded theme/<name>.json)
+├── resolveTheme()               (style metrics + colour precedence: appearance.colors > legacy colors > theme file)
+├── setTheme()                   (commits palette to BgColor/BorderActive/BorderInactive)
+├── ConfigButtons / buttonZones  (configurable control placement: title/bottom × left/right zones)
+└── layout()                     (shared extents/client/title/control geometry per style)
+
+internal/wm/theme_draw.go         (native bevels, controls and core-font titles; win31 + windowmaker renderers)
+
+theme/                            (package theme: go:embed of papyr.json, win31.json, windowmaker.json — ALL colours live here)
+internal/wm/title.go              (font lifecycle, title fallback/cache/updates)
+
 internal/wm/frame.go
 ├── Frame struct                 (FrameID, ClientID, Minimized)
 ├── framePattern [8]byte         (checkerboard texture — edit to customise)
@@ -57,7 +72,7 @@ internal/wm/layout.go
 ├── CycleWidth                    (cyclic width ratios: 25%→33%→50%→75%)
 ├── cameraTarget / cameraX        (single camera formula for static + animated pan)
 ├── windowWidth / windowStripWidth / ribbonX (per-window dynamic ribbon geometry)
-├── Layout helpers                 (windowScreenX/windowScreenY/windowHeight — pure math)
+├── Layout helpers                 (windowScreenX/windowScreenY/windowHeight/windowClientHeight — pure math)
 ├── Fullscreen support             (Relayout handles fullscreenWin specially)
 ├── EWMH desktop hints             (setEWMHDesktopHints: viewport, workarea, geometry)
 ├── findWindowIndexAt()
@@ -116,10 +131,12 @@ anim/
 | Paper-strip layout | Each window = configurable screen width (cyclic: 25%→33%→50%→75%), horizontal ribbon |
 | Camera model | `cameraX()` centers focused window; animation interpolates between positions |
 | Animation engine | Internal `anim/` package — 0 deps, testable, reusable for zoom/flip/pan |
-| Reparenting WM | Each client wrapped in a frame window with 8px border, checkerboard texture, corner buttons |
+| Reparenting WM | Windows 3.11-inspired win31 frames by default; Window Maker-inspired windowmaker; explicit papyr retains the 8px checkerboard |
+| Themes as JSON | `theme/*.json` embedded in the binary; users override/add themes in `~/.config/papyrwm/theme/` |
+| Theme implementation | Native X11 bevels, fixed core bitmap font, shared geometry, no additional modules |
 | Stipple fill | Checkerboard drawn via single X11 stipple fill — replaces ~60K per-pixel rectangles per redraw |
 | Native X11 drawing | `PolyFillRectangle`/`PolySegment` for icons — avoids `CopyPlane` depth mismatch |
-| Config as JSON | `~/.config/papyrwm/config.json` — gap, borders, colors, keybindings, terminals, runners, animation |
+| Config as JSON | `~/.config/papyrwm/config.json` — theme name, gap, borders, keybindings, terminals, runners, animation (colours live in theme files) |
 | Session persistence | `~/.config/papyrwm/session.json` — WM_CLASS + exec + width ratios, restored via WM_CLASS matching |
 | Autostart | `~/.config/papyrwm/autostart` — one command per line, `#` comments |
 | Environment sanitization | `buildSpawnEnv()` strips DISPLAY/WAYLAND vars while preserving DBus variables |
@@ -134,7 +151,13 @@ PapyrWM/
 │   ├── papyrwm/
 │   └── papyr-mock/
 ├── internal/
-│   └── wm/
+│   └── wm/                       # Themes, frames, layout, configuration and tests
+├── theme/                        # Built-in theme JSON files (go:embed)
+│   ├── embed.go
+│   ├── papyr.json
+│   ├── win31.json
+│   └── windowmaker.json
+├── testdata/config-matrix/       # Gap/width/animation configs for TestIntegration_ConfigMatrix
 ├── anim/
 │   ├── anim.go
 │   └── anim_test.go
@@ -143,7 +166,12 @@ PapyrWM/
 ├── go.mod / go.sum
 ├── CHANGELOG.md
 ├── README.md
-└── wiki/
+└── wiki/                         # wiki-engine managed: run `wiki-engine lint` after edits
+    ├── README.md / index.md      # wiki rules and page catalog (keep index.md updated)
+    ├── prologue/                 # schema, repo-map, phases, log (append-only)
+    ├── operations/               # ingest / query / lint workflows
+    ├── screenshots/              # theme preview PNGs
+    ├── audit001.md
     ├── colors.md
     ├── config_and_session_plan.md
     ├── cursor.md
@@ -161,6 +189,7 @@ PapyrWM/
     ├── minimap.md
     ├── original-idea.md
     ├── paperwm-concepts.md
+    ├── retro-ui-plan.md
     ├── wontdo.md
     └── workspaces_plan.md
 ```
@@ -188,6 +217,7 @@ make test-integration   # Xvfb integration tests (needs xvfb)
 make test-matrix        # Config matrix integration tests
 make test-matrix-ci     # Reduced matrix checks for fast CI feedback
 make test-matrix-artifacts # Matrix tests + viewport/panorama screenshot artifacts
+make theme-snapshots    # Screenshot/frame close-up/collapsed PNGs per theme/*.json → test-artifacts/themes/
 make cover-integration  # Combined unit + integration coverage
 
 # Docker desktop & test environment
@@ -262,6 +292,31 @@ for range tw.C {
 2. These are pure math — add tests in `internal/wm/main_test.go` first
 3. Update `Relayout()` if window geometry changes
 
+### Adding a theme
+
+**New colours only** (no code): add `theme/<name>.json` with an existing
+`style` (`papyr`, `win31`, `windowmaker`), `titlebar_height`, optional `buttons` placement and all 11 colour
+roles. `TestBuiltinThemeFilesComplete` and `TestIntegration_ThemeScreenshots`
+pick it up automatically; run `make theme-snapshots` to eyeball it. Users can do the same in `~/.config/papyrwm/theme/`.
+
+**New style** (new geometry/renderer):
+
+1. Add the style's metrics/validation in `resolveThemeWith()` and its layout in
+   `minWidth()`/`layout()` in `internal/wm/theme.go`; add `theme/<style>.json`.
+2. Use the shared layout for drawing and hit-testing; do not hard-code offsets
+   in event closures or synthetic ConfigureNotify.
+3. Reuse native primitives in `internal/wm/theme_draw.go`; prepare resources
+   before committing a live reload.
+4. Add pure geometry/config tests and real managed-frame tests in
+   `internal/wm/theme_integration_test.go`; include them in matrix selectors.
+5. Update README, frame/color/margin docs and `wiki/retro-ui-plan.md`.
+
+`win31` is the default for omitted themes, even in existing configurations.
+Only explicit `papyr` selects the legacy appearance. Never hard-code colours in
+Go — expected colours in tests come from the resolved palette.
+Titles currently support printable ASCII through the X server's `fixed` font;
+other characters display as `?`. Theme choice never rewrites toolkit settings.
+
 ### Changing the frame checkerboard pattern
 
 1. Edit the `framePattern` array in `internal/wm/frame.go`
@@ -282,6 +337,60 @@ for range tw.C {
 - **Event loop** (main) → integration-tested in Xvfb, plus manual checks via `make dev`
 - **Animation** → unit tested in `anim/` package, visually verified in Xephyr / Docker
 - **Visual & test clients** → [`papyr-mock`](wiki/docker.md#test-windows-papyr-mock) for distinguishable windows and `assertRibbonOrder` for geometric & color verification
+
+### X11 screenshot fixtures
+
+- Initialize the root with `setupRootBackground()` before capturing a themed desktop.
+- Give every dummy client an explicit `CwBackPixel` before mapping, or run a
+  client repaint handler. Bare `xwindow.Create()` clients have undefined contents;
+  resize/reparent/theme changes can expose stale black, grey or gold pixels.
+  Theme drawing must not paint over client interiors to hide a broken fixture.
+- Drain X events with the existing test pump before capture; do not use sleeps.
+- Assert desktop palette pixels and client fill pixels, including after resize,
+  fullscreen and theme reload, rather than only checking decoration pixels.
+- Label captures by phase (`-initial`, `-pressed`, `-collapsed`, `-final-state`).
+  Deferred captures show the final mutated scenario, not necessarily the theme
+  named by the subtest. Use `make theme-snapshots` for representative previews.
+- Regenerate and visually inspect affected screenshots; a passing test alone
+  does not establish that its visual artifacts are useful or correctly labeled.
+- Write captures with `writeArtifactPNG` only. Relative `PAPYRWM_TEST_ARTIFACT_DIR`
+  values (and the default `test-artifacts/screenshots`) resolve from the
+  project root via `artifactDir()`, never the package dir `go test` runs in.
+- Every capture written through `screenshotOnExit`/`panoramaOnExit`/
+  `logLayoutMetadata` gets a JSON file with the same base name
+  (`foo.png` → `foo.json`). It records screen, theme extents, gap,
+  border, camera, focus, panorama crop strips, and per window: ribbon order,
+  title, framed/minimized/fullscreen, expected vs actual outer rect (from X),
+  client rect, screen margins and gap to the next window, plus `warnings`.
+  Read it before measuring pixels by hand.
+- Call `assertLayoutClean(t, X, wm)` after layout in new visual tests; it fails
+  on asymmetric top/bottom margins, unexpected inter-window gaps, or X geometry
+  differing from the layout math.
+- Mock-client tests that set `wm.Windows` directly have **unframed** windows;
+  use `windowClientHeight(idx)` (not `windowHeight()`) for expected heights.
+- `papyr-mock` names map to colours; unknown names render grey `#888888`.
+  The single source is `internal/mockcolors` (used by `papyr-mock` and the
+  tests). Never duplicate it. `assertRibbonOrder` fails on missing or wrong colours.
+
+### No duplicated code (production or tests)
+
+Reuse the existing single source instead of copying:
+
+- Style names: `stylePapyr`/`styleWin31`/`styleWindowMaker` and
+  `defaultThemeName` in `theme.go`. Never use raw `"win31"` etc. in Go code.
+- Config paths: `userConfigDir()` (no mkdir), `configDir()` (mkdir).
+- Keys and mouse bindings: add entries to the tables in `registerBindings()`.
+- Root ClientMessages: add a `case` to the single dispatcher in `main.go`.
+- Window teardown: `unmanage(win)`.
+- Integration setup: `startMockDesktop(t, cfg)` (Xvfb + WM + background),
+  `newIntegrationWM[With]`, screen size `xvfbWidth`/`xvfbHeight`.
+- Pixels: `grabRoot`/`captureRoot` for screenshots, `pixelAt` + `rgb` for
+  single pixels. Do not write another `GetImage` decoder.
+- Integration test selection for matrix targets: `MATRIX_TESTS` in the Makefile.
+- Variants of the same test belong in one table-driven test with subtests.
+- Check with `go run github.com/mibk/dupl@latest -t 35 -plumbing .`. The papyr
+  versus retro icon glyphs (`frame.go` / `theme_draw.go`) are intentionally
+  separate because they render differently.
 
 ### Running tests without X
 
@@ -308,4 +417,4 @@ Use `PAPYRWM_CONFIG_PATH` to override the config file path for controlled test r
 3. **No compositing** — no transparency, shadows, or vsync
 4. **Complex apps in Xephyr** — Firefox/VSCode may need `--new-instance` flags
 5. **Event loop is blocking** — `xevent.Main()` runs synchronously
-6. **Frame decorations eat into client area** — 16px total (8px top + 8px bottom) subtracted from `windowHeight()`
+6. **Frame decorations eat into client area** — theme top/bottom extents are subtracted from `windowHeight()` (52px for default win31, 16px for explicit papyr).

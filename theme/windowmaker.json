@@ -1,0 +1,23 @@
+{
+  "style": "windowmaker",
+  "titlebar_height": 20,
+  "buttons": {
+    "title_left": ["collapse", "left"],
+    "title_right": ["right", "close"],
+    "bottom_left": [],
+    "bottom_right": []
+  },
+  "colors": {
+    "background": "505075",
+    "border_active": "000000",
+    "border_inactive": "555555",
+    "face": "AEAAAE",
+    "highlight": "FFFFFF",
+    "shadow": "555555",
+    "outline": "000000",
+    "title_active": "000000",
+    "title_inactive": "BEBEBE",
+    "text_active": "FFFFFF",
+    "text_inactive": "000000"
+  }
+}

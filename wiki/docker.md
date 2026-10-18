@@ -1,3 +1,10 @@
+---
+status: current
+description: "Docker desktop (noVNC/VNC) and test images for developing PapyrWM on non-Linux hosts."
+created: 2026-10-16
+updated: 2026-10-17
+tags: [docker, testing]
+---
 # Docker Desktop & Test Environment
 
 ## Overview
@@ -70,7 +77,11 @@ verification of window placement, ribbon order, and X11 protocol handling.
 
 When `-color` is omitted, `-name` selects from standard colours:
 `red` (`ff0000`), `green` (`00ff00`), `blue` (`0000ff`), `yellow` (`ffff00`),
-`magenta` (`ff00ff`), `cyan` (`00ffff`), `orange` (`ffa500`), `white` (`ffffff`).
+`magenta` (`ff00ff`), `cyan` (`00ffff`), `orange` (`ffa500`), `white` (`ffffff`),
+`indigo` (`4b0082`), `violet` (`ee82ee`). Any other name renders grey
+(`888888`). The table lives in one place, `internal/mockcolors`, shared by
+`papyr-mock` and the integration tests: `spawnMock` passes `-color` from it
+and `assertRibbonOrder` fails on unknown names or wrong centre pixels.
 
 ### Launching Test Sequences
 
@@ -80,3 +91,9 @@ docker/demo.sh red green blue
 # or pass custom flags:
 docker/demo.sh red green -- -depth 32 yellow
 ```
+
+## Related
+
+- [docker_audit_plan.md](docker_audit_plan.md) — how the images were built and audited
+- [dependencies.md](dependencies.md) — runtime and test dependencies
+- [frame-decorations.md](frame-decorations.md) — what the frames in the desktop look like

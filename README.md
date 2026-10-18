@@ -18,12 +18,12 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Paper-strip layout** — windows at configurable width, infinite horizontal scroll
 - **Cyclic width ratios** — cycle through 25% → 33% → 50% → 75% screen width (PaperWM-style)
 - **Smooth camera animation** — 180ms cubic ease-out when changing focus
-- **Configurable** — JSON config for colors, gaps, borders, keybindings, terminals
+- **Configurable** — JSON config for gaps, borders, keybindings, terminals; colors live in JSON theme files
 - **Session persistence** — save/restore window state to disk
 - **Autostart** — launch apps on WM startup via `~/.config/papyrwm/autostart`
 - **Application runner** — Super+D opens `dmenu`/`rofi`/`wofi`
 - **Drag-to-reorder** — Super+Click+Drag to swap window positions
-- **Frame decorations** — 8px retro border with checkerboard texture and corner buttons (▼ ✕ ◄ ►)
+- **Retro frame themes** — Windows 3.11-inspired (default) and Window Maker-inspired frames, plus the legacy checkerboard; every theme is a JSON file
 - **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
 - **0 C dependencies** — pure Go, only `jezek/xgb` + `jezek/xgbutil`
 
@@ -82,13 +82,15 @@ make build
 
 ### Frame buttons (clickable)
 
-| Button | Position | Action |
-|---|---|---|
-| ▼ | Top-left corner | Minimize (collapse to narrow strip) |
-| ✕ | Top-right corner | Close window |
-| ◄ | Bottom-left corner | Focus previous window (left) |
-| ► | Bottom-right corner | Focus next window (right) |
+| Button | `win31` / `papyr` position | `windowmaker` position | Action |
+|---|---|---|---|
+| ▼ (□ in Window Maker) | Top-left corner | Title bar, far left | Minimize (collapse to narrow strip) |
+| ✕ | Top-right corner | Title bar, far right | Close window |
+| ◄ | Bottom-left corner | Title bar, after □ | Slide window one position left |
+| ► | Bottom-right corner | Title bar, before ✕ | Slide window one position right |
 
+These are the defaults; button placement is configurable per theme or in
+`config.json` (see [Button placement](#button-placement)).
 See [`wiki/frame-decorations.md`](wiki/frame-decorations.md) for details.
 
 ## Configuration
@@ -97,15 +99,13 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 
 ```json
 {
+  "appearance": {
+    "theme": "win31"
+  },
   "gap": 16,
   "border_width": 3,
   "width_ratios": [0.25, 0.333, 0.50, 0.75],
   "animation_duration_ms": 180,
-  "colors": {
-    "background": "000000",
-    "border_active": "FFD700",
-    "border_inactive": "996515"
-  },
   "keys": {
     "terminal": "Mod4-Return",
     "runner": "Mod4-d",
@@ -129,10 +129,102 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 ```
 
 
+### Frame themes
+
+Themes are JSON files. The built-in ones live in the repo's
+[`theme/`](theme/) folder and are compiled into the binary:
+
+| Theme | Look |
+|---|---|
+| `win31` (default, also for configs that omit the theme) | Windows 3.1/3.11-inspired: teal desktop, navy active caption, grey bevels, square controls |
+| `windowmaker` | Window Maker/NeXTSTEP-inspired: `#505075` desktop, black focused title bar with centered title, raised grey title-bar buttons, bottom resize bar with grips |
+| `papyr` | The original 8px gold checkerboard frame |
+
+```json
+{"appearance": {"theme": "windowmaker"}}
+```
+
+| `win31` | `windowmaker` |
+|---|---|
+| ![win31 theme](wiki/screenshots/win31.png) | ![windowmaker theme](wiki/screenshots/windowmaker.png) |
+
+More shots (collapsed strip, Window Maker with Win 3.1-style bottom arrows, legacy
+`papyr`) are in [`wiki/screenshots/`](wiki/screenshots/); regenerate with `make theme-snapshots`.
+
+Edit the config and run `papyrwm-ctl reload`; no restart or client reparenting
+is required. Primary-button controls in `win31`/`windowmaker` activate on
+release inside the same button; release outside cancels. These are PapyrWM
+adaptations, not exact emulations of either system.
+
+#### Theme files
+
+Each theme file sets a `style` (the renderer: `papyr`, `win31` or
+`windowmaker`), a `titlebar_height`, optional `buttons` placement and **every** colour role:
+
+```json
+{
+  "style": "windowmaker",
+  "titlebar_height": 20,
+  "buttons": {"title_left": ["collapse", "left"], "title_right": ["right", "close"]},
+  "colors": {
+    "background": "505075", "border_active": "000000", "border_inactive": "555555",
+    "face": "AEAAAE", "highlight": "FFFFFF", "shadow": "555555", "outline": "000000",
+    "title_active": "000000", "title_inactive": "BEBEBE",
+    "text_active": "FFFFFF", "text_inactive": "000000"
+  }
+}
+```
+
+To customise or add themes, drop files in `~/.config/papyrwm/theme/` (next to
+the config file used by `PAPYRWM_CONFIG_PATH`). A user file named like a built-in theme
+(e.g. `win31.json`) overrides it; any other name (e.g. `hotdog.json` with
+`"style": "win31"`) creates a new theme selectable via `appearance.theme`.
+Missing keys in a user file are inherited from the built-in file of its
+style. Theme names use lowercase letters, digits, `-` and `_`. Unknown
+fields, unknown styles and invalid colours are reload errors.
+
+#### Button placement
+
+Each of the four controls — `collapse`, `close`, `left`, `right` — goes in one
+of four zones, listed left to right: `title_left`, `title_right`, `bottom_left`,
+`bottom_right`. Every control must appear exactly once. Set it in a theme file
+or override it in `config.json`. For example, to keep Window Maker's look but
+put the arrows in the bottom corners, as `win31` does:
+
+```json
+{
+  "appearance": {
+    "theme": "windowmaker",
+    "buttons": {
+      "title_left": ["collapse"], "title_right": ["close"],
+      "bottom_left": ["left"], "bottom_right": ["right"]
+    }
+  }
+}
+```
+
+In `win31` and `windowmaker` the bottom bar grows to caption height only when
+it holds controls. Otherwise it shrinks to a thin edge (`win31`, 4px) or the
+resize bar (`windowmaker`, 8px). Collapsed strips are as wide as the widest
+button row.
+
+Precedence for each value: `appearance.colors` / `appearance.titlebar_height` / `appearance.buttons`
+in `config.json` → deprecated top-level `colors` block (still honoured for
+`background`, `border_active`, `border_inactive`) → theme file. `titlebar_height`
+must be 18–40px for `win31`/`windowmaker` (subject to font fit) and 0 for `papyr`.
+
+Titles use the X server's `fixed` bitmap font. Characters outside printable
+ASCII display as `?`, and long titles are clipped/shortened. A failed live font
+load leaves the current theme unchanged; startup font failure is logged and
+explicitly falls back to `papyr`. Frames support opaque 24/32-bit drawing.
+See [frame decorations](wiki/frame-decorations.md),
+[palette roles](wiki/colors.md), and the [implementation report](wiki/retro-ui-plan.md).
+
 ### Color format
 
-Exactly 6-digit hex, with optional leading `#`. `border_active` is the focused window border,
-`border_inactive` is unfocused windows, `background` is the root window fill.
+Exactly 6-digit hex, with optional leading `#`. Roles: `background` is the root
+window fill, `border_active`/`border_inactive` colour the papyr checkerboard (and
+unframed fallback borders), and the remaining roles paint retro frames.
 
 ### Key format
 
@@ -244,6 +336,9 @@ make test-matrix-ci
 # Run config matrix tests and dump screenshots to test-artifacts/screenshots
 make test-matrix-artifacts
 
+# Snapshot every theme/*.json (full screen, frame close-up, collapsed) into test-artifacts/themes
+make theme-snapshots
+
 # Coverage reports
 make coverage
 make cover-integration
@@ -252,14 +347,24 @@ make cover-html
 
 ### Integration test artifacts and config matrix
 
-- `make test-matrix` runs `TestIntegration_ConfigMatrix` across checked-in config files in
-  [`testdata/config-matrix/`](/mnt/plex_media/git/papyrwm/testdata/config-matrix).
+- `make test-matrix` runs layout scenarios, a real managed-frame `TestIntegration_ThemeMatrix`
+  and `TestIntegration_ThemeScreenshots` (both driven by the built-in [`theme/*.json`](theme/) files;
+  the screenshot test always writes `theme-<name>-screenshot.png` and checks its pixels against
+  the theme palette), plus `TestIntegration_ConfigMatrix` across the gap/width/animation configs in
+  [`testdata/config-matrix/`](testdata/config-matrix).
+- `make theme-snapshots` goes through every file in [`theme/`](theme/) one by one and writes
+  `theme-<name>-screenshot.png` (focused frame between two unfocused ones),
+  `theme-<name>-frame.png` (close-up of the focused frame) and `theme-<name>-collapsed.png`
+  to `test-artifacts/themes/`. A newly added theme file is picked up automatically, with no
+  test changes.
 - `make test-matrix-ci` runs a reduced subset for faster CI feedback.
 - `make test-matrix-artifacts` captures root-window screenshots plus full-ribbon panorama screenshots under
   `test-artifacts/screenshots`.
 - `PAPYRWM_TEST_DUMP_SCREENSHOTS=1` forces screenshot capture even on passing tests.
 - `PAPYRWM_TEST_DUMP_PANORAMA=1` forces full-ribbon panorama capture even on passing tests.
 - `PAPYRWM_TEST_ARTIFACT_DIR=/path` overrides artifact output directory.
+- Each captured `foo.png` gets a `foo.json` sidecar with the window order, expected vs actual
+  geometry, screen margins, gaps and layout warnings (see `wiki/margins.md`).
 - `PAPYRWM_CONFIG_PATH=/path/to/config.json` overrides the runtime config path
   (used by matrix tests and useful for local CLI-driven config experiments).
 
@@ -272,6 +377,12 @@ PapyrWM/
 │   └── papyr-mock/               # Visual mock X11 client used in tests
 ├── internal/
 │   └── wm/                       # Core WM implementation + tests
+├── theme/                        # Built-in theme JSON files (embedded via go:embed)
+│   ├── embed.go
+│   ├── papyr.json
+│   ├── win31.json
+│   └── windowmaker.json
+├── testdata/config-matrix/       # Gap/width/animation configs for matrix tests
 ├── anim/                         # Zero-dependency tween engine
 │   ├── anim.go
 │   └── anim_test.go
