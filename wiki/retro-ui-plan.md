@@ -288,7 +288,35 @@ session was claimed.
 Generated screenshots are test artifacts, not source assets. Full desktop
 appearance still depends on external client/toolkit themes.
 
-## 9. Deferred and intentional limitations
+## 9. Live theme picker
+
+`Super+T` (`keys.theme_picker`, default `Mod4-t`) opens an unmanaged native X11
+popup above normal and fullscreen clients. Built-in/user theme names are
+discovered on opening, deduplicated with user overrides taking precedence, and
+sorted alphabetically. Up/Down selects without wrapping, scrolling the visible
+list when necessary. The `*` marks the actual active theme.
+
+Each successful selection immediately updates existing decorations/background
+and atomically saves only `appearance.theme` in the current config file.
+Enter/Escape closes, with **no Escape rollback**. Opening/reopening and external
+reload do not write config. Explicit appearance/legacy colour overrides remain;
+an incompatible style, invalid theme, font preparation failure or save error
+keeps the prior live theme/file and displays an error plus logged details.
+Unknown config fields and unrelated edits survive, although JSON formatting
+may normalize. Unrelated disk settings are not applied by theme selection.
+
+The popup uses its own fixed font and palette-based native drawing, so switching
+through `papyr` cannot invalidate its text resources. It captures the keyboard,
+stays outside ribbon/session/client lists, recenters on screen-size changes,
+and restores client/root focus and releases resources on close. Reload, layout,
+fullscreen and client mapping paths maintain its stacking/focus. No toolkit,
+extra module, CGo, external selector, mouse selection or new IPC command.
+
+Tests cover discovery, config patching/failure preservation, default shortcut,
+real XTEST keyboard switching, all built-in styles, user themes, errors,
+fullscreen, reload, focus restoration, resize/Expose and popup cleanup.
+
+## 10. Deferred and intentional limitations
 
 - Window Maker Dock/Clip, appicons, root menu and shading.
 - Program Manager, desktop icons, Dock/Clip, taskbar and native system menus.
