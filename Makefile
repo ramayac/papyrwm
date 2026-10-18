@@ -15,6 +15,7 @@ XSESSION_DIR := /usr/share/xsessions
 INSTALL_DIR  := /usr/local/bin
 COVER_FILE   := coverage.out
 INTEG_COVER  := coverage_integration.out
+MATRIX_TESTS := TestIntegration_(ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|ConfigMatrix|FourWindowsWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)
 
 # Version info injected at build time.
 VERSION  ?= dev
@@ -82,7 +83,7 @@ test-integration:
 
 test-matrix:
 	@echo "==> Running config matrix + ribbon scenario integration tests..."
-	go test -v -count=1 -tags=integration -run 'TestIntegration_(ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
+	go test -v -count=1 -tags=integration -run '$(MATRIX_TESTS)' -timeout=60s ./...
 
 test-matrix-ci:
 	@echo "==> Running reduced config matrix tests for CI..."
@@ -92,7 +93,7 @@ test-matric-ci: test-matrix-ci
 
 test-matrix-artifacts:
 	@echo "==> Running config matrix + ribbon scenarios with screenshot artifacts..."
-	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run 'TestIntegration_(ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|ConfigMatrix|FourWindowsSmallestWidth|FourWindowsLargestWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)' -timeout=60s ./...
+	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run '$(MATRIX_TESTS)' -timeout=60s ./...
 
 theme-snapshots:
 	@echo "==> Snapshotting every theme/*.json into test-artifacts/themes/ (requires Xvfb)..."

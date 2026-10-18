@@ -4,6 +4,7 @@
 package wm
 
 import (
+	"encoding/binary"
 	"fmt"
 	"image"
 	"image/color"
@@ -55,22 +56,49 @@ func panoramaOnExit(t *testing.T, X *xgbutil.XUtil, wm *PapyrWM, label string) f
 	}
 }
 
+// grabRoot captures the whole root window as an RGBA image.
+func grabRoot(X *xgbutil.XUtil) (*image.RGBA, error) {
+	geom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(X.RootWin())).Reply()
+	if err != nil {
+		return nil, fmt.Errorf("get root geometry: %w", err)
+	}
+	reply, err := xproto.GetImage(X.Conn(), xproto.ImageFormatZPixmap, xproto.Drawable(X.RootWin()),
+		0, 0, geom.Width, geom.Height, 0xffffffff).Reply()
+	if err != nil {
+		return nil, fmt.Errorf("get root image: %w", err)
+	}
+	return zPixmapToImage(reply.Data, int(geom.Width), int(geom.Height))
+}
+
+// captureRoot is grabRoot for tests that cannot continue without the image.
+func captureRoot(t *testing.T, X *xgbutil.XUtil) *image.RGBA {
+	t.Helper()
+	img, err := grabRoot(X)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
+// pixelAt reads one raw pixel (0xAARRGGBB for 24/32-bit visuals) from a
+// drawable. Only sample viewable, on-screen areas: X returns BadMatch otherwise.
+func pixelAt(t *testing.T, X *xgbutil.XUtil, d xproto.Drawable, x, y int) uint32 {
+	t.Helper()
+	r, err := xproto.GetImage(X.Conn(), xproto.ImageFormatZPixmap, d, int16(x), int16(y), 1, 1, 0xffffffff).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Data) < 4 {
+		t.Fatalf("unsupported pixel format: %d bytes", len(r.Data))
+	}
+	return binary.LittleEndian.Uint32(r.Data)
+}
+
+// rgb drops the alpha/padding byte so colours compare across visuals.
+func rgb(c uint32) uint32 { return c & 0xffffff }
+
 func dumpRootScreenshot(X *xgbutil.XUtil, label string) (string, error) {
-	root := X.RootWin()
-	geom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(root)).Reply()
-	if err != nil {
-		return "", fmt.Errorf("get root geometry: %w", err)
-	}
-	reply, err := xproto.GetImage(
-		X.Conn(),
-		xproto.ImageFormatZPixmap,
-		xproto.Drawable(root),
-		0, 0, geom.Width, geom.Height, 0xffffffff,
-	).Reply()
-	if err != nil {
-		return "", fmt.Errorf("get image: %w", err)
-	}
-	img, err := zPixmapToImage(reply.Data, int(geom.Width), int(geom.Height))
+	img, err := grabRoot(X)
 	if err != nil {
 		return "", err
 	}
@@ -108,22 +136,11 @@ func dumpRibbonPanorama(X *xgbutil.XUtil, wm *PapyrWM, label string) (string, []
 		wm.FocusIdx = i
 		wm.Relayout()
 
-		reply, err := xproto.GetImage(
-			X.Conn(),
-			xproto.ImageFormatZPixmap,
-			xproto.Drawable(X.RootWin()),
-			0, 0, rootGeom.Width, rootGeom.Height, 0xffffffff,
-		).Reply()
+		img, err := grabRoot(X)
 		if err != nil {
 			wm.FocusIdx = origFocus
 			wm.Relayout()
-			return "", nil, fmt.Errorf("get root image at focus %d: %w", i, err)
-		}
-		img, err := zPixmapToImage(reply.Data, w, h)
-		if err != nil {
-			wm.FocusIdx = origFocus
-			wm.Relayout()
-			return "", nil, fmt.Errorf("decode root image at focus %d: %w", i, err)
+			return "", nil, fmt.Errorf("capture at focus %d: %w", i, err)
 		}
 
 		stripW := wm.windowOuterWidth(i)

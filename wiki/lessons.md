@@ -831,3 +831,23 @@ the previous theme rather than applying half of a configuration.
 **Files:** [frame.go](../internal/wm/frame.go), [title.go](../internal/wm/title.go),
 [config_reload.go](../internal/wm/config_reload.go),
 [theme_integration_test.go](../internal/wm/theme_integration_test.go).
+
+## 36. Copy-Pasted Tables Drift Silently
+
+The mock colour table existed in both `papyr-mock` and the tests. Indigo and
+violet were added to only one copy, so those windows rendered grey and a
+log-only check passed anyway. A `dupl` sweep also found three copies of the
+`GetImage` pixel decoder, three root ClientMessage listeners, mirrored
+drag-swap branches, eleven hand-written keybinding blocks, raw style strings,
+and repeated test setup.
+
+These now each have a single source: `internal/mockcolors`, the style
+constants, `userConfigDir()`, the binding tables, one ClientMessage
+dispatcher, `unmanage()`, `grabRoot`/`pixelAt`, `startMockDesktop`,
+`xvfbWidth`/`xvfbHeight`, table-driven tests and `MATRIX_TESTS`. Checks that
+compare against a shared table must fail, not log, on a miss.
+
+**Files:** [mockcolors.go](../internal/mockcolors/mockcolors.go),
+[main.go](../internal/wm/main.go), [config_reload.go](../internal/wm/config_reload.go),
+[integration_artifacts_test.go](../internal/wm/integration_artifacts_test.go),
+[AGENTS.md](../AGENTS.md).

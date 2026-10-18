@@ -49,18 +49,6 @@ func themePump(t *testing.T, X *xgbutil.XUtil) {
 	}
 }
 
-func themePixel(t *testing.T, X *xgbutil.XUtil, f *Frame, x, y int) uint32 {
-	t.Helper()
-	r, err := xproto.GetImage(X.Conn(), xproto.ImageFormatZPixmap, xproto.Drawable(f.FrameID), int16(x), int16(y), 1, 1, 0xffffffff).Reply()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(r.Data) < 4 {
-		t.Fatalf("unsupported pixel format: %d", len(r.Data))
-	}
-	return binary.LittleEndian.Uint32(r.Data)
-}
-
 func assertThemeExtents(t *testing.T, wm *PapyrWM, f *Frame) {
 	t.Helper()
 	r, err := xproto.GetProperty(wm.X.Conn(), false, f.ClientID, wm.netFrameExtentsAtom, xproto.AtomCardinal, 0, 4).Reply()
@@ -109,7 +97,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			cfg.Appearance.Theme = name
 			cfg.Appearance.Buttons = tc.buttons
 			cfg.AnimationDurationMs = 0
-			wm := newWM(X, cfg, 1280, 720)
+			wm := newWM(X, cfg, xvfbWidth, xvfbHeight)
 			if wm.Theme.Name != name {
 				t.Fatalf("theme %q rejected", tc.id)
 			}
@@ -158,8 +146,8 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			defer screenshotOnExit(t, X, wm, "theme-"+tc.id+"-final-state")()
 			assertFixturePixels := func() {
 				t.Helper()
-				if got := themePixel(t, X, &Frame{FrameID: X.RootWin()}, 0, 0) & 0xffffff; got != wm.Theme.Palette.Background&0xffffff {
-					t.Fatalf("desktop background %06x, want %06x", got, wm.Theme.Palette.Background&0xffffff)
+				if got := rgb(pixelAt(t, X, xproto.Drawable(X.RootWin()), 0, 0)); got != rgb(wm.Theme.Palette.Background) {
+					t.Fatalf("desktop background %06x, want %06x", got, rgb(wm.Theme.Palette.Background))
 				}
 				for i, id := range wm.Windows {
 					g, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(id)).Reply()
@@ -176,8 +164,8 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 					// GetImage on off-screen portions of a window is not valid X11.
 					for _, x := range []int{left + (right-left)/4, left + (right-left)/2, left + (right-left)*3/4} {
 						for _, y := range []int{top + (bottom-top)/4, top + (bottom-top)/2, top + (bottom-top)*3/4} {
-							if got := themePixel(t, X, &Frame{FrameID: X.RootWin()}, x, y) & 0xffffff; got != clientFills[i]&0xffffff {
-								t.Fatalf("client %d pixel %d,%d: %06x, want %06x", i, x, y, got, clientFills[i]&0xffffff)
+							if got := rgb(pixelAt(t, X, xproto.Drawable(X.RootWin()), x, y)); got != rgb(clientFills[i]) {
+								t.Fatalf("client %d pixel %d,%d: %06x, want %06x", i, x, y, got, rgb(clientFills[i]))
 							}
 						}
 					}
@@ -197,7 +185,6 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			}
 			// Expected colours come straight from theme/<name>.json via the resolved palette.
 			pal := wm.Theme.Palette
-			rgb := func(c uint32) uint32 { return c & 0xffffff }
 			l := wm.Theme.layout(f.W, f.H, false)
 			second := wm.Frames[wm.Windows[1]]
 			var checks []struct {
@@ -215,7 +202,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 					want uint32
 				}{{f.W / 2, f.H - e.Bottom/2, pal.Face}, {f.W / 2, f.H - 1, pal.Outline}}...)
 			case "win31":
-				if got := rgb(themePixel(t, X, second, 45, 3)); got != rgb(pal.TitleInactive) {
+				if got := rgb(pixelAt(t, X, xproto.Drawable(second.FrameID), 45, 3)); got != rgb(pal.TitleInactive) {
 					t.Fatalf("inactive caption %06x", got)
 				}
 				checks = append(checks, []struct {
@@ -223,7 +210,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 					want uint32
 				}{{1, 1, pal.Highlight}, {2, 2, pal.Face}, {f.W / 2, 3, pal.TitleActive}}...)
 			case "windowmaker":
-				if got := rgb(themePixel(t, X, second, l.Title.X+2, 10)); got != rgb(pal.TitleInactive) {
+				if got := rgb(pixelAt(t, X, xproto.Drawable(second.FrameID), l.Title.X+2, 10)); got != rgb(pal.TitleInactive) {
 					t.Fatalf("inactive title %06x", got)
 				}
 				checks = append(checks, []struct {
@@ -235,7 +222,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 				}...)
 			}
 			for _, p := range checks {
-				if got := rgb(themePixel(t, X, f, p.x, p.y)); got != rgb(p.want) {
+				if got := rgb(pixelAt(t, X, xproto.Drawable(f.FrameID), p.x, p.y)); got != rgb(p.want) {
 					t.Fatalf("pixel %d,%d: %06x want %06x", p.x, p.y, got, rgb(p.want))
 				}
 			}
@@ -280,7 +267,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 				if f.Minimized || f.Pressed != collapseAction {
 					t.Fatal("control fired on press or press not received")
 				}
-				if got := themePixel(t, X, f, button.X, button.Y) & 0xffffff; got != wm.Theme.Palette.Shadow&0xffffff {
+				if got := rgb(pixelAt(t, X, xproto.Drawable(f.FrameID), button.X, button.Y)); got != rgb(wm.Theme.Palette.Shadow) {
 					t.Fatalf("pressed bevel: %06x", got)
 				}
 			}
@@ -392,7 +379,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fg.X != 0 || fg.Y != 0 || fg.Width != 1280 || fg.Height != 720 || wm.frameHit(f, 0, 0) != noAction {
+			if fg.X != 0 || fg.Y != 0 || fg.Width != xvfbWidth || fg.Height != xvfbHeight || wm.frameHit(f, 0, 0) != noAction {
 				t.Fatalf("fullscreen geometry %+v", fg)
 			}
 			wm.setFullscreen(f.ClientID, false)
@@ -490,7 +477,7 @@ func TestIntegration_ThemeDestroyCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Conn().Close()
-	wm := newWM(X, DefaultConfig(), 1280, 720)
+	wm := newWM(X, DefaultConfig(), xvfbWidth, xvfbHeight)
 	wm.internAtoms()
 	defer wm.releaseDecorationResources()
 	win, err := xwindow.Create(client, client.RootWin())

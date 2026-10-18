@@ -40,7 +40,7 @@ func TestIntegration_SaveSetOnWMExit(t *testing.T) {
 		t.Fatalf("WM failed to connect to Xvfb: %v", err)
 	}
 
-	wm := newWM(wmConn, DefaultConfig(), 1280, 720)
+	wm := newWM(wmConn, DefaultConfig(), xvfbWidth, xvfbHeight)
 	wm.internAtoms()
 
 	frame, err := wm.createFrame(clientWin.Id, 10, 10, 400, 300)
@@ -93,7 +93,7 @@ func TestIntegration_ARGB32BitFrame(t *testing.T) {
 	}
 	defer X.Conn().Close()
 
-	wm := newWM(X, DefaultConfig(), 1280, 720)
+	wm := newWM(X, DefaultConfig(), xvfbWidth, xvfbHeight)
 	wm.internAtoms()
 
 	// Spawn a 32-bit mock client
@@ -133,7 +133,7 @@ func TestIntegration_ARGB32BitFrame(t *testing.T) {
 	xevent.ErrorHandlerSet(X, func(err xgb.Error) { errors = append(errors, err) })
 	wm.Relayout()
 	themePump(t, X)
-	if got := themePixel(t, X, frame, 2, 2); got != 0xffc0c0c0 {
+	if got := pixelAt(t, X, xproto.Drawable(frame.FrameID), 2, 2); got != 0xffc0c0c0 {
 		t.Fatalf("32-bit frame face is not opaque: %08x", got)
 	}
 	if len(errors) > 0 {

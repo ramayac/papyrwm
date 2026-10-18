@@ -53,7 +53,7 @@ func TestIntegration_ThemeScreenshots(t *testing.T) {
 			cfg := DefaultConfig()
 			cfg.Appearance.Theme = name
 			cfg.AnimationDurationMs = 0
-			wm := newWM(X, cfg, 1280, 720)
+			wm := newWM(X, cfg, xvfbWidth, xvfbHeight)
 			if wm.Theme.Name != name {
 				t.Fatalf("theme %s not loaded (got %s)", name, wm.Theme.Name)
 			}
@@ -96,8 +96,8 @@ func TestIntegration_ThemeScreenshots(t *testing.T) {
 			}
 			expect := func(what string, x, y int, want uint32) {
 				t.Helper()
-				if got := pixel(x, y); got != want&0xffffff {
-					t.Fatalf("%s at %d,%d: %06x want %06x", what, x, y, got, want&0xffffff)
+				if got := pixel(x, y); got != rgb(want) {
+					t.Fatalf("%s at %d,%d: %06x want %06x", what, x, y, got, rgb(want))
 				}
 			}
 
@@ -107,10 +107,10 @@ func TestIntegration_ThemeScreenshots(t *testing.T) {
 			expect("desktop background", focusX-wm.Cfg.Gap/2, y+f.H/2, pal.Background)
 			expect("client area", focusX+l.Client.X+l.Client.W/2, y+l.Client.Y+l.Client.H/2, fills[1])
 			switch wm.Theme.Style {
-			case "papyr":
+			case stylePapyr:
 				// Checkerboard border: every pixel is background or the active border colour.
 				for x := focusX; x < focusX+16; x++ {
-					if got := pixel(x, y+3); got != pal.Background&0xffffff && got != pal.BorderActive&0xffffff {
+					if got := pixel(x, y+3); got != rgb(pal.Background) && got != rgb(pal.BorderActive) {
 						t.Fatalf("papyr border pixel %06x", got)
 					}
 				}
@@ -118,7 +118,7 @@ func TestIntegration_ThemeScreenshots(t *testing.T) {
 				expect("active title", focusX+l.Title.X+l.Title.W-3, y+l.Title.Y+l.Title.H/2, pal.TitleActive)
 				inactive := wm.Frames[wm.Windows[2]]
 				il := wm.Theme.layout(inactive.W, inactive.H, false)
-				if ix := wm.windowScreenX(2) + il.Title.X + il.Title.W - 3; ix < 1280 {
+				if ix := wm.windowScreenX(2) + il.Title.X + il.Title.W - 3; ix < wm.ScreenWidth {
 					expect("inactive title", ix, y+il.Title.Y+il.Title.H/2, pal.TitleInactive)
 				}
 				b := l.Buttons[0].Rect
@@ -128,10 +128,8 @@ func TestIntegration_ThemeScreenshots(t *testing.T) {
 			// Close-up: the focused frame plus a sliver of desktop and neighbours.
 			pad := wm.Cfg.Gap + 24
 			crop := image.Rect(focusX-pad, y-pad, focusX+f.W+pad, y+f.H+pad).Intersect(img.Bounds())
-			if sub, ok := img.(interface {
-				SubImage(image.Rectangle) image.Image
-			}); ok && !crop.Empty() {
-				path, err := writeArtifactPNG(sub.SubImage(crop), "theme-"+name+"-frame.png")
+			if !crop.Empty() {
+				path, err := writeArtifactPNG(img.SubImage(crop), "theme-"+name+"-frame.png")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -148,21 +146,4 @@ func TestIntegration_ThemeScreenshots(t *testing.T) {
 			logLayoutMetadata(t, X, wm, "theme-"+name+"-collapsed", "screenshot", path, nil)
 		})
 	}
-}
-
-func captureRoot(t *testing.T, X *xgbutil.XUtil) image.Image {
-	t.Helper()
-	geom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(X.RootWin())).Reply()
-	if err != nil {
-		t.Fatal(err)
-	}
-	reply, err := xproto.GetImage(X.Conn(), xproto.ImageFormatZPixmap, xproto.Drawable(X.RootWin()), 0, 0, geom.Width, geom.Height, 0xffffffff).Reply()
-	if err != nil {
-		t.Fatal(err)
-	}
-	img, err := zPixmapToImage(reply.Data, int(geom.Width), int(geom.Height))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return img
 }
