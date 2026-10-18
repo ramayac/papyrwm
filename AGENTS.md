@@ -372,6 +372,26 @@ other characters display as `?`. Theme choice never rewrites toolkit settings.
   The single source is `internal/mockcolors` (used by `papyr-mock` and the
   tests). Never duplicate it. `assertRibbonOrder` fails on missing or wrong colours.
 
+### No duplicated code (production or tests)
+
+Reuse the existing single source instead of copying:
+
+- Style names: `stylePapyr`/`styleWin31`/`styleWindowMaker` and
+  `defaultThemeName` in `theme.go`. Never use raw `"win31"` etc. in Go code.
+- Config paths: `userConfigDir()` (no mkdir), `configDir()` (mkdir).
+- Keys and mouse bindings: add entries to the tables in `registerBindings()`.
+- Root ClientMessages: add a `case` to the single dispatcher in `main.go`.
+- Window teardown: `unmanage(win)`.
+- Integration setup: `startMockDesktop(t, cfg)` (Xvfb + WM + background),
+  `newIntegrationWM[With]`, screen size `xvfbWidth`/`xvfbHeight`.
+- Pixels: `grabRoot`/`captureRoot` for screenshots, `pixelAt` + `rgb` for
+  single pixels. Do not write another `GetImage` decoder.
+- Integration test selection for matrix targets: `MATRIX_TESTS` in the Makefile.
+- Variants of the same test belong in one table-driven test with subtests.
+- Check with `go run github.com/mibk/dupl@latest -t 35 -plumbing .`. The papyr
+  versus retro icon glyphs (`frame.go` / `theme_draw.go`) are intentionally
+  separate because they render differently.
+
 ### Running tests without X
 
 ```bash

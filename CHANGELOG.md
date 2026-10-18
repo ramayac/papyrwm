@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Removed duplicated code: one mock colour table (`internal/mockcolors`),
+  theme style constants, a shared config-dir helper, table-driven key/mouse
+  bindings, one root ClientMessage dispatcher, shared screenshot/pixel test
+  helpers, and table-driven scroll/slide/autostart/four-window tests.
+  Mock indigo/violet windows now render in colour instead of grey.
 - **Fixed uneven vertical margins:** framed windows no longer subtract the
   unused `border_width` from their height (bottom margin was `gap + 2×border`).
   Unframed fallback windows no longer subtract theme extents they don't draw.

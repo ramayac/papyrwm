@@ -65,7 +65,7 @@ var (
 // DefaultConfig returns a sensible built-in configuration.
 func DefaultConfig() Config {
 	return Config{
-		Appearance:          ConfigAppearance{Theme: "win31"},
+		Appearance:          ConfigAppearance{Theme: defaultThemeName},
 		Gap:                 16,
 		BorderWidth:         3,
 		WidthRatios:         append([]float64(nil), defaultWidthRatios...),
@@ -96,10 +96,18 @@ func DefaultConfig() Config {
 // Config loading
 // ---------------------------------------------------------------------------
 
+// userConfigDir returns ~/.config/papyrwm without creating it ("" if HOME is unknown).
+func userConfigDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "papyrwm")
+}
+
 // configDir returns ~/.config/papyrwm, creating it with user-only permissions (0700) if needed.
 func configDir() string {
-	home, _ := os.UserHomeDir()
-	d := filepath.Join(home, ".config", "papyrwm")
+	d := userConfigDir()
 	_ = os.MkdirAll(d, 0700)
 	return d
 }

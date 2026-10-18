@@ -260,23 +260,14 @@ func Run(version, commit, buildTime string) {
 		log.Fatalf("Another WM is running: %v", err)
 	}
 
-	// Listen for custom animation tick client messages on root window.
+	// Root ClientMessages: animation ticks, papyrwm-ctl IPC and _NET_WM_STATE.
 	xevent.ClientMessageFun(func(X *xgbutil.XUtil, e xevent.ClientMessageEvent) {
-		if e.Type == wm.animTickAtom {
+		switch e.Type {
+		case wm.animTickAtom:
 			wm.applyGeometry(false)
-		}
-	}).Connect(X, root.Id)
-
-	// Listen for IPC command client messages (papyrwm-ctl).
-	xevent.ClientMessageFun(func(X *xgbutil.XUtil, e xevent.ClientMessageEvent) {
-		if e.Type == wm.ipcCommandAtom {
+		case wm.ipcCommandAtom:
 			wm.handleIPCCommand(e)
-		}
-	}).Connect(X, root.Id)
-
-	// Listen for _NET_WM_STATE client messages (e.g. fullscreen toggle).
-	xevent.ClientMessageFun(func(X *xgbutil.XUtil, e xevent.ClientMessageEvent) {
-		if e.Type == wm.netWMStateAtom {
+		case wm.netWMStateAtom:
 			wm.handleNetWMState(e)
 		}
 	}).Connect(X, root.Id)
@@ -337,16 +328,15 @@ func Run(version, commit, buildTime string) {
 			threshold = wm.windowStripWidth(wm.DragWinIdx-1) / 2
 		}
 
+		step := 0
 		if deltaX > threshold && wm.DragWinIdx < len(wm.Windows)-1 {
-			wm.swapWindows(wm.DragWinIdx, wm.DragWinIdx+1)
-			wm.DragWinIdx++
-			wm.FocusIdx = wm.DragWinIdx
-			wm.DragStartX = int(e.RootX)
-			wm.Relayout()
+			step = 1
+		} else if deltaX < -threshold && wm.DragWinIdx > 0 {
+			step = -1
 		}
-		if deltaX < -threshold && wm.DragWinIdx > 0 {
-			wm.swapWindows(wm.DragWinIdx, wm.DragWinIdx-1)
-			wm.DragWinIdx--
+		if step != 0 {
+			wm.swapWindows(wm.DragWinIdx, wm.DragWinIdx+step)
+			wm.DragWinIdx += step
 			wm.FocusIdx = wm.DragWinIdx
 			wm.DragStartX = int(e.RootX)
 			wm.Relayout()
@@ -380,10 +370,10 @@ func Run(version, commit, buildTime string) {
 	font, err := wm.prepareTitleFont(wm.Theme)
 	if err != nil {
 		log.Printf("Cannot initialize %s decorations: %v; using explicit papyr fallback", wm.Theme.Name, err)
-		wm.Cfg.Appearance = ConfigAppearance{Theme: "papyr"}
+		wm.Cfg.Appearance = ConfigAppearance{Theme: stylePapyr}
 		theme, err := resolveTheme(wm.Cfg)
 		if err != nil {
-			theme = mustBuiltinTheme("papyr")
+			theme = mustBuiltinTheme(stylePapyr)
 		}
 		wm.setTheme(theme)
 	} else {
@@ -718,27 +708,25 @@ func (wm *PapyrWM) handleUnmapNotify(ev xevent.UnmapNotifyEvent) {
 	if wm.wmStateAtom != 0 {
 		_ = xproto.DeleteProperty(wm.X.Conn(), ev.Window, wm.wmStateAtom)
 	}
-	if ev.Window == wm.FullscreenWin {
-		wm.FullscreenWin = 0
-	}
-	if f, ok := wm.Frames[ev.Window]; ok {
-		wm.destroyFrame(f)
-		delete(wm.Frames, ev.Window)
-		delete(wm.frameToClient, f.FrameID)
-	}
-	wm.removeWindow(ev.Window)
+	wm.unmanage(ev.Window)
 }
 
 func (wm *PapyrWM) handleDestroyNotify(ev xevent.DestroyNotifyEvent) {
-	if ev.Window == wm.FullscreenWin {
+	wm.unmanage(ev.Window)
+}
+
+// unmanage forgets a client: clears fullscreen, destroys its frame and
+// removes it from the ribbon.
+func (wm *PapyrWM) unmanage(win xproto.Window) {
+	if win == wm.FullscreenWin {
 		wm.FullscreenWin = 0
 	}
-	if f, ok := wm.Frames[ev.Window]; ok {
+	if f, ok := wm.Frames[win]; ok {
 		wm.destroyFrame(f)
-		delete(wm.Frames, ev.Window)
+		delete(wm.Frames, win)
 		delete(wm.frameToClient, f.FrameID)
 	}
-	wm.removeWindow(ev.Window)
+	wm.removeWindow(win)
 }
 
 func (wm *PapyrWM) adoptExistingWindows() {
@@ -904,8 +892,8 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 		wm.Cfg.Colors = ConfigColors{}
 		theme, err = resolveTheme(wm.Cfg)
 		if err != nil {
-			// A broken user override of win31.json must not prevent startup.
-			theme = mustBuiltinTheme("win31")
+			// A broken user override of the default theme must not prevent startup.
+			theme = mustBuiltinTheme(defaultThemeName)
 		}
 	}
 	wm.setTheme(theme)
