@@ -375,6 +375,281 @@ shutdown without adding a layer.
 - A move from X11 to Wayland (see [wontdo.md](wontdo.md)). A Go version bump
   is in scope (see Phase A6).
 
+## Audit 2 (2026-10-22) — split main.go, debug and test experience, docs drift
+
+**Status:** planned. Execution starts only when the maintainer says so.
+Branch: `chore/audit002-dx` from `main` at `1de47e3`.
+
+### Why
+
+PR #1 and PR #2 are merged and `make docker-test` passes (0 lint issues,
+`internal/wm` coverage 69.3 % with Xvfb). But:
+
+- [main.go](../internal/wm/main.go) has 965 lines. `Run` alone has about 260
+  lines with 8 inline event closures, so no test can drive the real handlers.
+- Debugging is weak. The panic trace never reaches `debug.log`, most error
+  paths log only to stderr, tests cannot see the WM trace, and there is no
+  state dump.
+- Tests repeat setup code (6 hand-written Xvfb setups, 23 HOME blocks, 5
+  window-by-name loops). `main_test.go` has 2584 lines. Some tests cannot
+  fail. IPC, manage and unmanage have 0 % coverage.
+- Docs drift from the code. A1–A6 above are done but not ticked.
+  `wiki-engine lint` reports 156 errors.
+
+**Goal:** lean, legible and simple code with no duplication, and a better
+debug and test loop. **No new WM features.** Fullscreen work (including
+tests of `handleNetWMState`), workspaces and the minimap are out of scope.
+
+**Maintainer decisions (2026-10-22):** fix wiki lint by adding the missing
+front-matter fields to every page and updating
+[schema.md](prologue/schema.md). Split `main.go` with pure moves **and**
+extract the root event handlers.
+
+### Conflicts with "Deliberately not planned" above
+
+- **Shared IPC command table (B1).** Audit 1 rejected this. Reason to reverse:
+  the 8 command names are listed in both `ipc.go:149` and `main.go:501`, and
+  the "unknown command" error is built in both places. Needs maintainer
+  approval; drop the item if not approved.
+- **Splitting `main`.** Audit 1 rejected splits "solely to reduce function
+  length". B1 splits files by responsibility and extracts the root handlers
+  for testability (B4), not for length.
+- **Fullscreen helpers.** Not touched. The 4 copies of "leave fullscreen if
+  active" (`main.go:443,456,472`, `wm_lifecycle.go:94`) wait for the
+  fullscreen work.
+
+### Rules for every phase
+
+- Behaviour stays the same, except the bug fixes named in B2 and B5. Pure
+  moves go in their own commit.
+- One source per rule (AGENTS.md "No duplicated code"). No new dependencies.
+  No new abstractions beyond the helpers named here.
+- Gate after each phase: `make test`, `make race`, `make docker-test`, lint
+  0 issues, `wiki-engine lint` clean. Docs for the phase change in the same
+  commit, and the tracker box is ticked in that commit.
+- One commit per phase, ending with
+  `Co-Authored-By: Claude <noreply@anthropic.com>`.
+
+### B0 — Sync trackers
+
+- Tick A1–A6 above with evidence and set this page to `status: current`.
+  Leftovers found: mouse defaults are still in two places (`config.go:90` and
+  `:181`, fixed in B1); A3 has no container smoke check and its
+  `entrypoint.sh` stops X before the WM grace period (fixed in B5).
+- [index.md](index.md): drop "(planned)" from this page's entry.
+- [docker_audit_plan.md](docker_audit_plan.md): tick coverage (69.3 %; the
+  package is now `internal/wm`). Fix `golang:1.26` (`:82`), `kill -0`
+  (`:87`), the garbled path (`:96`) and the palette (`:117`). The manual noVNC
+  check stays open.
+
+### B1 — Split `internal/wm/main.go`
+
+Commit 1, pure moves. Target: `main.go` about 300 lines, no production file
+over about 500 lines.
+
+| To | Moves |
+|---|---|
+| `main.go` | `Run`, version vars |
+| `wm.go` (new) | `PapyrWM` struct, `newWM`, `ensureWinWidthMap` |
+| `wm_debug.go` (new) | `debugf` (home for B2) |
+| `wm_atoms.go` (new) | `internAtom`, `internAtoms` |
+| `wm_manage.go` (new) | `isTransient`, `isOverrideRedirect`, `manageWindow`, `insertIndexForRestoredOrder`, `handleUnmapNotify`, `handleDestroyNotify`, `unmanage`, `adoptExistingWindows`, `removeWindow` |
+| `ipc.go` | `handleIPCCommand`, `winInfo`, `ipcSnapshot`, `ipcResult`, `publishIPCSnapshot` (encode and decode in one file) |
+| `layout.go` | `ScrollLeft`, `ScrollRight`, `focusAndAnimate`, `setupRootBackground` |
+| `frame.go` | `sendSyntheticConfigure`, `sendFrameConfigure` (only callers are `frame.go:158,175`) |
+| `wm_spawn.go` | `runAutostart` |
+| `wm_lifecycle.go` | `installSignalShutdown` |
+
+Commit 2: extract `func (wm *PapyrWM) connectRootHandlers()` from `Run`
+(`main.go:~254-372`), so tests can connect the real handlers on Xvfb.
+
+Commit 3: remove duplication inside the moved code, with no behaviour change.
+- One IPC command table for `dispatch` (`ipc.go:149`) and `handleIPCCommand`
+  (`main.go:501`), and one "unknown command" path. Needs approval (see
+  above).
+- One fallback map helper for `main.go:583,587,641`.
+- Remove the redundant branch in `removeWindow` (`main.go:860`). `animateTo`
+  already falls back to `Relayout` (`wm_animation.go:36`).
+- Read WM_HINTS input and take-focus once in `manageWindow` and reuse the
+  result in `layout.go:200`. This removes the copy at `main.go:633`.
+- One helper for the "first terminal or runner that launches" loops
+  (`config_reload.go:100-121`).
+- Mouse defaults in one place (`config.go:90` and `:181`).
+
+### B2 — Debug experience
+
+Bug fixes:
+- **Panic trace lost.** The debug-file close defer (`main.go:203`) runs before
+  the recover defer (`main.go:154`), so `debugf` writes the panic to a closed
+  file. Use one top-level defer: recover, log, then close.
+- Open `debug.log` right after `flag.Parse`, before the X connection and
+  `newWM`, so early X errors and theme fallback messages reach it.
+- With `--debug`, send `log.Printf` to both stderr and `debug.log`
+  (`log.SetOutput(io.MultiWriter(...))`). Do not add a logging framework.
+- X error lines name the error type and sequence number.
+
+Small additions:
+- `debugFile` becomes an `io.Writer`, so tests can capture the WM trace (B3).
+- `debugf` lines for the MapRequest result (managed, transient,
+  override-redirect, ignored), unmap-suppression decisions
+  (`main.go:698-707`) and the session-restore class match
+  (`main.go:596-619`).
+- The `papyrwm-ctl list-windows` snapshot gets `frame`, `minimized` and
+  `fullscreen` fields. Extend `winInfo`; do not add a command.
+- Docs: a [lessons.md](lessons.md) row for the defer-order bug and the README
+  `--debug` section.
+
+### B3 — Test harness: one source per helper
+
+- Integration setup: the 6 hand-written setups in `main_integration_test.go`
+  (`:108,148,195,264,314,369`) and those in `config_matrix`,
+  `crash_integration` and `theme_*` use `startMockDesktop` or
+  `newIntegrationWM[With]`. Add one `newClientConn` for the repeated "second
+  client connection" block (`theme_integration_test.go:84-102`, `:468`,
+  `theme_screenshot_integration_test.go:40`).
+- `startXvfb` skips with "run `make docker-test RUN=...`" when Xvfb is missing
+  (macOS), instead of `t.Fatalf`.
+- Event pump: rename `themePump` to `pumpEvents` and stop adding a new handler
+  on each call. `runEventLoop` (`main_integration_test.go:90`) has no callers:
+  use it for the IPC round trip in B4, or delete it.
+- `dumpOnFailure(t, X, wm, name)` replaces the `screenshotOnExit` and
+  `panoramaOnExit` pair (`integration_artifacts_test.go:25,42`). It also
+  writes the WM trace from B2. All integration tests use it.
+- One `findWindowByName` (replaces 5 loops) and one `assertPixel` (replaces 7
+  copies of `rgb(pixelAt(...))` plus `Fatalf`).
+- Unit tests: `withTempHome` for the 23 HOME blocks, one session-file writer,
+  and `newTestWM` as the only constructor.
+- Make table-driven: `TestLoadSession*`, `TestLoadConfig*`,
+  `TestFindWindowIndexAt*`, `TestRemoveWindow*`,
+  `TestCycleWidth*`/`TestWidthRatios*`, and the nil-X "no panic" tests.
+- Tests that cannot fail: fix or delete `TestIPC_RequestReply`,
+  `TestPendingRestoredWindowsConsumed` (`main_test.go:2108`) and
+  `TestIntegration_SessionRoundTrip` (no `LoadSession` assert). Delete
+  `TestIntegration_MockRibbonOrder` (it repeats
+  `ConfigMatrix/default-baseline`). Rename
+  `TestCycleWidthRecalculatesWinWidth`.
+- Split `main_test.go` by production file (`config_test.go`,
+  `layout_test.go`, `wm_manage_test.go`, ...). Pure moves, own commit.
+- Then turn on the golangci-lint `dupl` linter (threshold 35) in
+  `.golangci.yml`. AGENTS.md then points to `make lint` instead of
+  `go run dupl@latest`.
+
+### B4 — Cover the untested paths
+
+Without X (runs on macOS):
+- `StartIPC`, `acceptLoop`, `handleConn` and `Stop` with a short socket path,
+  including the stale-socket and second-instance cases.
+- `handleIPCCommand` with hand-built ClientMessages.
+- `insertIndexForRestoredOrder`.
+- `reloadConfig` through `PAPYRWM_CONFIG_PATH`: missing file, valid, bad
+  JSON, bad theme.
+- `defaultButtons` through `withUserThemes`.
+
+With Xvfb, through `connectRootHandlers` and `pumpEvents`:
+- A destroyed client makes `handleDestroyNotify` and `unmanage` empty
+  `Windows` and `Frames`.
+- `adoptExistingWindows` after `spawnMock`.
+- `postIPCCommand` round trip, including `reload`.
+- `resolveExec` through `_NET_WM_PID`.
+- A `list-windows` hammer under `-race` while windows map. This is the
+  verification for #4 in [docker_audit_plan.md](docker_audit_plan.md) that was
+  never written.
+
+Not covered: `Run` (flag and exit glue) and `handleNetWMState` (fullscreen
+work comes later).
+
+### B5 — Dev loop: Makefile, Docker, CI, lint
+
+- `make docker-test RUN=<regex>` runs one test. Named volumes keep the Go
+  build cache and the lint cache.
+- The integration step runs only integration tests (no second unit run). The
+  60 s package timeout goes up, and `docker-test` gets a timeout.
+- `Dockerfile`: install golangci-lint before `COPY . .`, and remove the
+  `COMMIT` arg from the `test` stage. `.dockerignore` adds `test-artifacts/`.
+- `make docker-logs` tails the WM `debug.log` in the running container.
+- Makefile: remove `test-matric-ci` (`:6,92`). `test` runs without `-race`
+  and `race` runs with it; today they are the same (`:48-54`). Fix the
+  "xdotool" echo (`:81`).
+- CI: remove the duplicate unit and lint runs and the
+  `test-matrix-artifacts` re-run. Keep the artifact upload.
+- `.golangci.yml`: `build-tags: [integration]`. About 2.7k lines of
+  integration tests are not linted today.
+- `docker/entrypoint.sh` (A3 leftover): on TERM, signal the WM first and wait
+  for it, then stop VNC and Xvfb. Keep the exit status.
+
+### B6 — Docs drift (last, after B1 so names are final)
+
+- `AGENTS.md`: rewrite the architecture tree for the new files. Today it puts
+  the logic in `cmd/papyrwm/main.go` and names `reregisterKeybindings`,
+  `ensureWMDeleteWindow` and `spawn`. Add `cmd/papyr-mock`,
+  `internal/mockcolors`, `papyrwm-ctl`, the Docker files and
+  `.golangci.yml`. Fix the recipes (`defaultWidthRatios`, the IPC case list
+  at `ipc.go:151`, `keysChanged`). Merge the two "new config option" recipes.
+  Remove "100 % unit tested".
+- `README.md`: remove the `Super+F` (`:73`) and bare-scroll (`:75`) rows;
+  update the project structure and the test commands.
+- `CHANGELOG.md`: entries for A3, A4 and Audit 2 (link this page); fix the
+  placement at `:43`.
+- Wiki: [ipc_plan.md](ipc_plan.md),
+  [keyboard-mappings.md](keyboard-mappings.md), [margins.md](margins.md)
+  (`stripWidth`, windowmaker row), [cyclic-width.md](cyclic-width.md),
+  [lessons.md](lessons.md) (summary rows #30+, order note, `internal/wm/`
+  paths), [repo-map.md](prologue/repo-map.md),
+  [config_and_session_plan.md](config_and_session_plan.md) (`:95`),
+  [docker.md](docker.md) (`GEOMETRY`).
+- `wiki-engine lint`: add the missing fields (`id`, `title`, `type`,
+  `lifecycle`, `created`, `updated`, `tags`), quote the dates, and update
+  [schema.md](prologue/schema.md) to match. This is mechanical and can run in
+  Wave 1.
+- Gate grep: no doc hits for
+  `reregisterKeybindings|ensureWMDeleteWindow|WinWidth|stripWidth\b|test-matric-ci`.
+
+### Execution
+
+The orchestrator (main session) spawns agents with `isolation: "worktree"`,
+merges, runs the gates and does git inline.
+
+| Wave | Work | Model | Owns |
+|---|---|---|---|
+| 0 | B0 | orchestrator | tracker pages |
+| 1 | B1 split, B5 dev loop and the wiki front-matter fields, in parallel | Sonnet, Sonnet, Haiku | `internal/wm/*.go` production; Makefile, Dockerfile, CI, lint config, entrypoint; wiki front matter |
+| 2 | B3 test harness | Sonnet | `internal/wm/*_test.go` |
+| 3 | B2 debug, then B4 coverage | Sonnet | production debug code, new tests |
+| 4 | B6 docs, then one read-only review of the branch diff | Sonnet | docs |
+
+Estimate: about $20–50 at API list prices, about 40 % of the
+[docker_audit_plan.md](docker_audit_plan.md) estimate.
+
+### Verification
+
+1. Every gate: `make test`, `make race`, `make docker-test`, lint (with the
+   integration tag and `dupl`) 0 issues, `wiki-engine lint` exit 0.
+2. `main.go` is about 300 lines; `main_test.go` is gone or under 500 lines.
+3. `internal/wm` coverage (unit + Xvfb) is at least 75 %. Only `Run` and
+   `handleNetWMState` stay at 0 %.
+4. `make docker-test RUN=TestIntegration_ConfigMatrix` runs one test. A forced
+   failure writes a screenshot, the layout JSON and the WM trace.
+5. `make docker-run`, then `docker stop papyrwm-novnc`: `debug.log` shows a
+   graceful quit and the exit status is kept. `make docker-logs` tails the log.
+6. A test that panics inside the recover path leaves the stack in the log.
+7. The maintainer checks the noVNC desktop by hand. This also closes the open
+   item in [docker_audit_plan.md](docker_audit_plan.md).
+
+### Progress tracker
+
+- [x] Plan saved on `chore/audit002-dx`
+- [ ] Maintainer approved the shared IPC command table (or dropped it)
+- [ ] B0 — trackers synced
+- [ ] B1 — [ ] pure moves · [ ] `connectRootHandlers` · [ ] dedupe · [ ] docs
+- [ ] B5 — [ ] `RUN=` and caches · [ ] Dockerfile · [ ] Makefile · [ ] CI · [ ] lint tags · [ ] entrypoint · [ ] docs
+- [ ] Wiki front-matter fields, `wiki-engine lint` clean
+- [ ] B3 — [ ] setup helpers · [ ] Xvfb skip · [ ] pump · [ ] `dumpOnFailure` · [ ] find/assert helpers · [ ] unit helpers · [ ] table-driven · [ ] tests that cannot fail · [ ] `main_test.go` split · [ ] `dupl` on · [ ] docs
+- [ ] B2 — [ ] defer order · [ ] early log · [ ] `log` to file · [ ] X error detail · [ ] `io.Writer` · [ ] trace lines · [ ] snapshot fields · [ ] docs
+- [ ] B4 — [ ] IPC server · [ ] `handleIPCCommand` · [ ] restore order · [ ] `reloadConfig` · [ ] `defaultButtons` · [ ] destroy/unmanage · [ ] adopt · [ ] `postIPCCommand` · [ ] `resolveExec` · [ ] hammer test
+- [ ] B6 — [ ] AGENTS.md · [ ] README · [ ] CHANGELOG · [ ] wiki pages · [ ] gate grep
+- [ ] Review of the branch diff done, findings resolved
+- [ ] Verification 1–7 passed
+
 ## Related pages
 
 - [Docker and Xvfb test environment](docker.md)

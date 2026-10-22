@@ -36,7 +36,7 @@ superseded_by: ""
 - [retro-ui-plan.md](retro-ui-plan.md) | Retro UI themes: implemented (win31 default, windowmaker, papyr, JSON themes, button placement).
 - [ipc_plan.md](ipc_plan.md) | IPC socket and papyrwm-ctl (implemented v1).
 - [docker_audit_plan.md](docker_audit_plan.md) | Docker images and audit fixes; execution source of truth.
-- [audit001.md](audit001.md) | Code reuse and simplicity audit (planned).
+- [audit001.md](audit001.md) | Code reuse and simplicity audits: Audit 1 (A1–A6) and Audit 2 (main.go split, debug and test experience, docs drift; planned).
 - [config_and_session_plan.md](config_and_session_plan.md) | Config hot-reload and session reliability (partly delivered).
 - [workspaces_plan.md](workspaces_plan.md) | Virtual desktops/workspaces (planned).
 
