@@ -188,6 +188,9 @@ func (wm *PapyrWM) findWindowIndexAt(rootX int16) int {
 
 // focusWindow sets input focus to winID, sending WM_TAKE_FOCUS if supported.
 func (wm *PapyrWM) focusWindow(winID xproto.Window) {
+	if wm.picker != nil {
+		return
+	}
 	if wm.X == nil {
 		return
 	}
@@ -301,6 +304,7 @@ func (wm *PapyrWM) applyState() {
 
 	// Publish atomic IPC snapshot for concurrent queries.
 	wm.publishIPCSnapshot()
+	wm.refreshThemePicker()
 }
 
 // setEWMHDesktopHints updates _NET_DESKTOP_VIEWPORT, _NET_WORKAREA,

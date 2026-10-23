@@ -34,6 +34,7 @@ section.
 |---|---|---|
 | `terminal` | `Mod4-Return` | Launch terminal (tries `terminals` list in order) |
 | `runner` | `Mod4-d` | Open application runner (`dmenu_run` → `rofi` → `wofi`) |
+| `theme_picker` | `Mod4-t` | Open live theme picker above normal/fullscreen windows |
 | `focus_left` | `Mod4-h` | Focus previous window (scroll ribbon left) |
 | `focus_right` | `Mod4-l` | Focus next window (scroll ribbon right) |
 | `cycle_width` | `Mod4-w` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
@@ -41,6 +42,18 @@ section.
 | `quit` | `Mod4-Shift-q` | Quit PapyrWM (saves session first) |
 | `clear_session` | `Mod4-Shift-Delete` | Clear session (close all windows + delete session file) |
 | `close_window` | `Mod4-Shift-c` | Close focused window |
+
+### Theme picker
+
+**Super+T** opens the keyboard-only theme list. **Up/Down** applies and saves
+each successful selection immediately; **Enter/Escape** closes without undoing
+the last selection. The `*` marks the active theme. Ordinary application keys
+are captured while the picker is open, and client focus is restored on close.
+
+Built-in and user themes share one alphabetical list. Existing appearance
+overrides remain in effect; incompatible or malformed themes and failed
+config saves show an error and preserve the previous working theme.
+See [live theme picker](../README.md#live-theme-picker) for persistence details.
 
 ### Frame button actions
 

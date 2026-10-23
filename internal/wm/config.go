@@ -26,6 +26,7 @@ type ConfigColors struct {
 type ConfigKeys struct {
 	Terminal     string `json:"terminal"`
 	Runner       string `json:"runner"`
+	ThemePicker  string `json:"theme_picker"`
 	FocusLeft    string `json:"focus_left"`
 	FocusRight   string `json:"focus_right"`
 	CycleWidth   string `json:"cycle_width"`
@@ -73,6 +74,7 @@ func DefaultConfig() Config {
 		Keys: ConfigKeys{
 			Terminal:     "Mod4-Return",
 			Runner:       "Mod4-d",
+			ThemePicker:  "Mod4-t",
 			FocusLeft:    "Mod4-h",
 			FocusRight:   "Mod4-l",
 			CycleWidth:   "Mod4-w",
@@ -175,6 +177,9 @@ func parseConfig(data []byte) (Config, error) {
 }
 
 func fillConfigDefaults(cfg *Config) {
+	if cfg.Keys.ThemePicker == "" {
+		cfg.Keys.ThemePicker = "Mod4-t"
+	}
 	if len(cfg.WidthRatios) == 0 {
 		cfg.WidthRatios = append([]float64(nil), defaultWidthRatios...)
 	}
