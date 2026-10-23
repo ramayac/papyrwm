@@ -67,6 +67,7 @@ make build
 |---|---|
 | `Super + Return` | Launch terminal (tries `terminals` list in config) |
 | `Super + D` | Open application runner (`dmenu_run` → `rofi` → `wofi`) |
+| `Super + T` | Open live theme picker (Up/Down applies and saves; Enter/Escape closes) |
 | `Super + H` | Focus previous window (left) |
 | `Super + L` | Focus next window (right) |
 | `Super + W` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
@@ -109,6 +110,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
   "keys": {
     "terminal": "Mod4-Return",
     "runner": "Mod4-d",
+    "theme_picker": "Mod4-t",
     "focus_left": "Mod4-h",
     "focus_right": "Mod4-l",
     "cycle_width": "Mod4-w",
@@ -139,6 +141,7 @@ Themes are JSON files. The built-in ones live in the repo's
 | `win31` (default, also for configs that omit the theme) | Windows 3.1/3.11-inspired: teal desktop, navy active caption, grey bevels, square controls |
 | `windowmaker` | Window Maker/NeXTSTEP-inspired: `#505075` desktop, black focused title bar with centered title, raised grey title-bar buttons, bottom resize bar with grips |
 | `papyr` | The original 8px gold checkerboard frame |
+| `dark-plus` | VS Code Dark+-inspired charcoal desktop and controls, blue focused caption, light text; uses win31 geometry |
 
 ```json
 {"appearance": {"theme": "windowmaker"}}
@@ -155,6 +158,28 @@ Edit the config and run `papyrwm-ctl reload`; no restart or client reparenting
 is required. Primary-button controls in `win31`/`windowmaker` activate on
 release inside the same button; release outside cancels. These are PapyrWM
 adaptations, not exact emulations of either system.
+
+#### Live theme picker
+
+Press **Super+T** to open a small keyboard-only selector above normal and
+fullscreen windows. Built-in and user themes are listed alphabetically, with
+user overrides appearing once. **Up/Down** changes the theme immediately and
+saves `appearance.theme` to the current config file. **Enter** or **Escape**
+closes the picker; **Escape does not undo changes**. The `*` marks the running
+theme, including when the highlighted entry fails to load.
+
+The picker preserves explicit colour, button and title-height overrides. Those
+can mask a theme's look or be incompatible with its style (for example a
+nonzero title height with `papyr`). Invalid themes and failed saves show an
+error in the picker and log details, leaving the last working theme intact.
+Only the theme name is patched on disk; unrelated settings and unknown JSON
+fields are preserved, though formatting may normalize. Unrelated external
+config edits are not applied until a normal reload. Malformed or incompatible
+on-disk config is not overwritten. `PAPYRWM_CONFIG_PATH` is respected.
+
+Set `keys.theme_picker` to customize the shortcut. New user themes are
+discovered when the picker is opened again. Selection affects WM decorations
+and background, not application/toolkit settings. No external picker is needed.
 
 #### Theme files
 
@@ -378,6 +403,7 @@ PapyrWM/
 ├── internal/
 │   └── wm/                       # Core WM implementation + tests
 ├── theme/                        # Built-in theme JSON files (embedded via go:embed)
+│   ├── dark-plus.json
 │   ├── embed.go
 │   ├── papyr.json
 │   ├── win31.json
