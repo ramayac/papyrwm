@@ -19,6 +19,10 @@ re-implemented in a future version with proper synchronization.
 
 **Related:** [`paperwm-concepts.md`](paperwm-concepts.md) — section 4 (Fluid Navigation) · [`lessons.md`](lessons.md) — data race and GC leak bugs that caused removal
 
+For the current 1.0 direction, see [audit003.md](audit003.md): a manually
+toggled schematic overlay is proposed, distinct from niri's live compositor
+overview. See [niri-comparison.md](niri-comparison.md) for source details.
+
 
 ## Visual design
 
