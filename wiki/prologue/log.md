@@ -7,6 +7,15 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-10-24] audit | record niri concepts for PapyrWM 1.0
+
+- Added [audit003.md](../audit003.md) with a comparison table, current-state
+  findings and recommendations reflecting the confirmed 1.0 scope.
+- Kept [niri-comparison.md](../niri-comparison.md) as the detailed pinned-source
+  companion and linked both from the catalog.
+- Marked the older workspace-count and move-window choices as superseded in
+  [workspaces_plan.md](../workspaces_plan.md); no runtime code changed.
+
 ## [2026-10-23] feature | implement opt-in TrueType text
 
 - [truetype-font-plan](../truetype-font-plan.md) is now `current` with delivered
