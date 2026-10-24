@@ -4,6 +4,7 @@ package wm
 
 import (
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -119,6 +120,36 @@ func pickerAssertTop(t *testing.T, wm *PapyrWM) {
 	}
 }
 
+// textPixels counts fg pixels and fg/bg blends (anything else) inside r of img.
+// Core fonts draw only fg and bg; TrueType antialiasing must produce blends.
+func textPixels(img *image.RGBA, r image.Rectangle, fg, bg uint32) (ink, blended int) {
+	r = r.Intersect(img.Bounds())
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			switch v := uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B); v {
+			case rgb(fg):
+				ink++
+			case rgb(bg):
+			default:
+				blended++
+			}
+		}
+	}
+	return ink, blended
+}
+
+func assertTextBackend(t *testing.T, where string, img *image.RGBA, r image.Rectangle, fg, bg uint32, truetype bool) {
+	t.Helper()
+	ink, blended := textPixels(img, r, fg, bg)
+	if ink == 0 && blended == 0 {
+		t.Fatalf("%s: no text pixels in %v", where, r)
+	}
+	if truetype != (blended > 0) {
+		t.Fatalf("%s: truetype=%v but ink=%d blended=%d", where, truetype, ink, blended)
+	}
+}
+
 func TestIntegration_ThemePickerScreenshots(t *testing.T) {
 	withUserThemes(t, nil)
 	names, err := availableThemes()
@@ -126,102 +157,119 @@ func TestIntegration_ThemePickerScreenshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		t.Run(name, func(t *testing.T) {
-			wm, client := pickerTestWM(t)
-			cfg := wm.Cfg
-			cfg.WidthRatios = []float64{0.25}
-			cfg.Appearance.Theme = stylePapyr
-			if name == stylePapyr {
-				cfg.Appearance.Theme = styleWindowMaker
-			}
-			if err := wm.applyConfig(cfg); err != nil {
-				t.Fatal(err)
-			}
-			var fills []uint32
-			for _, colorName := range []string{"red", "green", "blue"} {
-				hex, ok := mockcolors.Lookup(colorName)
-				if !ok {
-					t.Fatalf("missing mock colour %s", colorName)
-				}
-				fill, err := strconv.ParseUint(hex, 16, 32)
-				if err != nil {
-					t.Fatal(err)
-				}
-				win, err := xwindow.Create(client, client.RootWin())
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := xproto.ChangeWindowAttributesChecked(client.Conn(), win.Id,
-					xproto.CwBackPixel, []uint32{uint32(fill)}).Check(); err != nil {
-					t.Fatal(err)
-				}
-				if err := ewmh.WmNameSet(client, win.Id, colorName+" screenshot client"); err != nil {
-					t.Fatal(err)
-				}
-				wm.manageWindow(win.Id, false)
-				fills = append(fills, uint32(fill))
-			}
-			wm.FocusIdx = 1
-			wm.Relayout()
-			themePump(t, wm.X)
-			order := slices.Clone(wm.Windows)
-			pickerOpenShortcut(t, wm)
-			p := wm.picker
-			target := slices.Index(p.names, name)
-			if target < 0 {
-				t.Fatalf("missing theme %s", name)
-			}
-			for p.selected != target {
-				key := "Down"
-				if p.selected > target {
-					key = "Up"
-				}
-				pickerTap(t, wm, key)
-			}
-			themePump(t, wm.X)
-			saved, err := reloadConfig()
-			if err != nil || saved.Appearance.Theme != name || wm.Theme.Name != name || p.err != "" {
-				t.Fatalf("theme switch failed: active=%s saved=%s error=%q: %v",
-					wm.Theme.Name, saved.Appearance.Theme, p.err, err)
-			}
-			pickerAssertTop(t, wm)
-			geom, err := xproto.GetGeometry(wm.X.Conn(), xproto.Drawable(p.window)).Reply()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if int(geom.X) != (wm.ScreenWidth-int(geom.Width))/2 ||
-				int(geom.Y) != (wm.ScreenHeight-int(geom.Height))/2 ||
-				geom.X < 0 || geom.Y < 0 || int(geom.Width) > wm.ScreenWidth || int(geom.Height) > wm.ScreenHeight {
-				t.Fatalf("picker is not centered within screen: %+v", geom)
-			}
-			if !slices.Equal(order, wm.Windows) {
-				t.Fatal("theme switch reordered clients")
-			}
-			assertLayoutClean(t, wm.X, wm)
-			for i, win := range wm.Windows {
-				if got := rgb(pixelAt(t, wm.X, xproto.Drawable(win), 8, 8)); got != fills[i] {
-					t.Fatalf("client %d fill=%06x, want %06x", i, got, fills[i])
-				}
-			}
-			if got := rgb(pixelAt(t, wm.X, xproto.Drawable(p.window), 8, 8)); got != rgb(wm.Theme.Palette.TitleActive) {
-				t.Fatalf("popup palette=%06x, want %06x", got, rgb(wm.Theme.Palette.TitleActive))
-			}
-			if got := rgb(pixelAt(t, wm.X, xproto.Drawable(wm.X.RootWin()), 0, 0)); got != rgb(wm.Theme.Palette.Background) {
-				t.Fatalf("desktop palette=%06x, want %06x", got, rgb(wm.Theme.Palette.Background))
-			}
-			label := "theme-picker-" + name
-			path, err := writeArtifactPNG(captureRoot(t, wm.X), label+".png")
-			if err != nil {
-				t.Fatal(err)
-			}
-			metadata := collectLayoutMetadata(wm.X, wm, label, "screenshot", path)
-			if _, err := writeLayoutMetadata(metadata, path); err != nil {
-				t.Fatal(err)
-			}
-			t.Logf("screenshot saved: %s", path)
-			pickerTap(t, wm, "Escape")
-		})
+		for _, truetype := range []bool{false, true} {
+			mode := map[bool]string{false: "truetype-off", true: "truetype-on"}[truetype]
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				themePickerScreenshot(t, name, truetype, "theme-picker-"+name+"-"+mode)
+			})
+		}
 	}
+}
+
+func themePickerScreenshot(t *testing.T, name string, truetype bool, label string) {
+	wm, client := pickerTestWM(t)
+	cfg := wm.Cfg
+	cfg.WidthRatios = []float64{0.25}
+	cfg.Appearance.Theme = stylePapyr
+	if name == stylePapyr {
+		cfg.Appearance.Theme = styleWindowMaker
+	}
+	cfg.Appearance.Font = &ConfigFont{Enabled: ptr(truetype)}
+	if err := wm.applyConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	var fills []uint32
+	for _, colorName := range []string{"red", "green", "blue"} {
+		hex, ok := mockcolors.Lookup(colorName)
+		if !ok {
+			t.Fatalf("missing mock colour %s", colorName)
+		}
+		fill, err := strconv.ParseUint(hex, 16, 32)
+		if err != nil {
+			t.Fatal(err)
+		}
+		win, err := xwindow.Create(client, client.RootWin())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := xproto.ChangeWindowAttributesChecked(client.Conn(), win.Id,
+			xproto.CwBackPixel, []uint32{uint32(fill)}).Check(); err != nil {
+			t.Fatal(err)
+		}
+		if err := ewmh.WmNameSet(client, win.Id, colorName+" screenshot client"); err != nil {
+			t.Fatal(err)
+		}
+		wm.manageWindow(win.Id, false)
+		fills = append(fills, uint32(fill))
+	}
+	wm.FocusIdx = 1
+	wm.Relayout()
+	themePump(t, wm.X)
+	order := slices.Clone(wm.Windows)
+	pickerOpenShortcut(t, wm)
+	p := wm.picker
+	target := slices.Index(p.names, name)
+	if target < 0 {
+		t.Fatalf("missing theme %s", name)
+	}
+	for p.selected != target {
+		key := "Down"
+		if p.selected > target {
+			key = "Up"
+		}
+		pickerTap(t, wm, key)
+	}
+	themePump(t, wm.X)
+	saved, err := reloadConfig()
+	if err != nil || saved.Appearance.Theme != name || wm.Theme.Name != name || p.err != "" {
+		t.Fatalf("theme switch failed: active=%s saved=%s error=%q: %v",
+			wm.Theme.Name, saved.Appearance.Theme, p.err, err)
+	}
+	pickerAssertTop(t, wm)
+	geom, err := xproto.GetGeometry(wm.X.Conn(), xproto.Drawable(p.window)).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int(geom.X) != (wm.ScreenWidth-int(geom.Width))/2 ||
+		int(geom.Y) != (wm.ScreenHeight-int(geom.Height))/2 ||
+		geom.X < 0 || geom.Y < 0 || int(geom.Width) > wm.ScreenWidth || int(geom.Height) > wm.ScreenHeight {
+		t.Fatalf("picker is not centered within screen: %+v", geom)
+	}
+	if !slices.Equal(order, wm.Windows) {
+		t.Fatal("theme switch reordered clients")
+	}
+	assertLayoutClean(t, wm.X, wm)
+	for i, win := range wm.Windows {
+		if got := rgb(pixelAt(t, wm.X, xproto.Drawable(win), 8, 8)); got != fills[i] {
+			t.Fatalf("client %d fill=%06x, want %06x", i, got, fills[i])
+		}
+	}
+	if got := rgb(pixelAt(t, wm.X, xproto.Drawable(p.window), 8, 8)); got != rgb(wm.Theme.Palette.TitleActive) {
+		t.Fatalf("popup palette=%06x, want %06x", got, rgb(wm.Theme.Palette.TitleActive))
+	}
+	if got := rgb(pixelAt(t, wm.X, xproto.Drawable(wm.X.RootWin()), 0, 0)); got != rgb(wm.Theme.Palette.Background) {
+		t.Fatalf("desktop palette=%06x, want %06x", got, rgb(wm.Theme.Palette.Background))
+	}
+	if wm.picker.font.spec.Enabled != truetype || wm.Theme.Font.Enabled != truetype {
+		t.Fatalf("picker font backend %s, want truetype=%v", wm.picker.font.spec.backend(), truetype)
+	}
+	img := captureRoot(t, wm.X)
+	pal := wm.Theme.Palette
+	header := image.Rect(int(geom.X)+4, int(geom.Y)+4, int(geom.X)+p.width-4, int(geom.Y)+4+p.rowH)
+	assertTextBackend(t, "picker header", img, header, pal.TextActive, pal.TitleActive, truetype)
+	if f := wm.frameForIndex(wm.FocusIdx); wm.Theme.Style != stylePapyr && f != nil {
+		assertCaptionBackend(t, wm, f, img, truetype)
+	}
+	path, err := writeArtifactPNG(img, label+".png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := collectLayoutMetadata(wm.X, wm, label, "screenshot", path)
+	if _, err := writeLayoutMetadata(metadata, path); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("screenshot saved: %s", path)
+	pickerTap(t, wm, "Escape")
 }
 
 func TestIntegration_ThemePicker(t *testing.T) {
@@ -493,4 +541,84 @@ func TestIntegration_ThemePickerScrolling(t *testing.T) {
 		t.Fatalf("popup escaped tiny screen: %+v", p)
 	}
 	pickerTap(t, wm, "Escape")
+}
+
+func TestIntegration_TrueTypeLiveSwitch(t *testing.T) {
+	wm, client := pickerTestWM(t)
+	win, err := xwindow.Create(client, client.RootWin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ewmh.WmNameSet(client, win.Id, "Caf\u00e9 \u4e16\u754c TrueType caption"); err != nil {
+		t.Fatal(err)
+	}
+	wm.manageWindow(win.Id, true)
+	frame := wm.Frames[win.Id]
+	pickerOpenShortcut(t, wm)
+	p := wm.picker
+	setFont := func(f *ConfigFont) error {
+		cfg := wm.Cfg
+		cfg.Appearance.Font = f
+		err := wm.applyConfig(cfg)
+		themePump(t, wm.X)
+		return err
+	}
+	for i, enabled := range []bool{true, false, true} {
+		oldCore := p.font.ID
+		if err := setFont(&ConfigFont{Enabled: ptr(enabled)}); err != nil {
+			t.Fatalf("switch %d: %v", i, err)
+		}
+		if wm.picker != p || p.font.spec.Enabled != enabled || wm.titleFont.spec.Enabled != enabled {
+			t.Fatalf("switch %d: picker=%s caption=%s, want truetype=%v", i, p.font.spec.backend(), wm.titleFont.spec.backend(), enabled)
+		}
+		if p.rowH != p.font.height()+8 {
+			t.Fatalf("switch %d: picker rows not recomputed", i)
+		}
+		if oldCore != 0 {
+			if _, err := xproto.QueryFont(wm.X.Conn(), xproto.Fontable(oldCore)).Reply(); err == nil {
+				t.Fatalf("switch %d: replaced core picker font not closed", i)
+			}
+		}
+		pickerAssertTop(t, wm)
+		img := captureRoot(t, wm.X)
+		assertCaptionBackend(t, wm, frame, img, enabled)
+	}
+	if !strings.HasPrefix(frame.Title, "Caf\u00e9 \u4e16") {
+		t.Fatalf("unicode title lost before rendering: %q", frame.Title)
+	}
+	// Failed preparation leaves live theme, fonts and the open picker untouched.
+	theme, caption, pickerFont := wm.Theme, wm.titleFont, p.font
+	for name, f := range map[string]*ConfigFont{
+		"missing file": {Enabled: ptr(true), File: filepath.Join(t.TempDir(), "Missing.ttf")},
+		"too large":    {Enabled: ptr(true), SizePx: ptr(30.0)},
+	} {
+		if err := setFont(f); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+		if wm.Theme != theme || wm.titleFont != caption || p.font != pickerFont || caption.face == nil || pickerFont.face == nil {
+			t.Fatalf("%s changed live font state", name)
+		}
+	}
+	label := "theme-picker-truetype-live-switch"
+	path, err := writeArtifactPNG(captureRoot(t, wm.X), label+".png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeLayoutMetadata(collectLayoutMetadata(wm.X, wm, label, "screenshot", path), path); err != nil {
+		t.Fatal(err)
+	}
+	pickerTap(t, wm, "Escape")
+	if wm.picker != nil || pickerFont.face != nil {
+		t.Fatal("closing picker did not release its TrueType face")
+	}
+}
+
+// assertCaptionBackend checks the focused caption's text band, skipping the
+// caption's 1px bevel rows.
+func assertCaptionBackend(t *testing.T, wm *PapyrWM, f *Frame, img *image.RGBA, truetype bool) {
+	t.Helper()
+	l := wm.Theme.layout(f.W, f.H, f.Minimized)
+	pal := wm.Theme.Palette
+	title := image.Rect(f.X+l.Title.X, f.Y+l.Title.Y+1, f.X+l.Title.X+l.Title.W, f.Y+l.Title.Y+l.Title.H-1)
+	assertTextBackend(t, "focused caption", img, title, pal.TextActive, pal.TitleActive, truetype)
 }

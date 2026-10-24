@@ -32,6 +32,7 @@ type layoutMetadata struct {
 	FocusIdx      int             `json:"focus_idx"`
 	FullscreenWin uint32          `json:"fullscreen_win,omitempty"`
 	Windows       []layoutWindow  `json:"windows"`
+	Picker        *layoutRect     `json:"theme_picker,omitempty"`
 	Strips        []panoramaStrip `json:"panorama_strips,omitempty"`
 	Warnings      []string        `json:"warnings,omitempty"`
 }
@@ -45,6 +46,28 @@ type layoutTheme struct {
 	Name    string        `json:"name"`
 	Style   string        `json:"style"`
 	Extents layoutMargins `json:"extents"`
+	Font    layoutFont    `json:"font"`
+}
+
+// layoutFont records the effective text backend; custom files are reduced to their base name.
+type layoutFont struct {
+	Backend string  `json:"backend"`
+	Source  string  `json:"source,omitempty"`
+	File    string  `json:"file,omitempty"`
+	SizePx  float64 `json:"size_px,omitempty"`
+	Ascent  int     `json:"ascent,omitempty"`
+	Descent int     `json:"descent,omitempty"`
+}
+
+func describeFont(spec fontSpec, f *titleFont) layoutFont {
+	lf := layoutFont{Backend: spec.backend(), Source: spec.Source, SizePx: spec.SizePx}
+	if spec.File != "" {
+		lf.File = filepath.Base(spec.File)
+	}
+	if f != nil {
+		lf.Ascent, lf.Descent = f.Ascent, f.Descent
+	}
+	return lf
 }
 
 type layoutRect struct {
@@ -143,7 +166,7 @@ func collectLayoutMetadata(X *xgbutil.XUtil, wm *PapyrWM, label, kind, image str
 	m := layoutMetadata{
 		Label: label, Kind: kind, Image: image,
 		Screen:        layoutSize{wm.ScreenWidth, wm.ScreenHeight},
-		Theme:         layoutTheme{t.Name, t.Style, layoutMargins{Top: t.Extents.Top, Bottom: t.Extents.Bottom, Left: t.Extents.Left, Right: t.Extents.Right}},
+		Theme:         layoutTheme{Name: t.Name, Style: t.Style, Extents: layoutMargins{Top: t.Extents.Top, Bottom: t.Extents.Bottom, Left: t.Extents.Left, Right: t.Extents.Right}},
 		Gap:           wm.Cfg.Gap,
 		BorderWidth:   wm.Cfg.BorderWidth,
 		WidthRatios:   ratios,
@@ -151,6 +174,14 @@ func collectLayoutMetadata(X *xgbutil.XUtil, wm *PapyrWM, label, kind, image str
 		FocusIdx:      wm.FocusIdx,
 		FullscreenWin: uint32(wm.FullscreenWin),
 	}
+	font := wm.titleFont
+	if wm.picker != nil {
+		font = wm.picker.font
+		if g, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(wm.picker.window)).Reply(); err == nil {
+			m.Picker = &layoutRect{int(g.X), int(g.Y), int(g.Width), int(g.Height)}
+		}
+	}
+	m.Theme.Font = describeFont(t.Font, font)
 	for i, client := range wm.Windows {
 		f := wm.frameForIndex(i)
 		ratioIdx := wm.windowRatioIdx(i) % len(ratios)

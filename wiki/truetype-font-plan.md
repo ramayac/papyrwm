@@ -1,17 +1,66 @@
 ---
-status: planned
-description: "Pure-Go TrueType text rendering design, configuration, X11 upload, rollout and on/off tests."
+status: current
+description: "Pure-Go TrueType text rendering: design, delivered scope, deviations, configuration, X11 upload and on/off tests."
 created: 2026-10-18
-tags: [fonts, rendering, themes, testing, planned]
+updated: 2026-10-23
+tags: [fonts, rendering, themes, testing]
 ---
 # TrueType font rendering plan
 
-## Status and intended branch
+## Status
 
-Planning only; no renderer, dependency or configuration change is implemented
-by this document. Work later on a new branch such as `feat/truetype-fonts`,
-created from up-to-date main after the live picker and Dark+ changes land.
-Recheck the code then: this plan describes the current branch's architecture.
+**Implemented** on branch `feat/truetype-fonts` (opt-in, off by default). The
+sections below the delivered summary are the original plan, kept as design
+rationale; "Current implementation" describes the code *before* this work.
+
+### Delivered
+
+- [text.go](../internal/wm/text.go): `ConfigFont` schema, comparable `fontSpec`,
+  `resolveFont` (appearance > theme > defaults), bounded font loading,
+  `fitFace`/`coreText`, `renderLabel`, ZPixmap encoder (16/24/32 bpp, both byte
+  orders, opaque extra bits for ARGB), request-size tiling, `PutImage` upload,
+  `openTextFont`/`closeTextFont` and the shared `drawText` for both backends.
+- Captions ([theme_draw.go](../internal/wm/theme_draw.go)) and the picker
+  ([theme_picker.go](../internal/wm/theme_picker.go)) draw through `drawText`.
+  The picker owns a separate font instance; `preparedConfig` prepares a
+  replacement picker font and releases it on every failure path.
+- `golang.org/x/image` v0.47.0 (indirect x/sys, x/text); notices in
+  [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES), installed by `make install`
+  and the Docker image.
+- Tests: `TestResolveFont`, `TestThemeFontInheritance`, `TestLoadFontFiles`,
+  `TestFitFace`, `TestRenderLabelAntialiased`, `TestEncodeZPixmap`,
+  `TestImageTiles`, `FuzzImageTiles`, `BenchmarkTrueTypeLabel`; Xvfb
+  `TestIntegration_ThemePickerScreenshots` (every theme × off/on, pixel-level
+  antialiasing check on picker header and focused caption) and
+  `TestIntegration_TrueTypeLiveSwitch` (on→off→on with the picker open, resource
+  release, Unicode title, missing-file and oversize rejection). Sidecars carry
+  `theme.font` and `theme_picker`.
+
+### Deviations from the plan
+
+| Plan | Delivered | Why |
+|---|---|---|
+| Default `size_px` 14 | **13** | Go Regular 14px has ascent 14 + descent 3 = 17, needing a 21px caption; Window Maker's is 20px. 13px (16 high) fits every built-in theme. |
+| Broken enabled font stops startup | Logged, then **retry the same theme with the core font**, then the existing `papyr` fallback | Aborting leaves a user with a black session and no way to fix it from the WM. Live reload/picker still reject atomically. |
+| Precedence includes a renderer-style base layer | appearance > theme file > defaults; a user theme omitting `font` inherits the built-in theme of the same name | No built-in style needs its own font defaults yet. |
+| — | `file` without `source` implies `source=file` | Avoids a redundant required field; `bundled` + `file` in one layer is still rejected. |
+| Upload the text rectangle | Upload only the vertical **text band** (font height centred in the caption) | Matches `ImageText8` and keeps Window Maker's 1px caption bevel rows. |
+| Dark+ may enable TrueType | Not enabled; all built-in themes default to off | Kept as a separate, intentional change. |
+
+### Measurements (2026-10-23, Ryzen 9 6900HX)
+
+- Binary: 6,842,704 → 7,533,775 bytes (+0.69 MB, mostly Go Regular and the rasterizer).
+- `BenchmarkTrueTypeLabel` (fit + raster + encode, 600px label, no X round trip):
+  14px 0.33 ms short / 0.45 ms long; 24px 0.51 / 0.64 ms; 8–27 allocs. Far
+  below the 16.7 ms frame budget, so no text cache was added. Text is only
+  rasterized on frame redraws, never on animation ticks.
+- Full `go test -race -tags integration ./...` ≈ 20s; `make test-matrix` 8s.
+
+### Known limitations
+
+No shaping, bidi, fallback fonts, emoji, font-family lookup, DPI scaling or
+subpixel rendering. Go Regular lacks CJK, so those characters render as `�`.
+Font parsing trusts local files (bounded to 16 MiB, not sandboxed).
 
 **Goal:** readable, grayscale-antialiased text in the theme picker and frame
 captions, configurable through theme files and appearance overrides, without
@@ -22,7 +71,7 @@ Related: [retro UI and picker](retro-ui-plan.md),
 [margins](margins.md), [dependencies](dependencies.md), and
 [fixture lessons](lessons.md).
 
-## Current implementation and constraints
+## Current implementation and constraints (before this work)
 
 - [title.go](../internal/wm/title.go) opens the X server's `fixed` core font,
   stores ASCII widths and replaces non-printable/non-ASCII title characters.

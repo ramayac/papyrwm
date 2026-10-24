@@ -22,6 +22,8 @@ WM with retro (Windows 3.11 / Window Maker) frames.
 | `internal/wm/layout.go` | Ribbon geometry, camera, `Relayout()`, EWMH hints |
 | `internal/wm/frame.go` | Reparenting frames, control events, `_NET_FRAME_EXTENTS` |
 | `internal/wm/theme.go`, `theme_draw.go`, `title.go` | Theme resolution, per-style layout, native rendering, titles |
+| `internal/wm/text.go` | Font config/resolution, core vs TrueType backends, rasterization, ZPixmap encoding, `PutImage` upload, font lifecycle |
+| `internal/wm/theme_picker.go`, `theme_selection.go` | Live theme picker popup (owns its own font) and transactional selection |
 | `theme/*.json` | Built-in themes (embedded); all colours live here |
 | `internal/wm/config.go`, `config_reload.go` | Config schema, defaults, hot reload |
 | `internal/wm/ipc.go`, `papyrwm-ctl` | Unix-socket IPC and its CLI |

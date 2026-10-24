@@ -131,6 +131,17 @@ palette, so a broken theme fails the run.
   borders/frames on transparency-capable X11 visuals. See
   [`lessons.md`](lessons.md) (lesson 2) for the bug that motivated this.
 
+## Fonts are not colours
+
+A theme file may also carry a `font` object (see the README's Fonts section and
+[truetype-font-plan](truetype-font-plan.md)). It is resolved separately from the
+palette: `appearance.font` fields override the theme's, and a user theme that
+omits `font` inherits the built-in theme's. TrueType text is antialiased
+against the caption/picker colour from the palette (`text_*` over `title_*`),
+so changing colours never needs a font change. No built-in theme, including
+`dark-plus`, enables TrueType yet; try it with
+`{"appearance":{"theme":"dark-plus","font":{"enabled":true}}}`.
+
 ## See also
 
 - [`frame-decorations.md`](frame-decorations.md) — frame decoration design

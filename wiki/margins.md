@@ -86,6 +86,8 @@ silently shrunk or assigned negative dimensions.
 `gap: 0` removes spacing, **not decorations**. `border_width: 0` removes the
 fallback X11 border, **not themed frames**. A large border_width does not make a retro frame thicker; use
 `appearance.titlebar_height` (18..40 for `win31`) for larger controls.
+Fonts never change geometry: a caption must hold `ascent + descent + 4`, and a
+too-large TrueType `size_px` is rejected instead of growing the frame.
 
 Fullscreen is separate: client/frame fill the screen at (0,0), effective
 extents are zero, and neither gaps nor decoration hit areas apply. Leaving
@@ -99,5 +101,7 @@ window entry has `expected_outer`, `actual_outer` (queried from X),
 `actual_client`, `screen_margins` (top/bottom/left/right) and `gap_to_next`.
 The top-level `warnings` lists asymmetric margins, unexpected gaps and
 expected/actual mismatches. Panorama files also list `panorama_strips` (source
-crop X, panorama X, width and camera per strip). Generate them with
+crop X, panorama X, width and camera per strip). `theme.font` records the
+text backend (`core`/`truetype`), source, file name, size, ascent and descent,
+and `theme_picker` gives the picker rectangle when it is open. Generate them with
 `PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1`.
