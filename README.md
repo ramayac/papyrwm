@@ -25,7 +25,8 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Drag-to-reorder** — Super+Click+Drag to swap window positions
 - **Retro frame themes** — Windows 3.11-inspired (default) and Window Maker-inspired frames, plus the legacy checkerboard; every theme is a JSON file
 - **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
-- **0 C dependencies** — pure Go, only `jezek/xgb` + `jezek/xgbutil`
+- **Optional antialiased fonts** — bundled Go Regular or your own `.ttf`/`.otf`, rendered in pure Go (off by default)
+- **0 C dependencies** — pure Go, only `jezek/xgb`, `jezek/xgbutil` and `golang.org/x/image`
 
 ## Quick start
 
@@ -168,7 +169,7 @@ saves `appearance.theme` to the current config file. **Enter** or **Escape**
 closes the picker; **Escape does not undo changes**. The `*` marks the running
 theme, including when the highlighted entry fails to load.
 
-The picker preserves explicit colour, button and title-height overrides. Those
+The picker preserves explicit colour, button, title-height and font overrides. Those
 can mask a theme's look or be incompatible with its style (for example a
 nonzero title height with `papyr`). Invalid themes and failed saves show an
 error in the picker and log details, leaving the last working theme intact.
@@ -238,12 +239,63 @@ in `config.json` → deprecated top-level `colors` block (still honoured for
 `background`, `border_active`, `border_inactive`) → theme file. `titlebar_height`
 must be 18–40px for `win31`/`windowmaker` (subject to font fit) and 0 for `papyr`.
 
-Titles use the X server's `fixed` bitmap font. Characters outside printable
-ASCII display as `?`, and long titles are clipped/shortened. A failed live font
-load leaves the current theme unchanged; startup font failure is logged and
-explicitly falls back to `papyr`. Frames support opaque 24/32-bit drawing.
+Titles and the theme picker use the X server's `fixed` bitmap font unless
+TrueType is enabled (see [Fonts](#fonts)). Long titles are clipped/shortened.
+A failed live font load leaves the current theme unchanged; frames support
+opaque 24/32-bit drawing.
 See [frame decorations](wiki/frame-decorations.md),
 [palette roles](wiki/colors.md), and the [implementation report](wiki/retro-ui-plan.md).
+
+### Fonts
+
+TrueType rendering is **opt-in**. With no `font` settings, captions and the
+theme picker keep the X core `fixed` font exactly as before. Enable the bundled
+Go Regular font (no system font package needed) in `config.json`:
+
+```json
+{"appearance": {"font": {"enabled": true}}}
+```
+
+Or use your own font file and size:
+
+```json
+{
+  "appearance": {
+    "font": {
+      "enabled": true,
+      "file": "/home/user/.local/share/fonts/Inter-Regular.ttf",
+      "size_px": 14
+    }
+  }
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | `true` = antialiased TrueType, `false` = core `fixed` font |
+| `source` | `bundled` | `bundled` (Go Regular) or `file`; giving `file` alone implies `file` |
+| `file` | — | Absolute path to a `.ttf`/`.otf` file, at most 16 MiB |
+| `size_px` | `13` | Pixel size, 8–32 (72 DPI, no automatic scaling) |
+
+A theme file can carry the same `font` object; `appearance.font` fields
+override it field by field, so `{"appearance":{"font":{"enabled":false}}}`
+turns TrueType off even for a theme that enables it. The settings are
+validated even when disabled, but a disabled font file is never opened.
+
+The font must fit the caption: `ascent + descent + 4 ≤ titlebar_height`.
+The bundled 13px face needs 20px (Window Maker's caption height); 14px needs
+21px, so raise `titlebar_height` for larger sizes. Errors name the theme,
+backend and required height.
+
+Font changes apply through `papyrwm-ctl reload` or the picker. A broken or
+unfit font on reload keeps the current theme and font. At startup a broken
+TrueType font is logged and the WM continues with the core font (then with
+`papyr` if even that fails), so you never get a blank session.
+
+With TrueType on, titles keep Unicode characters the font contains; missing
+glyphs (for example CJK in Go Regular) show as `�`. There is no shaping, bidi
+or font fallback. With the core font, characters outside printable ASCII show
+as `?`.
 
 ### Color format
 
@@ -382,6 +434,10 @@ make cover-html
   `theme-<name>-frame.png` (close-up of the focused frame) and `theme-<name>-collapsed.png`
   to `test-artifacts/themes/`. A newly added theme file is picked up automatically, with no
   test changes.
+- `make theme-picker-snapshots` opens the picker over every built-in theme with
+  TrueType off and on, writing `theme-picker-<name>-truetype-off.png` /
+  `-truetype-on.png` (plus `.json`) and checking that the core font draws only
+  two colours while TrueType produces antialiased pixels.
 - `make test-matrix-ci` runs a reduced subset for faster CI feedback.
 - `make test-matrix-artifacts` captures root-window screenshots plus full-ribbon panorama screenshots under
   `test-artifacts/screenshots`.
@@ -414,6 +470,7 @@ PapyrWM/
 │   └── anim_test.go
 ├── .github/workflows/ci.yml      # CI pipeline
 ├── Makefile                      # All build targets
+├── THIRD_PARTY_NOTICES           # Go font / x/image license notices
 ├── wiki/                         # Design notes & documentation
 ├── AGENTS.md                     # Developer guide
 └── README.md                     # This file
@@ -437,4 +494,6 @@ PapyrWM keeps it simple pure Go (kind of small project) and X11 works everywhere
 
 ## License
 
-MIT
+MIT. Bundled third-party code and the Go Regular font are BSD-licensed;
+see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) (installed to
+`/usr/local/share/doc/papyrwm/`).

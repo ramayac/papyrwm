@@ -9,7 +9,7 @@ through sheets of paper.
 
 - **Language:** Go 1.27+
 - **Display protocol:** X11 (via `jezek/xgb` + `jezek/xgbutil`)
-- **Dependencies:** 2 external modules, 0 CGo
+- **Dependencies:** 3 direct modules (`jezek/xgb`, `jezek/xgbutil`, `golang.org/x/image`) + indirect `x/sys`, `x/text`; 0 CGo
 - **License:** MIT
 
 ## Wiki/Documentation
@@ -51,7 +51,17 @@ internal/wm/theme.go
 internal/wm/theme_draw.go         (native bevels, controls and core-font titles; win31 + windowmaker renderers)
 
 theme/                            (package theme: go:embed of papyr.json, win31.json, windowmaker.json — ALL colours live here)
-internal/wm/title.go              (font lifecycle, title fallback/cache/updates)
+internal/wm/title.go              (caption font prepare/reuse, title fallback/cache/updates, Unicode normalization)
+
+internal/wm/text.go               (ALL text rendering: one place for both backends)
+├── ConfigFont / fontSpec / resolveFont()  (appearance > theme > defaults; off = core `fixed`)
+├── loadFontData() / newFace()   (bundled Go Regular or absolute .ttf/.otf ≤16 MiB)
+├── titleFont: height/fit/measure (core: ASCII + `?`; TrueType: runes, U+FFFD, `...`)
+├── renderLabel / encodeZPixmap / imageTiles (Go raster → visual-encoded PutImage tiles)
+├── openTextFont() / closeTextFont() (sole owners of font open/close; safe when X is dead)
+└── drawText()                    (core ImageText8 or TrueType text-band upload, clipped)
+
+internal/wm/theme_picker.go       (Super+T popup; owns its OWN titleFont, never the caption font)
 
 internal/wm/frame.go
 ├── Frame struct                 (FrameID, ClientID, Minimized)
@@ -133,7 +143,8 @@ anim/
 | Animation engine | Internal `anim/` package — 0 deps, testable, reusable for zoom/flip/pan |
 | Reparenting WM | Windows 3.11-inspired win31 frames by default; Window Maker-inspired windowmaker; explicit papyr retains the 8px checkerboard |
 | Themes as JSON | `theme/*.json` embedded in the binary; users override/add themes in `~/.config/papyrwm/theme/` |
-| Theme implementation | Native X11 bevels, fixed core bitmap font, shared geometry, no additional modules |
+| Theme implementation | Native X11 bevels, shared geometry; text via `drawText` (core `fixed` font by default) |
+| TrueType text | Opt-in pure-Go (`x/image`) raster + `PutImage`; no Xft/fontconfig/CGo. Off must stay a first-class mode |
 | Stipple fill | Checkerboard drawn via single X11 stipple fill — replaces ~60K per-pixel rectangles per redraw |
 | Native X11 drawing | `PolyFillRectangle`/`PolySegment` for icons — avoids `CopyPlane` depth mismatch |
 | Config as JSON | `~/.config/papyrwm/config.json` — theme name, gap, borders, keybindings, terminals, runners, animation (colours live in theme files) |
@@ -163,6 +174,7 @@ PapyrWM/
 │   └── anim_test.go
 ├── .github/workflows/ci.yml
 ├── Makefile
+├── THIRD_PARTY_NOTICES           # x/image + Go font BSD notices (installed to share/doc)
 ├── go.mod / go.sum
 ├── CHANGELOG.md
 ├── README.md
@@ -314,8 +326,22 @@ pick it up automatically; run `make theme-snapshots` to eyeball it. Users can do
 `win31` is the default for omitted themes, even in existing configurations.
 Only explicit `papyr` selects the legacy appearance. Never hard-code colours in
 Go — expected colours in tests come from the resolved palette.
-Titles currently support printable ASCII through the X server's `fixed` font;
-other characters display as `?`. Theme choice never rewrites toolkit settings.
+Text goes through `drawText` in `text.go` only. With the default core font,
+characters outside printable ASCII display as `?`; with TrueType, glyphs the
+face lacks render as U+FFFD. `Frame.Title` keeps the original Unicode; the
+substitution happens when drawing. Theme choice never rewrites toolkit settings.
+
+### Font rules
+
+- TrueType is **opt-in**: never enable it in a built-in theme as a side effect.
+- Fonts never change geometry. Caption fit is `ascent + descent + 4 ≤ height`;
+  reject too-tall fonts with the required height.
+- Open/close fonts only via `openTextFont`/`closeTextFont`. Caption and picker
+  fonts are separate instances. Prepare replacements in `prepareConfig`, commit
+  in `commitConfig`, and release via `preparedConfig.release` on any failure.
+- Startup with a broken enabled font falls back to the core font (then `papyr`);
+  live reload/picker failures keep the old state.
+- Do not upload over decoration pixels: TrueType writes only the text band.
 
 ### Changing the frame checkerboard pattern
 
@@ -371,6 +397,11 @@ other characters display as `?`. Theme choice never rewrites toolkit settings.
 - `papyr-mock` names map to colours; unknown names render grey `#888888`.
   The single source is `internal/mockcolors` (used by `papyr-mock` and the
   tests). Never duplicate it. `assertRibbonOrder` fails on missing or wrong colours.
+- Text visual tests run each case with TrueType **off and on** and label
+  captures `...-truetype-off` / `...-truetype-on`. Prove the backend with
+  `assertTextBackend`/`assertCaptionBackend` (core = only fg/bg pixels,
+  TrueType = blended pixels), not palette checks alone. Never depend on
+  system fonts; use the bundled face or a test-written font file.
 
 ### No duplicated code (production or tests)
 
@@ -417,4 +448,5 @@ Use `PAPYRWM_CONFIG_PATH` to override the config file path for controlled test r
 3. **No compositing** — no transparency, shadows, or vsync
 4. **Complex apps in Xephyr** — Firefox/VSCode may need `--new-instance` flags
 5. **Event loop is blocking** — `xevent.Main()` runs synchronously
-6. **Frame decorations eat into client area** — theme top/bottom extents are subtracted from `windowHeight()` (52px for default win31, 16px for explicit papyr).
+6. **No text shaping** — TrueType draws runes without shaping/bidi/fallback; Go Regular lacks CJK
+7. **Frame decorations eat into client area** — theme top/bottom extents are subtracted from `windowHeight()` (52px for default win31, 16px for explicit papyr).

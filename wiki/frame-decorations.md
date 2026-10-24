@@ -143,16 +143,29 @@ its collapsed state, which resumes on exit.
 
 [title.go](../internal/wm/title.go) reads `_NET_WM_NAME` (UTF-8), then ICCCM
 `WM_NAME`, then `WM_CLASS`, then a stable window-ID label. Property changes and
-deletions update the cache. Controls are removed and characters outside
-printable ASCII display as `?`; full Unicode shaping is not implemented.
-Text is measured, bounded to core X11 request limits, clipped between buttons,
-and shortened with `...` when it fits. The X server's `fixed` font requires no
-new Go dependency, FreeType, Pango, or CGo.
+deletions update the cache. Control characters are removed and invalid UTF-8
+becomes `?`; titles are stored as Unicode (capped at 4096 bytes). Text is
+measured, clipped between buttons, and shortened with `...` when it fits.
+
+[text.go](../internal/wm/text.go) owns both backends. The default core path uses
+the X server's `fixed` font with `ImageText8`, showing `?` outside printable
+ASCII. The opt-in TrueType path (see [truetype-font-plan](truetype-font-plan.md))
+rasterizes with `golang.org/x/image` onto an opaque caption-colour image,
+encodes it for the frame's depth/visual and uploads it with `PutImage` tiles
+bounded by the maximum request length. Only the vertical text band is
+uploaded, so Window Maker's caption bevel rows survive. Missing glyphs render
+as U+FFFD; there is no shaping, bidi or fallback chain. No FreeType, Pango,
+Xft or CGo is involved.
+
+Caption fit rule (both backends): `ascent + descent + 4 ≤ caption height`.
+A font that does not fit is rejected with the required height; geometry and
+hit-testing never change to accommodate a font.
 
 Font resources are prepared before committing a live reload. A preparation
-failure preserves the previous configuration and returns an IPC error. If the
-font cannot load at startup, a logged fallback explicitly switches effective
-appearance to `papyr`. Temporary drawing GCs match each frame's depth, including
+failure preserves the previous configuration and returns an IPC error. If an
+enabled TrueType font cannot load at startup, the WM logs it and retries the
+same theme with the core font; if that also fails, a logged fallback switches
+effective appearance to `papyr`. Temporary drawing GCs match each frame's depth, including
 32-bit clients; colors have opaque alpha. Normal quit releases resources while
 the connection remains usable; the X server releases them on disconnect/crash.
 

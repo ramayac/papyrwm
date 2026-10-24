@@ -52,6 +52,7 @@ RUN apk add --no-cache \
 COPY --from=build /out/papyrwm /usr/local/bin/papyrwm
 COPY --from=build /out/papyr-mock /usr/local/bin/papyr-mock
 COPY papyrwm-ctl /usr/local/bin/papyrwm-ctl
+COPY LICENSE THIRD_PARTY_NOTICES /usr/share/doc/papyrwm/
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/demo.sh /usr/local/bin/demo.sh
 RUN chmod +x /usr/local/bin/*

@@ -122,16 +122,18 @@ GCs are created against each frame's drawable, supporting 24-bit and opaque
 32-bit clients. Legacy checkerboard drawing uses an initialized reusable
 stipple and an opaque fill; GC values follow mask-bit order.
 
-Titles use the X server's `fixed` core bitmap font. Fallback is `_NET_WM_NAME`
+Titles use the X server's `fixed` core bitmap font by default, or opt-in
+antialiased TrueType ([plan and delivered scope](truetype-font-plan.md)).
+Fallback is `_NET_WM_NAME`
 (UTF-8), ICCCM `WM_NAME`, `WM_CLASS`, then a window-ID label. Relevant
 PropertyNotify changes and deletions refresh cached titles without removing
 existing client event selections. Expected absent properties are normal;
 unexpected property failures have diagnostics.
 
-Control characters are removed and characters outside printable ASCII become
-`?`. Text uses measured font widths/ascent/descent, clipping between buttons,
-`...` when it fits, and bounded property/request lengths. Full Unicode shaping
-and configurable fonts are deferred.
+Control characters are removed; the core font shows `?` outside printable
+ASCII while TrueType draws any glyph the face contains. Text uses measured
+font widths/ascent/descent, clipping between buttons, `...` when it fits, and
+bounded property/request lengths. Full Unicode shaping is deferred.
 
 Expose callbacks repaint at the last event of each batch, including during
 camera ticks that skip explicit redraw. Frame back pixels use the theme face
@@ -323,8 +325,11 @@ keeps the prior live theme/file and displays an error plus logged details.
 Unknown config fields and unrelated edits survive, although JSON formatting
 may normalize. Unrelated disk settings are not applied by theme selection.
 
-The popup uses its own fixed font and palette-based native drawing, so switching
-through `papyr` cannot invalidate its text resources. It captures the keyboard,
+The popup owns its own font instance (core or TrueType, from the resolved
+theme font) and palette-based native drawing, so switching through `papyr`
+cannot invalidate its text resources. Row height is font height + 8; text is
+clipped inside the bevel. A font change while the picker is open prepares the
+replacement before commit and closes the old one afterwards. It captures the keyboard,
 stays outside ribbon/session/client lists, recenters on screen-size changes,
 and restores client/root focus and releases resources on close. Reload, layout,
 fullscreen and client mapping paths maintain its stacking/focus. No toolkit,
@@ -335,13 +340,19 @@ real XTEST keyboard switching, all built-in styles, user themes, errors,
 fullscreen, reload, focus restoration, resize/Expose and popup cleanup.
 
 Run `make theme-picker-snapshots` for a dedicated screenshot case for every
-built-in JSON theme (including `dark-plus`). Each opens with Super+T and navigates from
+built-in JSON theme (including `dark-plus`), each with TrueType off and on. Each opens with Super+T and navigates from
 another theme with real keyboard input, over explicitly painted managed clients.
 The tests assert theme persistence, focus/stacking, popup centering, palette
 pixels, client fills and ribbon geometry before always writing
-`test-artifacts/screenshots/theme-picker-<theme>.png` plus a same-name `.json`
+`test-artifacts/screenshots/theme-picker-<theme>-truetype-{off,on}.png` plus a same-name `.json`
 layout sidecar, relative to the project root. The existing
 `PAPYRWM_TEST_ARTIFACT_DIR` override is respected.
+
+Off captures must contain only foreground/background pixels in the picker
+header and focused caption; on captures must contain blended (antialiased)
+pixels. `TestIntegration_TrueTypeLiveSwitch` toggles on→off→on with the picker
+open, checks font resources are released, keeps a Unicode title, and verifies
+that a missing file or oversized font leaves live state intact.
 
 ## 10. Deferred and intentional limitations
 
