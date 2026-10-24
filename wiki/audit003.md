@@ -15,7 +15,9 @@ window layout, but it is a Wayland compositor with a much broader rendering
 and interaction model. PapyrWM already shares the core horizontal camera and
 width-preset ideas. The most useful transferable ideas are explicit
 workspace-owned state, preserving normal sizing state while fullscreen
-overrides presentation, and testing state transitions against invariants.
+overrides presentation, and testing state transitions against invariants. The
+proposed PapyrWM test layers and invariants are detailed in
+[test001.md](test001.md).
 
 For PapyrWM 1.0, focus on workspaces and a lightweight schematic minimap.
 Fullscreen handling already exists for application-requested EWMH changes;
@@ -158,6 +160,8 @@ does not recommend a code port.
 ## Related
 
 - [Niri source comparison](niri-comparison.md) — pinned implementation details.
+- [Test plan 001](test001.md) — detailed state-transition, fuzz and Xvfb
+  integration testing plan.
 - [Workspace plan](workspaces_plan.md) — older design notes; this audit records
   the revised default count and move-window scope.
 - [Removed minimap](minimap.md) — previous design and race-related removal.
