@@ -24,6 +24,7 @@ type ConfigAppearance struct {
 	Theme          string                 `json:"theme"`
 	TitlebarHeight *int                   `json:"titlebar_height,omitempty"`
 	Buttons        *ConfigButtons         `json:"buttons,omitempty"`
+	Font           *ConfigFont            `json:"font,omitempty"`
 	Colors         ConfigAppearanceColors `json:"colors,omitzero"`
 }
 
@@ -76,6 +77,7 @@ type Theme struct {
 	Extents       frameExtents
 	Buttons       buttonZones
 	Palette       themePalette
+	Font          fontSpec
 }
 
 const (
@@ -146,6 +148,7 @@ type themeFile struct {
 	Style          string                 `json:"style"`
 	TitlebarHeight *int                   `json:"titlebar_height,omitempty"`
 	Buttons        *ConfigButtons         `json:"buttons,omitempty"`
+	Font           *ConfigFont            `json:"font,omitempty"`
 	Colors         ConfigAppearanceColors `json:"colors"`
 }
 
@@ -225,6 +228,9 @@ func loadThemeFile(name string) (themeFile, error) {
 			tf.Buttons = base.Buttons
 		}
 	}
+	if tf.Font == nil {
+		tf.Font = base.Font
+	}
 	tf.Colors = mergeColors(tf.Colors, base.Colors)
 	return tf, nil
 }
@@ -277,6 +283,9 @@ func resolveThemeWith(cfg Config, load func(string) (themeFile, error)) (Theme, 
 		return Theme{}, err
 	}
 	t := Theme{Name: name, Style: tf.Style}
+	if t.Font, err = resolveFont(tf.Font, cfg.Appearance.Font); err != nil {
+		return Theme{}, fmt.Errorf("appearance.theme %q: %w", name, err)
+	}
 	buttons := tf.Buttons
 	if cfg.Appearance.Buttons != nil {
 		buttons = cfg.Appearance.Buttons

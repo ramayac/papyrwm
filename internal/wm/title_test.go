@@ -3,6 +3,7 @@ package wm
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestTitleFallback(t *testing.T) {
@@ -15,8 +16,14 @@ func TestTitleFallback(t *testing.T) {
 	}
 }
 func TestTitleNormalizationAndFit(t *testing.T) {
-	if got := normalizeTitle("a\nb\x00\t界é"); got != "ab??" {
+	if got := normalizeTitle("a\nb\x00\t界é\xff"); got != "ab界é?" {
 		t.Fatalf("normalize %q", got)
+	}
+	if got := coreText("ab界é"); got != "ab??" {
+		t.Fatalf("core text %q", got)
+	}
+	if got := normalizeTitle(strings.Repeat("界", 2000)); len(got) > 4096 || !utf8.ValidString(got) {
+		t.Fatal("unbounded or split title")
 	}
 	if len(normalizeTitle(strings.Repeat("a", 5000))) != 4096 {
 		t.Fatal("unbounded title")

@@ -374,6 +374,12 @@ func Run(version, commit, buildTime string) {
 	// -------------------------------------------------------------------
 
 	font, err := wm.prepareTitleFont(wm.Theme)
+	if err != nil && wm.Theme.Font.Enabled {
+		// Keep the chosen theme usable at login; reload reports the font error again.
+		log.Printf("Cannot initialize TrueType font for %s: %v; using the core fixed font", wm.Theme.Name, err)
+		wm.Theme.Font = fontSpec{}
+		font, err = wm.prepareTitleFont(wm.Theme)
+	}
 	if err != nil {
 		log.Printf("Cannot initialize %s decorations: %v; using explicit papyr fallback", wm.Theme.Name, err)
 		wm.Cfg.Appearance = ConfigAppearance{Theme: stylePapyr}

@@ -5,35 +5,33 @@ import (
 	"log"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
 	"github.com/jezek/xgbutil/xevent"
 )
 
-type titleFont struct {
-	ID              xproto.Font
-	Ascent, Descent int
-	Widths          [256]int
-}
-
+// prepareTitleFont returns the caption font for t, reusing the live one when
+// the font selection is unchanged. A newly opened font is owned by the caller.
 func (wm *PapyrWM) prepareTitleFont(t Theme) (*titleFont, error) {
 	if t.Style == stylePapyr || wm.X == nil {
 		return nil, nil
 	}
 	font := wm.titleFont
-	if font == nil {
+	if font == nil || font.spec != t.Font {
 		var err error
-		font, err = wm.openFixedFont()
+		font, err = wm.openTextFont(t.Font)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if font.Ascent+font.Descent+4 > t.CaptionHeight {
+	if font.height()+4 > t.CaptionHeight {
 		if font != wm.titleFont {
-			xproto.CloseFont(wm.X.Conn(), font.ID)
+			wm.closeTextFont(font)
 		}
-		return nil, fmt.Errorf("appearance.titlebar_height %d cannot fit fixed font (%dpx plus 4px padding)", t.CaptionHeight, font.Ascent+font.Descent)
+		return nil, fmt.Errorf("appearance.titlebar_height %d cannot fit the %s font (%dpx plus 4px padding; needs titlebar_height >= %d)",
+			t.CaptionHeight, font.spec.backend(), font.height(), font.height()+4)
 	}
 	return font, nil
 }
@@ -67,12 +65,10 @@ func (wm *PapyrWM) openFixedFont() (*titleFont, error) {
 func (wm *PapyrWM) releaseDecorationResources() {
 	wm.closeThemePicker(false)
 	wm.cancelFramePress()
+	wm.closeTextFont(wm.titleFont)
+	wm.titleFont = nil
 	if wm.X == nil || wm.xDead.Load() {
 		return
-	}
-	if wm.titleFont != nil {
-		xproto.CloseFont(wm.X.Conn(), wm.titleFont.ID)
-		wm.titleFont = nil
 	}
 	if wm.stipplePixmap != 0 {
 		xproto.FreePixmap(wm.X.Conn(), wm.stipplePixmap)
@@ -80,19 +76,18 @@ func (wm *PapyrWM) releaseDecorationResources() {
 	}
 }
 
+// normalizeTitle removes control characters and bounds the length. Unicode is
+// kept; each font backend substitutes characters it cannot draw.
 func normalizeTitle(s string) string {
 	var b strings.Builder
-	for _, r := range s {
+	for _, r := range strings.ToValidUTF8(s, "?") {
 		if unicode.IsControl(r) {
 			continue
 		}
-		if r < 32 || r > 126 {
-			r = '?'
-		}
-		b.WriteByte(byte(r))
-		if b.Len() == 4096 {
+		if b.Len()+utf8.RuneLen(r) > 4096 {
 			break
 		}
+		b.WriteRune(r)
 	}
 	return b.String()
 }

@@ -28,10 +28,20 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	return nil
 }
 
+// preparedConfig owns any fonts opened during preparation until commit or release.
 type preparedConfig struct {
-	cfg   Config
-	theme Theme
-	font  *titleFont
+	cfg        Config
+	theme      Theme
+	font       *titleFont
+	pickerFont *titleFont // Replacement for an open picker whose font changed.
+}
+
+// release closes resources prepared for a configuration that is not committed.
+func (p preparedConfig) release(wm *PapyrWM) {
+	if p.font != wm.titleFont {
+		wm.closeTextFont(p.font)
+	}
+	wm.closeTextFont(p.pickerFont)
 }
 
 func (wm *PapyrWM) prepareConfig(newCfg Config) (preparedConfig, error) {
@@ -52,7 +62,14 @@ func (wm *PapyrWM) prepareConfig(newCfg Config) (preparedConfig, error) {
 	if err != nil {
 		return preparedConfig{}, err
 	}
-	return preparedConfig{newCfg, theme, font}, nil
+	prepared := preparedConfig{cfg: newCfg, theme: theme, font: font}
+	if wm.picker != nil && wm.picker.font.spec != theme.Font {
+		if prepared.pickerFont, err = wm.openTextFont(theme.Font); err != nil {
+			prepared.release(wm)
+			return preparedConfig{}, err
+		}
+	}
+	return prepared, nil
 }
 
 func (wm *PapyrWM) commitConfig(prepared preparedConfig) {
@@ -69,10 +86,14 @@ func (wm *PapyrWM) commitConfig(prepared preparedConfig) {
 	wm.setTheme(theme)
 	if wm.picker != nil {
 		wm.picker.err = ""
+		if prepared.pickerFont != nil {
+			wm.closeTextFont(wm.picker.font)
+			wm.picker.setFont(prepared.pickerFont)
+		}
 	}
 	wm.titleFont = font
-	if oldFont != nil && oldFont != font && wm.X != nil {
-		xproto.CloseFont(wm.X.Conn(), oldFont.ID)
+	if oldFont != font {
+		wm.closeTextFont(oldFont)
 	}
 
 	// Clamp per-window ratio indices if the new ratio list is shorter.

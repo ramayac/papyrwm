@@ -13,9 +13,10 @@ HOST_DISP    := $(or $(DISPLAY),:0)
 XEPHYR_RES   := 1280x720
 XSESSION_DIR := /usr/share/xsessions
 INSTALL_DIR  := /usr/local/bin
+DOC_DIR      := /usr/local/share/doc/papyrwm
 COVER_FILE   := coverage.out
 INTEG_COVER  := coverage_integration.out
-MATRIX_TESTS := TestIntegration_(ThemePicker|ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|ConfigMatrix|FourWindowsWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)
+MATRIX_TESTS := TestIntegration_(ThemePicker|ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|TrueType|ConfigMatrix|FourWindowsWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)
 
 # Version info injected at build time.
 VERSION  ?= dev
@@ -97,8 +98,8 @@ test-matrix-artifacts:
 
 .PHONY: theme-picker-snapshots
 theme-picker-snapshots:
-	@echo "==> Snapshotting the theme picker in each built-in theme..."
-	go test -v -count=1 -tags=integration -run '^TestIntegration_ThemePickerScreenshots$$' -timeout=60s ./internal/wm/
+	@echo "==> Snapshotting the theme picker in each built-in theme with TrueType off and on..."
+	go test -v -count=1 -tags=integration -run '^TestIntegration_ThemePickerScreenshots$$' -timeout=180s ./internal/wm/
 
 theme-snapshots:
 	@echo "==> Snapshotting every theme/*.json into test-artifacts/themes/ (requires Xvfb)..."
@@ -187,6 +188,8 @@ install: build
 	@echo "==> Installing $(BINARY) to $(INSTALL_DIR)..."
 	install -m 755 $(BINARY) $(INSTALL_DIR)/papyrwm
 	install -m 755 papyrwm-ctl $(INSTALL_DIR)/papyrwm-ctl
+	install -d $(DOC_DIR)
+	install -m 644 LICENSE THIRD_PARTY_NOTICES $(DOC_DIR)/
 	@echo "==> Creating XSession desktop entry..."
 	@install -d $(XSESSION_DIR)
 	@printf '[Desktop Entry]\nName=PapyrWM\nComment=Minimalist X11 paper-style window manager\nExec=%s/papyrwm\nType=XSession\n' \
@@ -197,6 +200,8 @@ install-dev: build
 	@echo "==> Installing $(BINARY) to $(INSTALL_DIR) (debug mode)..."
 	install -m 755 $(BINARY) $(INSTALL_DIR)/papyrwm
 	install -m 755 papyrwm-ctl $(INSTALL_DIR)/papyrwm-ctl
+	install -d $(DOC_DIR)
+	install -m 644 LICENSE THIRD_PARTY_NOTICES $(DOC_DIR)/
 	@echo "==> Creating XSession desktop entry (--debug)..."
 	@install -d $(XSESSION_DIR)
 	@printf '[Desktop Entry]\nName=PapyrWM (debug)\nComment=Minimalist X11 paper-style window manager [debug mode]\nExec=%s/papyrwm --debug\nType=XSession\n' \
@@ -207,6 +212,7 @@ uninstall:
 	@echo "==> Uninstalling PapyrWM..."
 	@rm -f $(INSTALL_DIR)/papyrwm
 	@rm -f $(INSTALL_DIR)/papyrwm-ctl
+	@rm -rf $(DOC_DIR)
 	@rm -f $(XSESSION_DIR)/papyrwm.desktop
 	@rm -f $(XSESSION_DIR)/papyrwm-debug.desktop
 	@echo "==> Uninstall complete."

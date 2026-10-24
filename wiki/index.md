@@ -33,7 +33,7 @@ superseded_by: ""
 
 ## Plans
 
-- [truetype-font-plan.md](truetype-font-plan.md) | Planned pure-Go antialiased fonts: theme settings, X11 rendering, reload, on/off tests and documentation rollout.
+- [truetype-font-plan.md](truetype-font-plan.md) | Opt-in pure-Go antialiased fonts (implemented): delivered scope, deviations, measurements, configuration, X11 upload and on/off tests.
 
 - [retro-ui-plan.md](retro-ui-plan.md) | Retro UI themes: implemented (win31 default, windowmaker, papyr, JSON themes, button placement).
 - [ipc_plan.md](ipc_plan.md) | IPC socket and papyrwm-ctl (implemented v1).

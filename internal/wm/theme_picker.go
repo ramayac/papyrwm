@@ -38,11 +38,12 @@ func (wm *PapyrWM) openThemePicker() error {
 	if err != nil {
 		return err
 	}
-	font, err := wm.openFixedFont()
+	font, err := wm.openTextFont(wm.Theme.Font)
 	if err != nil {
 		return err
 	}
-	p := &themePicker{font: font, names: names, rowH: font.Ascent + font.Descent + 8}
+	p := &themePicker{names: names}
+	p.setFont(font)
 	p.selected = max(0, slices.Index(names, wm.Theme.Name))
 	wm.picker = p
 	ok := false
@@ -121,6 +122,11 @@ func (wm *PapyrWM) openThemePicker() error {
 	wm.drawThemePicker()
 	ok = true
 	return nil
+}
+
+func (p *themePicker) setFont(f *titleFont) {
+	p.font = f
+	p.rowH = f.height() + 8
 }
 
 func (p *themePicker) keepVisible() {
@@ -207,11 +213,12 @@ func (wm *PapyrWM) drawThemePicker() {
 			{X: int16(x), Y: int16(y), Width: uint16(w), Height: uint16(h)},
 		})
 	}
-	text := func(s string, y int, fg, bg uint32) {
-		s = fitTitle(normalizeTitle(s), max(0, p.width-24), p.font.Widths)
-		xproto.ChangeGC(wm.X.Conn(), p.gc, xproto.GcForeground|xproto.GcBackground|xproto.GcFont,
-			[]uint32{fg, bg, uint32(p.font.ID)})
-		xproto.ImageText8(wm.X.Conn(), byte(len(s)), drawable, p.gc, 12, int16(y+4+p.font.Ascent), s)
+	target := wm.rootTextTarget(drawable)
+	// inset is the row's left/right margin; text stays inside the bevel on tiny screens.
+	text := func(s string, inset, y int, fg, bg uint32) {
+		s = p.font.fit(normalizeTitle(s), max(0, p.width-24))
+		r := frameRect{inset, y, max(0, p.width-2*inset), min(p.rowH, p.height-4-y)}
+		wm.drawText(p.font, target, p.gc, r, 12, s, fg, bg)
 	}
 	fill(0, 0, p.width, p.height, pal.Face)
 	fill(0, 0, p.width, 2, pal.Highlight)
@@ -219,7 +226,7 @@ func (wm *PapyrWM) drawThemePicker() {
 	fill(0, p.height-2, p.width, 2, pal.Shadow)
 	fill(p.width-2, 0, 2, p.height, pal.Shadow)
 	fill(4, 4, p.width-8, p.rowH, pal.TitleActive)
-	text("Choose theme", 4, pal.TextActive, pal.TitleActive)
+	text("Choose theme", 4, 4, pal.TextActive, pal.TitleActive)
 	for row := 0; row < p.rows && p.first+row < len(p.names); row++ {
 		i := p.first + row
 		fg, bg := pal.Outline, pal.Face
@@ -232,14 +239,14 @@ func (wm *PapyrWM) drawThemePicker() {
 		if p.names[i] == wm.Theme.Name {
 			marker = "* "
 		}
-		text(marker+p.names[i], y, fg, bg)
+		text(marker+p.names[i], 6, y, fg, bg)
 	}
 	y := 4 + (p.rows+1)*p.rowH
-	text(fmt.Sprintf("%d/%d  Up/Down: apply + save", p.selected+1, len(p.names)), y, pal.Outline, pal.Face)
-	text("Enter/Esc: close   * active theme", y+p.rowH, pal.Outline, pal.Face)
+	text(fmt.Sprintf("%d/%d  Up/Down: apply + save", p.selected+1, len(p.names)), 4, y, pal.Outline, pal.Face)
+	text("Enter/Esc: close   * active theme", 4, y+p.rowH, pal.Outline, pal.Face)
 	if p.err != "" {
-		text("Error: "+p.err, y+2*p.rowH, pal.Outline, pal.Face)
-		text("Previous theme kept. See WM log for details.", y+3*p.rowH, pal.Outline, pal.Face)
+		text("Error: "+p.err, 4, y+2*p.rowH, pal.Outline, pal.Face)
+		text("Previous theme kept. See WM log for details.", 4, y+3*p.rowH, pal.Outline, pal.Face)
 	}
 }
 
@@ -250,6 +257,7 @@ func (wm *PapyrWM) closeThemePicker(restoreFocus bool) {
 	}
 	wm.picker = nil
 	if wm.X == nil || wm.xDead.Load() {
+		wm.closeTextFont(p.font)
 		return
 	}
 	if p.grabbed {
@@ -262,7 +270,7 @@ func (wm *PapyrWM) closeThemePicker(restoreFocus bool) {
 	if p.gc != 0 {
 		xproto.FreeGC(wm.X.Conn(), p.gc)
 	}
-	xproto.CloseFont(wm.X.Conn(), p.font.ID)
+	wm.closeTextFont(p.font)
 	if restoreFocus && !wm.quitting {
 		wm.lastFocusedWindow = 0
 		if wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) {

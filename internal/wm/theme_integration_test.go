@@ -230,8 +230,13 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 			themePump(t, X)
-			if f.Title != "Changed ? title" {
+			if f.Title != "Changed 界 title" {
 				t.Fatalf("title update: %q", f.Title)
+			}
+			if wm.titleFont != nil && wm.titleFont.face == nil {
+				if got := wm.titleFont.fit(f.Title, 1000); got != "Changed ? title" {
+					t.Fatalf("core font text: %q", got)
+				}
 			}
 			if err := xproto.DeletePropertyChecked(client.Conn(), f.ClientID, wm.netWMNameAtom).Check(); err != nil {
 				t.Fatal(err)
