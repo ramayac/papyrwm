@@ -7,6 +7,15 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-10-24] plan | add invariant-driven test plan
+
+- Added [test001.md](../test001.md) with staged recommendations for geometry
+  fuzzing, workspace operation sequences, centralized invariants, Xvfb
+  visibility/EWMH checks, fullscreen messages, minimap lifecycle, IPC and
+  session compatibility.
+- Linked the plan from [audit003.md](../audit003.md) and the wiki catalog.
+- Documentation only; no tests or runtime behavior changed.
+
 ## [2026-10-24] audit | record niri concepts for PapyrWM 1.0
 
 - Added [audit003.md](../audit003.md) with a comparison table, current-state

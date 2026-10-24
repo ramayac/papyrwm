@@ -43,6 +43,7 @@ superseded_by: ""
 - [workspaces_plan.md](workspaces_plan.md) | Virtual desktops/workspaces (planned).
 - [audit003.md](audit003.md) | Niri concept comparison and recommendations for PapyrWM 1.0 workspaces, fullscreen and minimap.
 - [niri-comparison.md](niri-comparison.md) | Detailed source-backed comparison with pinned niri implementation references.
+- [test001.md](test001.md) | Test plan for generated state transitions, invariants, layout fuzzing, Xvfb integration, IPC and sessions.
 
 ## Decisions
 
