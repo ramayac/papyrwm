@@ -7,6 +7,18 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-10-23] feature | implement opt-in TrueType text
+
+- [truetype-font-plan](../truetype-font-plan.md) is now `current` with delivered
+  scope, deviations (13px default, startup core-font fallback, text-band upload)
+  and measurements (+0.69 MB binary, 0.3–0.6 ms per caption raster).
+- Updated [frame decorations](../frame-decorations.md), [retro UI](../retro-ui-plan.md),
+  [colours](../colors.md), [margins](../margins.md), [dependencies](../dependencies.md),
+  [docker](../docker.md) and the [repo map](repo-map.md); picker artifacts are now
+  `theme-picker-<name>-truetype-{off,on}`.
+- Lesson: stored titles keep Unicode now; tests asserting `?` substitution must
+  check the core backend's drawn text (`titleFont.fit`), not `Frame.Title`.
+
 ## [2026-10-18] plan | TrueType rendering for a future branch
 
 - Added a planned design for pure-Go antialiased picker/caption fonts, bundled

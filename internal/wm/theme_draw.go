@@ -124,20 +124,13 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 	if wm.titleFont == nil || l.Title.W <= 0 {
 		return
 	}
-	s := fitTitle(f.Title, l.Title.W, wm.titleFont.Widths)
+	s := wm.titleFont.fit(f.Title, l.Title.W)
 	if s == "" {
 		return
 	}
-	xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground|xproto.GcBackground|xproto.GcFont, []uint32{text, caption, uint32(wm.titleFont.ID)})
-	xproto.SetClipRectangles(wm.X.Conn(), xproto.ClipOrderingUnsorted, gc, 0, 0, []xproto.Rectangle{{X: int16(l.Title.X), Y: int16(l.Title.Y), Width: uint16(l.Title.W), Height: uint16(l.Title.H)}})
-	baseline := l.Title.Y + (l.Title.H-wm.titleFont.Ascent-wm.titleFont.Descent)/2 + wm.titleFont.Ascent
 	tx := l.Title.X
 	if t.Style == styleWindowMaker {
-		tw := 0
-		for i := 0; i < len(s); i++ {
-			tw += wm.titleFont.Widths[s[i]]
-		}
-		tx += max(0, (l.Title.W-tw)/2)
+		tx += max(0, (l.Title.W-wm.titleFont.measure(s))/2)
 	}
-	xproto.ImageText8(wm.X.Conn(), byte(len(s)), xproto.Drawable(f.FrameID), gc, int16(tx), int16(baseline), s)
+	wm.drawText(wm.titleFont, textTarget{xproto.Drawable(f.FrameID), f.depth, f.visual}, gc, l.Title, tx, s, text, caption)
 }

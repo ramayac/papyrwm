@@ -12,8 +12,6 @@ import (
 	"strings"
 
 	builtinthemes "papyrwm/theme"
-
-	"github.com/jezek/xgb/xproto"
 )
 
 func availableThemes() ([]string, error) {
@@ -127,9 +125,7 @@ func (wm *PapyrWM) selectTheme(name string) error {
 		return err
 	}
 	if err := saveThemeSelection(name); err != nil {
-		if prepared.font != nil && prepared.font != wm.titleFont && wm.X != nil {
-			xproto.CloseFont(wm.X.Conn(), prepared.font.ID)
-		}
+		prepared.release(wm)
 		return err
 	}
 	wm.commitConfig(prepared)
