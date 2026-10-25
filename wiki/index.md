@@ -42,6 +42,7 @@ superseded_by: ""
 - [config_and_session_plan.md](config_and_session_plan.md) | Config hot-reload and session reliability (partly delivered).
 - [workspaces_plan.md](workspaces_plan.md) | Virtual desktops/workspaces (planned).
 - [audit003.md](audit003.md) | Niri concept comparison and recommendations for PapyrWM 1.0 workspaces, fullscreen and minimap.
+- [audit004.md](audit004.md) | Existing interaction baseline, polish opportunities, prioritization, and privacy-respecting product evidence.
 - [niri-comparison.md](niri-comparison.md) | Detailed source-backed comparison with pinned niri implementation references.
 - [test001.md](test001.md) | Test plan for generated state transitions, invariants, layout fuzzing, Xvfb integration, IPC and sessions.
 
