@@ -7,6 +7,15 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-10-24] audit | document interaction polish and evidence
+
+- Added [audit004.md](../audit004.md) to distinguish existing PapyrWM
+  interactions from optional polish and to prioritize workspace correctness.
+- Recorded conditional candidates for reverse width cycling, focus-pan policy
+  and drag edge auto-scroll, with trade-offs and evidence to gather first.
+- Recommended opt-in local diagnostics only; no remote telemetry or runtime
+  behavior changes.
+
 ## [2026-10-24] plan | add invariant-driven test plan
 
 - Added [test001.md](../test001.md) with staged recommendations for geometry

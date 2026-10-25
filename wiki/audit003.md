@@ -18,6 +18,8 @@ workspace-owned state, preserving normal sizing state while fullscreen
 overrides presentation, and testing state transitions against invariants. The
 proposed PapyrWM test layers and invariants are detailed in
 [test001.md](test001.md).
+For opportunities to polish PapyrWM's already implemented interactions and
+gather user-centered evidence, see [audit004.md](audit004.md).
 
 For PapyrWM 1.0, focus on workspaces and a lightweight schematic minimap.
 Fullscreen handling already exists for application-requested EWMH changes;
@@ -162,6 +164,7 @@ does not recommend a code port.
 - [Niri source comparison](niri-comparison.md) — pinned implementation details.
 - [Test plan 001](test001.md) — detailed state-transition, fuzz and Xvfb
   integration testing plan.
+- [Audit 004](audit004.md) — polish opportunities and local product evidence.
 - [Workspace plan](workspaces_plan.md) — older design notes; this audit records
   the revised default count and move-window scope.
 - [Removed minimap](minimap.md) — previous design and race-related removal.
