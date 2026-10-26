@@ -1,10 +1,16 @@
 ---
-status: legacy
+id: paperwm-concepts
+title: "PapyrWM ↔ PaperWM: Concept Evaluation & Implementation Plan"
+type: concept
+lifecycle: legacy
 description: "Evaluation of PaperWM design concepts and which PapyrWM adopts."
-created: 2026-08-02
-updated: 2026-10-17
+created: "2026-08-02"
+updated: "2026-10-17"
 tags: [concepts, historical]
 ---
+
+> ⚠️ **STATUS: LEGACY** — Historical context. Do not treat as current behavior.
+
 # PapyrWM ↔ PaperWM: Concept Evaluation & Implementation Plan
 
 *Evaluated 2026-08-02*

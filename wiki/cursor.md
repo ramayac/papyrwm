@@ -1,9 +1,15 @@
 ---
-status: current
+id: cursor
+title: Mouse Cursor
+type: concept
+lifecycle: current
 description: "Mouse cursor behaviour: PapyrWM inherits X11 defaults; optional user setup."
-created: 2026-08-02
-updated: 2026-10-17
+created: "2026-08-02"
+updated: "2026-10-17"
 tags: [cursor, x11]
+sources:
+  - file: internal/wm/main.go
+  - file: docker/entrypoint.sh
 ---
 # Mouse Cursor
 

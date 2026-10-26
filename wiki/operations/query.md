@@ -1,7 +1,15 @@
 ---
-status: current
+id: query
+title: Query Workflow
+type: runbook
+lifecycle: current
 description: "Workflow for searching and answering questions from the wiki first."
-superseded_by: ""
+created: "2026-10-17"
+updated: "2026-10-17"
+tags: [wiki, workflow]
+sources:
+  - file: .wikirc
+  - file: wiki/index.md
 ---
 # Query Workflow
 
@@ -11,9 +19,9 @@ Answer repo questions from the wiki first so the agent does not start from zero 
 
 ## Procedure
 
-1. Map the wiki with `wiki-engine graph` (human navigation tree) or `wiki-engine context --active --sort=topo` (compact agent map), then read [index.md](../index.md). Use `wiki-engine graph <page>` to inspect one page's backlinks, outgoing links, and declared references.
+1. Read [index.md](../index.md). `wiki-engine graph` prints the page graph as JSON (nodes and edges); `wiki-engine graph --from <page-id> --depth 1` shows one page's neighbourhood.
 2. Read the latest relevant entries in [log.md](../prologue/log.md).
-3. Search the wiki for the topic and follow the graph's `->` links to related pages.
+3. Search the wiki for the topic and follow the links to related pages.
 4. Read only the linked pages needed to answer the question.
 5. Read source files only when the wiki lacks enough evidence.
 6. If the answer is durable, write it back into the wiki.
@@ -21,13 +29,12 @@ Answer repo questions from the wiki first so the agent does not start from zero 
 ## Shell-First Search
 
 ```bash
-wiki-engine graph                  # navigation tree from index.md
-wiki-engine graph <page>           # neighborhood: backlinks + outgoing links + references
-wiki-engine context --active --sort=topo
-wiki-engine search <keyword>
-wiki-engine relevant <keyword>
-wiki-engine list
-wiki-engine headings
+wiki-engine graph                       # all pages and links as JSON
+wiki-engine graph --from <page-id>      # neighbourhood of one page
+wiki-engine graph --sources             # also the repo files pages cite
+wiki-engine search "<query>"            # relevance-ranked, with section context
+wiki-engine search --keyword "<term>"   # literal match, ranked by hits
+wiki-engine schema                      # front-matter contract
 ```
 
 ## Durable Answer Rule

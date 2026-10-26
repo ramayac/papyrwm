@@ -1,8 +1,11 @@
 ---
-status: current
+id: ipc_plan
+title: IPC / Control Socket Plan
+type: concept
+lifecycle: current
 description: "Unix-socket IPC and papyrwm-ctl commands (implemented v1)."
-created: 2026-08-08
-updated: 2026-10-16
+created: "2026-08-08"
+updated: "2026-10-16"
 tags: [ipc, papyrwm-ctl]
 ---
 # IPC / Control Socket Plan

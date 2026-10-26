@@ -1,8 +1,11 @@
 ---
-status: current
+id: retro-ui-plan
+title: "Retro UI implementation: Windows 3.11 and Window Maker"
+type: concept
+lifecycle: current
 description: "Implemented retro UI plan: Windows 3.11 default, Window Maker, papyr and dark-plus themes, JSON theme files, configurable button placement and the live theme picker."
-created: 2026-10-17
-updated: 2026-10-26
+created: "2026-10-17"
+updated: "2026-10-26"
 tags: [themes, ui, win31, windowmaker, implemented]
 ---
 # Retro UI implementation: Windows 3.11 and Window Maker

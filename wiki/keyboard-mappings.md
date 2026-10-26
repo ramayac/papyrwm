@@ -1,8 +1,11 @@
 ---
-status: current
+id: keyboard-mappings
+title: Keyboard & Mouse Mappings
+type: concept
+lifecycle: current
 description: "All keyboard and mouse bindings and frame control activation."
-created: 2026-08-02
-updated: 2026-10-26
+created: "2026-08-02"
+updated: "2026-10-26"
 tags: [keybindings, mouse]
 ---
 # Keyboard & Mouse Mappings

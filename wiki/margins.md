@@ -1,9 +1,15 @@
 ---
-status: current
+id: margins
+title: Margins and frame extents
+type: concept
+lifecycle: current
 description: "Gap, fallback border width and theme frame extents."
-created: 2026-08-02
-updated: 2026-10-23
+created: "2026-08-02"
+updated: "2026-10-23"
 tags: [layout, themes]
+sources:
+  - file: internal/wm/layout.go
+  - file: internal/wm/theme.go
 ---
 # Margins and frame extents
 

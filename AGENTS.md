@@ -15,7 +15,7 @@ through sheets of paper.
 ## Wiki/Documentation
 There is a `wiki/` folder with design notes, evaluation of Wayland, and other documentation, basically all documentation lives there, feel free to add insights after big blunders or work. YOU keep the wiki up to date, not me. I will only update the wiki if I make a big change that breaks something.
 
-The wiki follows the `wiki-engine` contract (`.wikirc`, [wiki/prologue/schema.md](wiki/prologue/schema.md)): every page needs YAML front matter (`status`: planned/current/legacy/deprecated, plus `description`), must be listed in `wiki/index.md` and link to related pages. Append a dated entry to `wiki/prologue/log.md` and keep `wiki-engine lint` clean.
+The wiki follows the `wiki-engine` contract (`.wikirc`, [wiki/prologue/schema.md](wiki/prologue/schema.md)): every page needs the YAML front matter that `wiki-engine schema` prints (`id`, `title`, `type`, `lifecycle`: current/wip/planned/legacy/superseded, `description`, `created`, `updated`, `tags`, and `sources` for current pages), must be listed in `wiki/index.md` and link to related pages. Append a dated entry to `wiki/prologue/log.md` and keep `wiki-engine lint` clean.
 
 ## Architecture
 

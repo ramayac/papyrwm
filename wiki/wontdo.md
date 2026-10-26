@@ -1,9 +1,13 @@
 ---
-status: current
+id: wontdo
+title: "Won't Do: Wayland Port"
+type: decision
+lifecycle: current
 description: "Decision record: why PapyrWM stays on X11 and does not port to Wayland."
-created: 2026-08-02
-updated: 2026-10-16
+created: "2026-08-02"
+updated: "2026-10-16"
 tags: [wayland, decision]
+status: accepted
 ---
 # Won't Do: Wayland Port
 

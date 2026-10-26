@@ -1,10 +1,16 @@
 ---
-status: legacy
+id: fixplan
+title: PapyrWM Fix and Enhancement Plan
+type: concept
+lifecycle: legacy
 description: "Historical fix and enhancement plan; tracking moved to docker_audit_plan.md."
-created: 2026-08-03
-updated: 2026-10-16
+created: "2026-08-03"
+updated: "2026-10-16"
 tags: [plan, historical]
 ---
+
+> ⚠️ **STATUS: LEGACY** — Historical context. Do not treat as current behavior.
+
 # PapyrWM Fix and Enhancement Plan
 
 This document outlines a detailed, step-by-step remediation plan to address concurrency bugs, performance bottlenecks, protocol compliance gaps, debugging limitations, and test suite deficiencies in PapyrWM.

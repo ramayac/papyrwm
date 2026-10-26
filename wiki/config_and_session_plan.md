@@ -1,10 +1,16 @@
 ---
-status: planned
+id: config_and_session_plan
+title: Configuration Hot-Reload & Session Reliability Plan
+type: concept
+lifecycle: wip
 description: "Config hot-reload and session reliability plan; Wave 2 delivered, Wave 3 pending."
-created: 2026-08-08
-updated: 2026-10-16
+created: "2026-08-08"
+updated: "2026-10-16"
 tags: [config, session, plan]
 ---
+
+> ⚠️ **STATUS: WIP** — In progress; partially delivered. Verify against the code before relying on it.
+
 # Configuration Hot-Reload & Session Reliability Plan
 
 **Status:** 🟡 In progress (Wave 2 delivered key reliability fixes; Wave 3 items pending) | **Date:** 2026-10-16

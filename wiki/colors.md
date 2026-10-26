@@ -1,8 +1,11 @@
 ---
-status: current
+id: colors
+title: Colors
+type: concept
+lifecycle: current
 description: "Colour roles, JSON theme files, override precedence and theme previews."
-created: 2026-08-02
-updated: 2026-10-26
+created: "2026-08-02"
+updated: "2026-10-26"
 tags: [themes, colors]
 ---
 # Colors

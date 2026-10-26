@@ -1,7 +1,12 @@
 ---
-status: current
+id: index
+title: Wiki Index
+type: concept
+lifecycle: current
 description: "Catalog of all wiki pages with one-line descriptions."
-superseded_by: ""
+created: "2026-10-17"
+updated: "2026-10-26"
+tags: [wiki, index]
 ---
 # Wiki Index
 
@@ -37,9 +42,9 @@ superseded_by: ""
 - [retro-ui-plan.md](retro-ui-plan.md) | Retro UI themes and live theme picker: implemented (win31 default, windowmaker, papyr, dark-plus, JSON themes, button placement, Super+T picker).
 - [ipc_plan.md](ipc_plan.md) | IPC socket and papyrwm-ctl (implemented v1).
 - [docker_audit_plan.md](docker_audit_plan.md) | Docker images and audit fixes; execution source of truth.
-- [audit001.md](audit001.md) | Code reuse and simplicity audits: Audit 1 (A1–A6) and Audit 2 (main.go split, debug and test experience, docs drift; planned).
-- [config_and_session_plan.md](config_and_session_plan.md) | Config hot-reload and session reliability (partly delivered).
-- [workspaces_plan.md](workspaces_plan.md) | Virtual desktops/workspaces (planned).
+- [audit001.md](audit001.md) | Code reuse and simplicity audits: Audit 1 (A1–A6) and Audit 2 (main.go split, debug and test experience, docs drift; Audit 2 planned). `[wip]`
+- [config_and_session_plan.md](config_and_session_plan.md) | Config hot-reload and session reliability (partly delivered). `[wip]`
+- [workspaces_plan.md](workspaces_plan.md) | Virtual desktops/workspaces (planned). `[planned]`
 
 ## Decisions
 
@@ -47,8 +52,8 @@ superseded_by: ""
 
 ## Historical (legacy)
 
-- [paperwm-concepts.md](paperwm-concepts.md) | PaperWM concept evaluation.
-- [mega_plan.md](mega_plan.md) | Earlier audit-driven roadmap.
-- [fixplan.md](fixplan.md) | Earlier fix and enhancement plan.
-- [minimap.md](minimap.md) | Removed minimap design.
-- [original-idea.md](original-idea.md) | Original v0 prompt.
+- [paperwm-concepts.md](paperwm-concepts.md) | PaperWM concept evaluation. `[legacy]`
+- [mega_plan.md](mega_plan.md) | Earlier audit-driven roadmap. `[legacy]`
+- [fixplan.md](fixplan.md) | Earlier fix and enhancement plan. `[legacy]`
+- [minimap.md](minimap.md) | Removed minimap design. `[legacy]`
+- [original-idea.md](original-idea.md) | Original v0 prompt. `[legacy]`

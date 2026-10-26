@@ -1,7 +1,16 @@
 ---
-status: planned
+id: audit001
+title: PapyrWM Code Reuse and Simplicity Audit
+type: concept
+lifecycle: wip
 description: "A focused plan to remove duplication and dead layout state, improve shutdown, and bump Go."
+created: "2026-10-17"
+updated: "2026-10-26"
+tags: [audit, plan]
 ---
+
+> ⚠️ **STATUS: WIP** — In progress; partially delivered. Verify against the code before relying on it.
+
 # PapyrWM Code Reuse and Simplicity Audit
 
 ## Summary

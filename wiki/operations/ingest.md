@@ -1,7 +1,15 @@
 ---
-status: current
+id: ingest
+title: Ingest Workflow
+type: runbook
+lifecycle: current
 description: "Workflow for incrementally absorbing repository changes into the wiki."
-superseded_by: ""
+created: "2026-10-17"
+updated: "2026-10-17"
+tags: [wiki, workflow]
+sources:
+  - file: .wikirc
+  - file: wiki/prologue/log.md
 ---
 # Ingest Workflow
 
@@ -12,7 +20,7 @@ Absorb a repo change into the wiki without rediscovering the entire codebase.
 ## Procedure
 
 1. Read [index.md](../index.md) and the latest entries in [log.md](../prologue/log.md).
-2. If `wiki-engine changed` returns no output **and** `wiki/prologue/log.md` has no prior ingest entries, this is a cold start — run the full onboarding survey instead of an incremental ingest (see Wiki Onboard prompt).
+2. List the changed files with `git diff --name-only main...HEAD` (`default_diff` in `.wikirc`). If the log has no prior entries, this is a cold start: survey the whole repo instead of ingesting incrementally.
 3. Inspect the changed files first.
 4. Check for external knowledge files that belong in the wiki: `docs/`, `AGENTS.md`, `CONTRIBUTING.md`, `ARCHITECTURE.md`. If found and not yet migrated, add a migration step to this ingest.
 5. Ignore repo-specific excluded paths from `.wikirc`.
@@ -25,9 +33,9 @@ Absorb a repo change into the wiki without rediscovering the entire codebase.
 ## Shell-First Inputs
 
 ```bash
-wiki-engine changed
-wiki-engine candidates
-wiki-engine refresh
+git diff --name-only main...HEAD   # changed files
+wiki-engine health                 # stale pages, pages linked only from the index
+wiki-engine lint                   # structure, links, freshness
 ```
 
 ## Page Decision Rule
@@ -45,9 +53,11 @@ If a project has existing documentation outside `wiki/` (e.g., `docs/bigPlan.md`
 
 ## Log Format
 
-Use this exact heading pattern:
+Use this heading pattern, with the kind that fits the entry (`ingest`, `lint`, `plan`, `feature`, `merge`, `themes`):
 
 ```md
-## [YYYY-MM-DD] ingest | short summary
+## [YYYY-MM-DD] <kind> | short summary
 ```
+
+Newest entries go first.
 

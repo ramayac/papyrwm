@@ -1,7 +1,15 @@
 ---
-status: current
+id: lint
+title: Lint Workflow
+type: runbook
+lifecycle: current
 description: "Workflow for running the wiki linter and repairing inconsistencies."
-superseded_by: ""
+created: "2026-10-17"
+updated: "2026-10-17"
+tags: [wiki, workflow]
+sources:
+  - file: .wikirc
+  - file: wiki/index.md
 ---
 # Lint Workflow
 
@@ -23,11 +31,10 @@ Keep the wiki coherent, linked, and current.
 ## Shell-First Checks
 
 ```bash
-wiki-engine lint
-wiki-engine list
-wiki-engine context --active
-wiki-engine search "TODO:"
-make audit
+wiki-engine lint          # exit 1 on any error or warning (fail_severity in .wikirc)
+wiki-engine lint --fix    # lifecycle banners, index badges, index order
+wiki-engine health        # pages whose `updated` lags git history, growth signals
+wiki-engine search "TODO"
 ```
 
 ## Repair Order
@@ -35,11 +42,11 @@ make audit
 1. Fix stale or incorrect topic pages.
 2. Fix [index.md](../index.md) links or summaries.
 3. Append a log entry to [log.md](../prologue/log.md) if the lint changed durable content.
-4. If pages moved between directories or wiki files were renamed, run `make audit` and fix strict page-relative links and stale `wiki/<path>.md` prose references.
+4. If pages moved between directories or wiki files were renamed, run `wiki-engine lint` and fix strict page-relative links and stale `wiki/<path>.md` prose references.
 
 ## Log Format
 
-Use this exact heading pattern:
+Use the heading pattern from the [ingest workflow](ingest.md#log-format) with kind `lint`:
 
 ```md
 ## [YYYY-MM-DD] lint | short summary

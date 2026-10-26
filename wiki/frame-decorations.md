@@ -1,8 +1,11 @@
 ---
-status: current
+id: frame-decorations
+title: Frame decorations
+type: concept
+lifecycle: current
 description: "Frame geometry, controls, button placement and rendering for the win31, windowmaker and papyr themes."
-created: 2026-08-08
-updated: 2026-10-26
+created: "2026-08-08"
+updated: "2026-10-26"
 tags: [themes, frames, ui]
 ---
 # Frame decorations

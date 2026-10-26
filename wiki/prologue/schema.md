@@ -1,7 +1,15 @@
 ---
-status: current
+id: schema
+title: Wiki Schema
+type: concept
+lifecycle: current
 description: "Contract and standards for wiki pages, lifecycle, and structure."
-superseded_by: ""
+created: "2026-10-17"
+updated: "2026-10-17"
+tags: [wiki, schema]
+sources:
+  - file: .wikirc
+  - file: AGENTS.md
 ---
 # Wiki Schema
 
@@ -83,48 +91,41 @@ The wiki is a navigable graph, not a pile of pages:
 - `index.md` is the root catalog; every page must be reachable from it.
 - Reference other pages with standard relative Markdown links instead of bare filenames.
 - `log.md` is the only intentional leaf — it is append-only: pages link to it, it never links back.
-- After creating or updating pages, run `wiki-engine context --active` and confirm the page is connected; fix any pages reported as unlinked.
+- After creating or updating pages, run `wiki-engine health` and confirm the page is not linked only from the index.
 - `wiki-engine lint` reminds you via the `leaf-pages` check (info severity) when an active page has no outgoing links.
 
 ## Page Lifecycle & Front Matter
 
-Every wiki page must include YAML front matter specifying its status and a brief description:
+The front-matter contract is owned by the engine. Print it with
+`wiki-engine schema` (add `--type <type>` for a page template) and do not copy
+it here. These are the PapyrWM choices on top of it:
 
 ```yaml
 ---
-status: current          # planned | current | legacy | deprecated
+id: page-slug            # filename without .md
+title: Human Readable Title
+type: concept            # concept for plans and design notes; runbook for operations/*; decision for wontdo
+lifecycle: current       # current | wip | planned | legacy | superseded
 description: "One-line summary of this page's purpose"
-superseded_by: ""        # (Conditional) path to the replacing page if status is deprecated
-created: "2026-01-15"     # (Optional) creation date used by chronological graph sorting
-updated: "2026-08-14"     # (Optional) last-updated date used by chronological graph sorting
-tags: ["foo", "bar"]     # (Optional) single-line tag list
-references: ["source:internal/engine/graph.go", "external:https://github.com/x/y", "issue:JIRA-42"]  # (Optional) declared cross-references
+created: "2026-01-15"    # quoted YYYY-MM-DD
+updated: "2026-08-14"    # quoted YYYY-MM-DD; bump when the content changes
+tags: [foo, bar]
+sources:                 # repo files the page describes (a `current` page with none gets a lint warning)
+  - file: internal/wm/layout.go
 ---
 ```
 
-Optional fields:
-- `created` / `updated` — `YYYY-MM-DD` dates used by `wiki-engine context --active --sort=chrono`; filesystem mtime is the fallback when absent.
-- `tags` — single-line bracket list; reserved for future filtering.
-- `references` — single-line bracket list of typed cross-references to things outside the wiki:
-  - `source:<path>` — repo-root-relative source file path (also resolved against the page's directory first); validated to exist by the `references` lint checker and matched exactly by `wiki-engine impact`.
-  - `external:<url>` — external URL; must start with `http://` or `https://`.
-  - `issue:<KEY>` — issue tracker key matching `PROJECT-123` style (e.g. JIRA keys).
-  - Unknown types and items without a known prefix are flagged by `wiki-engine lint` (checker `references`).
-  - References are annotations, not graph edges: they never affect page-to-page traversal, but appear in `wiki-engine graph <page>` and the graph JSON.
+- `decision` pages also carry `status: accepted | proposed | superseded` (an ADR field, not the page's currency).
+- The old `status` and `superseded_by: ""` fields are gone; `lifecycle` replaces `status` (`deprecated` became `superseded`).
+- Every non-`current` page needs a top-of-page banner and a `[<lifecycle>]` badge on its index entry. `wiki-engine lint --fix` writes both; for a `wip` page edit the banner text it generates.
+- `wiki-engine lint` must exit 0 (`fail_severity = "warn"` in [.wikirc](../../.wikirc)).
 
+### Lifecycle meaning
 
-### Status Definitions
-
-- **`planned`**: The page is a placeholder or has been proposed but the content/implementation is not yet written. Agents can write to these.
-- **`current`**: The page contains active, valid, and up-to-date documentation. Agents can read and write to these.
-- **`legacy`**: The page is outdated but still kept for historical context. Agents should not read this page unless requested with `--all`.
-- **`deprecated`**: The page is fully obsolete and has been superseded. If a page is deprecated, it must define `superseded_by` pointing to the new replacement page. Agents skip these entirely.
-
-### Agent Visibility
-
-| Status | Agent Reads? | Agent Writes? | Shows in `context`? |
-|--------|--------------|---------------|---------------------|
-| `planned` | ✅ Yes | ✅ Yes (to fill in) | ✅ Marked as planned |
-| `current` | ✅ Yes | ✅ Yes | ✅ Default (active) |
-| `legacy` | ❌ No | ❌ No | ⚠️ Only in plain `context` (excluded from `--active` and `--summarize`) |
-| `deprecated` | ❌ No | ❌ No | ⚠️ Only in plain `context` (excluded from `--active` and `--summarize`) |
+| `lifecycle` | Use for |
+|---|---|
+| `current` | Up to date; matches the code. |
+| `wip` | Partly delivered, such as [audit001](../audit001.md) (Audit 1 done, Audit 2 planned). |
+| `planned` | Not built yet; do not treat as fact. |
+| `legacy` | Kept for history; may no longer hold. |
+| `superseded` | Replaced; set `superseded_by` to the replacement page id. |

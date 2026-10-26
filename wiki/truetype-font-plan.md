@@ -1,8 +1,11 @@
 ---
-status: current
+id: truetype-font-plan
+title: TrueType font rendering plan
+type: concept
+lifecycle: current
 description: "Pure-Go TrueType text rendering: design, delivered scope, deviations, configuration, X11 upload and on/off tests."
-created: 2026-10-18
-updated: 2026-10-26
+created: "2026-10-18"
+updated: "2026-10-26"
 tags: [fonts, rendering, themes, testing]
 ---
 # TrueType font rendering plan

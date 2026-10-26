@@ -1,7 +1,15 @@
 ---
-status: current
+id: README
+title: Wiki
+type: concept
+lifecycle: current
 description: "Overview of the wiki structure, rules, and navigation."
-superseded_by: ""
+created: "2026-10-17"
+updated: "2026-10-17"
+tags: [wiki]
+sources:
+  - file: .wikirc
+  - file: wiki/prologue/schema.md
 ---
 # Wiki
 
@@ -29,10 +37,10 @@ The wiki is the working memory for repo analysis, architectural summaries, opera
 ## Shell-First Navigation
 
 ```bash
-wiki-engine list
-wiki-engine headings
-wiki-engine log-tail
-wiki-engine search <term>
+wiki-engine search "<query>"
+wiki-engine graph --from <page-id>
+wiki-engine health
+wiki-engine lint
 ```
 
 ## Update Loop

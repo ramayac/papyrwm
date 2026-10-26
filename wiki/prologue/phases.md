@@ -1,7 +1,14 @@
 ---
-status: current
+id: phases
+title: Wiki Phases
+type: concept
+lifecycle: current
 description: "Rollout phases and status board for wiki maturity."
-superseded_by: ""
+created: "2026-10-17"
+updated: "2026-10-17"
+tags: [wiki, phases]
+sources:
+  - file: .wikirc
 ---
 # Wiki Phases
 
@@ -11,7 +18,7 @@ superseded_by: ""
 |---|---|---|---|
 | 0 | Bootstrap the wiki | completed | Required files exist |
 | 1 | Populate repo map | completed | Architecture and exclusions are recorded |
-| 2 | First ingest cycle | not-started | At least one ingest entry exists in log.md |
+| 2 | First ingest cycle | completed | The log has entries for repo changes (see the 2026-10-23 `feature` entry) |
 
 ## Related
 

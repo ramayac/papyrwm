@@ -1,7 +1,16 @@
 ---
-status: current
+id: repo-map
+title: Repo Map
+type: concept
+lifecycle: current
 description: "Overview of the repository architecture, high-signal areas, and build instructions."
-superseded_by: ""
+created: "2026-10-17"
+updated: "2026-10-23"
+tags: [wiki, repo-map]
+sources:
+  - file: Makefile
+  - file: go.mod
+  - file: internal/wm/main.go
 ---
 # Repo Map
 

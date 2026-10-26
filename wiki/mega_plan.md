@@ -1,10 +1,16 @@
 ---
-status: legacy
+id: mega_plan
+title: PapyrWM — Mega Plan (Audit-Driven Roadmap)
+type: concept
+lifecycle: legacy
 description: "Audit-driven roadmap; execution tracking moved to docker_audit_plan.md."
-created: 2026-08-08
-updated: 2026-10-16
+created: "2026-08-08"
+updated: "2026-10-16"
 tags: [plan, roadmap, historical]
 ---
+
+> ⚠️ **STATUS: LEGACY** — Historical context. Do not treat as current behavior.
+
 # PapyrWM — Mega Plan (Audit-Driven Roadmap)
 
 **Generated:** 2026-08-08 | **Based on:** Full codebase audit

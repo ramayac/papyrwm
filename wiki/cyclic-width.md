@@ -1,9 +1,15 @@
 ---
-status: current
+id: cyclic-width
+title: Cyclic Width Ratios
+type: concept
+lifecycle: current
 description: "PaperWM-style cyclic window width ratios and per-window ratio mapping."
-created: 2026-08-02
-updated: 2026-10-17
+created: "2026-08-02"
+updated: "2026-10-17"
 tags: [layout, width]
+sources:
+  - file: internal/wm/layout.go
+  - file: internal/wm/config.go
 ---
 # Cyclic Width Ratios
 

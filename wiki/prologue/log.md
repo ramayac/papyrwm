@@ -1,7 +1,12 @@
 ---
-status: current
+id: log
+title: Wiki Log
+type: concept
+lifecycle: current
 description: "Append-only timeline of wiki maintenance activity."
-superseded_by: ""
+created: "2026-10-17"
+updated: "2026-10-26"
+tags: [wiki, log]
 ---
 # Wiki Log
 

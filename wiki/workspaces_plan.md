@@ -1,10 +1,16 @@
 ---
-status: planned
+id: workspaces_plan
+title: Virtual Desktops / Workspaces Plan
+type: concept
+lifecycle: planned
 description: "Plan for virtual desktops/workspaces on top of the ribbon."
-created: 2026-08-08
-updated: 2026-08-08
+created: "2026-08-08"
+updated: "2026-08-08"
 tags: [workspaces, plan]
 ---
+
+> ⚠️ **STATUS: PLANNED** — Future/intended work, not yet built. Do not assume it exists.
+
 # Virtual Desktops / Workspaces Plan
 
 **Status:** 🔲 Planned | **Target:** Phase 1 (gold release) | **Date:** 2026-08-08

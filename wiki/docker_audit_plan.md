@@ -1,9 +1,16 @@
 ---
-status: current
+id: docker_audit_plan
+title: PapyrWM — Docker desktop images + audit fixes
+type: concept
+lifecycle: current
 description: "Docker desktop images and audit fixes; execution source of truth for audit work."
-created: 2026-10-16
-updated: 2026-10-17
+created: "2026-10-16"
+updated: "2026-10-17"
 tags: [docker, audit, plan]
+sources:
+  - file: Dockerfile
+  - file: cmd/papyr-mock/main.go
+  - file: Makefile
 ---
 # PapyrWM — Docker desktop images + audit fixes
 

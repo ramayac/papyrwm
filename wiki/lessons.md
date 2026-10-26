@@ -1,8 +1,11 @@
 ---
-status: current
+id: lessons
+title: Lessons Learned
+type: concept
+lifecycle: current
 description: "Bugs found during development, their root causes and fixes."
-created: 2026-08-02
-updated: 2026-10-17
+created: "2026-08-02"
+updated: "2026-10-17"
 tags: [lessons, debugging]
 ---
 # Lessons Learned

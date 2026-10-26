@@ -1,8 +1,11 @@
 ---
-status: current
+id: dependencies
+title: Dependencies
+type: concept
+lifecycle: current
 description: "Runtime, build and test dependencies of PapyrWM."
-created: 2026-08-02
-updated: 2026-10-23
+created: "2026-08-02"
+updated: "2026-10-23"
 tags: [dependencies, build]
 ---
 # Dependencies

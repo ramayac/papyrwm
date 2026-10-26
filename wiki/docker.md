@@ -1,9 +1,16 @@
 ---
-status: current
+id: docker
+title: Docker Desktop & Test Environment
+type: concept
+lifecycle: current
 description: "Docker desktop (noVNC/VNC) and test images for developing PapyrWM on non-Linux hosts."
-created: 2026-10-16
-updated: 2026-10-17
+created: "2026-10-16"
+updated: "2026-10-17"
 tags: [docker, testing]
+sources:
+  - file: Dockerfile
+  - file: docker/entrypoint.sh
+  - file: Makefile
 ---
 # Docker Desktop & Test Environment
 
