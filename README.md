@@ -395,11 +395,9 @@ sudo apt install xserver-xephyr xvfb dmenu gcc
 # Build & test in Xephyr
 make dev
 
-# Run unit tests (no X needed)
+# Run unit tests with the race detector (no X needed; -race needs gcc for cgo)
+# `make race` runs the same command; `go test ./...` runs the tests without -race
 make test
-
-# Run race detector (requires cgo toolchain, e.g. gcc)
-make race
 
 # Run linter (golangci-lint v2 in Docker test image)
 make lint
@@ -466,7 +464,8 @@ PapyrWM/
 │   ├── papyrwm/                  # Main WM entrypoint
 │   └── papyr-mock/               # Visual mock X11 client used in tests
 ├── internal/
-│   └── wm/                       # Core WM implementation + tests
+│   ├── wm/                       # Core WM implementation + tests
+│   └── mockcolors/               # Colour-name table shared by papyr-mock and tests
 ├── theme/                        # Built-in theme JSON files (embedded via go:embed)
 │   ├── dark-plus.json
 │   ├── embed.go
@@ -477,9 +476,16 @@ PapyrWM/
 ├── anim/                         # Zero-dependency tween engine
 │   ├── anim.go
 │   └── anim_test.go
+├── docker/                       # Container entrypoint and demo scripts
+├── papyrwm-ctl                   # IPC control script
+├── Dockerfile / .dockerignore    # Docker images (build, test, vnc, novnc)
 ├── .github/workflows/ci.yml      # CI pipeline
+├── .golangci.yml                 # Linter config
+├── .wikirc                       # wiki-engine config
 ├── Makefile                      # All build targets
+├── LICENSE
 ├── THIRD_PARTY_NOTICES           # Go font and Go module license notices
+├── CHANGELOG.md
 ├── wiki/                         # Design notes & documentation
 ├── AGENTS.md                     # Developer guide
 └── README.md                     # This file
@@ -492,7 +498,7 @@ PapyrWM/
 - **Optional:** `dmenu`, `rofi`, or `wofi` for application runner
 - **Optional:** `feh` (or `nitrogen`/`hsetroot`) for wallpaper
 - **Optional:** `Xvfb` for integration tests
-- **Optional:** `gcc`/cgo toolchain for `go test -race`
+- **Optional:** `gcc`/cgo toolchain for `make test` and `make race` (`-race` needs cgo); plain `go test ./...` does not
 
 ## Why X11 and not Wayland?
 

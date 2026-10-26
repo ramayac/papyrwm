@@ -21,19 +21,31 @@ The wiki follows the `wiki-engine` contract (`.wikirc`, [wiki/prologue/schema.md
 
 ```
 cmd/papyrwm/main.go
-├── Version var                   (injected via -ldflags at build time)
+├── Version / Commit / BuildTime  (injected via -ldflags at build time)
+└── main()                        (calls wm.Run)
+
+internal/wm/main.go
+├── Version / Commit / BuildTime  (set by Run from the cmd/papyrwm values)
 ├── PapyrWM struct                (core WM state + FullscreenWin + stipplePixmap)
-├── main()                        (X connection, event loop, keybinding wiring)
+├── Run()                         (flags, X connection, root event handlers, startup, xevent.Main)
+├── newWM() / internAtoms()       (state constructor; ICCCM/EWMH atom cache)
+├── installSignalShutdown()       (SIGINT/SIGTERM → posts the "quit" IPC command to the event loop)
 ├── Navigation                    (ScrollRight, ScrollLeft, focusAndAnimate)
-├── IPC dispatch                  (handleIPCCommand — routes papyrwm-ctl commands)
-├── Startup                       (setupRootBackground, initStipple, runAutostart, LoadSession)
+├── handleIPCCommand()            (runs mutating papyrwm-ctl commands on the event loop)
+├── publishIPCSnapshot()          (atomic snapshot read by list-windows / get-focused)
+├── manageWindow / unmanage       (frame a client; destroy its frame and remove it)
+├── handleUnmapNotify / handleDestroyNotify / adoptExistingWindows
+├── sendSyntheticConfigure / sendFrameConfigure (synthetic ConfigureNotify to clients)
 ├── removeWindow                  (slice management + quitting guard)
+├── Startup                       (setupRootBackground, runAutostart)
 └── debugf                        (thread-safe debug logging)
 
 internal/wm/config.go
 ├── Config / ConfigColors / ConfigKeys / ConfigMouse types
-├── DefaultConfig()
-├── loadConfig() / configDir()
+├── DefaultConfig() / fillConfigDefaults()
+├── loadConfig() / reloadConfig() / parseConfig() (both load paths parse via parseConfig)
+├── validateWidthRatios()
+├── userConfigDir() / configDir() / configPath()
 └── parseHexColour()             (prepends 0xFF alpha for 32-bit visuals)
 
 internal/wm/config_reload.go
@@ -67,49 +79,58 @@ internal/wm/theme_picker.go       (Super+T popup; owns its OWN titleFont, never 
 internal/wm/theme_selection.go    (availableThemes, themeConfigData/saveThemeSelection atomic config patch, transactional selectTheme)
 
 internal/wm/frame.go
-├── Frame struct                 (FrameID, ClientID, Minimized)
+├── Frame struct                 (frame/client IDs, geometry, title, Minimized, press state, focus hints — see frame.go)
 ├── framePattern [8]byte         (checkerboard texture — edit to customise)
 ├── createFrame()                (create frame window, reparent client, wire events, set _NET_FRAME_EXTENTS)
 ├── destroyFrame()               (reparent client to root, destroy frame)
 ├── resizeFrame()                (move/resize frame + reposition client)
-├── redrawFrame()                (draw checkerboard + 4 button icons)
+├── redrawFrame()                (papyr: checkerboard + 4 button icons; other styles call redrawRetroFrame)
 ├── drawCheckerboard()           (single X11 stipple fill — ~60x faster than per-pixel rectangles)
 ├── initStipple()                (create reusable depth-1 8×8 stipple pixmap)
 ├── drawMinimizeIcon()           (dash via PolyFillRectangle)
 ├── drawCloseIcon()              (X via PolySegment)
 ├── drawLeftIcon/RightIcon()     (arrows via PolySegment)
 ├── gcSolid()                    (helper: GC with foreground colour)
+├── wireFrameControls()          (frame ButtonPress/Release/Motion/Leave handlers)
+├── frameHit() / pressFrame() / releaseFrame() / cancelFramePress() (hit-test; win31/windowmaker act on release inside, papyr on press)
+├── performFrameAction()         (collapse, close, slide left/right)
 └── toggleMinimize() / frameForIndex()
 
 internal/wm/layout.go
+├── defaultWidthRatios / widthRatios() (preset list; config width_ratios override it)
 ├── CycleWidth                    (cyclic width ratios: 25%→33%→50%→75%)
 ├── cameraTarget / cameraX        (single camera formula for static + animated pan)
-├── windowWidth / windowStripWidth / ribbonX (per-window dynamic ribbon geometry)
+├── windowWidth / windowOuterWidth / windowStripWidth / ribbonX (per-window dynamic ribbon geometry)
 ├── Layout helpers                 (windowScreenX/windowScreenY/windowHeight/windowClientHeight — pure math)
-├── Fullscreen support             (Relayout handles fullscreenWin specially)
+├── Fullscreen support             (applyGeometry handles FullscreenWin specially)
 ├── EWMH desktop hints             (setEWMHDesktopHints: viewport, workarea, geometry)
 ├── findWindowIndexAt()
 ├── focusWindow()                  (ICCCM WM_TAKE_FOCUS + WM_STATE compliance)
-└── Relayout()                     (applies positions/borders via X protocol)
+├── Relayout()                     (applyGeometry(true) then applyState())
+├── applyGeometry(redraw)          (positions, sizes, borders; the animation tick calls it with redraw=false)
+└── applyState()                   (EWMH lists, focus, IPC snapshot, theme picker refresh)
 
 internal/wm/session.go
 ├── SavedWindow / SessionState types
 ├── SaveSession()              (saves WM_CLASS + exec + width ratios)
 ├── LoadSession()              (restores via WM_CLASS matching with bounds-checked FocusIdx)
-└── resolveExec()              (_NET_WM_PID → /proc/PID/comm fallback)
+└── resolveExec()              (_NET_WM_PID → /proc/PID/cmdline → /proc/PID/comm → lowercased WM_CLASS)
 
 internal/wm/ipc.go
 ├── IPCServer struct             (Unix socket listener + accept loop)
+├── ipcSocketPath()              (per-display socket: $XDG_RUNTIME_DIR or config dir, papyrwm-<N>.sock)
 ├── StartIPC() / Stop()          (lifecycle — remove stale socket, chmod 0600)
+├── acceptLoop() / handleConn()  (accept with backoff; newline-delimited JSON per connection)
 ├── dispatch()                   (routes read-only vs mutating commands)
 ├── handleListWindows()          (JSON: windows with IDs, focus, width ratios)
 ├── handleGetFocused()           (JSON: focused window ID + ratio)
-├── postIPCCommand()             (packs command into PAPYRWM_IPC_COMMAND ClientMessage)
+├── postIPCCommand()             (packs command into PAPYRWM_IPC_COMMAND ClientMessage; 2 s reply timeout)
 └── marshalResp()                (JSON response encoding)
 
 internal/wm/wm_animation.go
 ├── postAnimTick()               (ClientMessage back to main thread)
-├── animateTo()                  (spawns background goroutine, EaseOutCubic tween)
+├── animateTo()                  (spawns background goroutine, EaseOutCubic tween to cameraTarget)
+├── invalidateAnimation()        (bumps animGen, stops the running pan)
 └── swapWindows / slideWindowLeft / slideWindowRight
 
 internal/wm/wm_fullscreen.go
@@ -118,16 +139,17 @@ internal/wm/wm_fullscreen.go
 
 internal/wm/wm_lifecycle.go
 ├── CloseFocusedWindow()         (sends WM_DELETE_WINDOW)
-├── sendDeleteWindow()           (WM_PROTOCOLS check → graceful or KillClient)
-├── ensureWMDeleteWindow()       (adds WM_DELETE_WINDOW to WM_PROTOCOLS)
-├── Quit()                       (async grace period — AfterFunc 2s timer)
+├── sendDeleteWindow()           (supportsWMProtocol check → graceful or KillClient)
+├── supportsWMProtocol() / hasProtocolAtom() (read WM_PROTOCOLS; shared with WM_TAKE_FOCUS)
+├── Quit()                       (save session, WM_DELETE_WINDOW to all, async 2 s AfterFunc grace period)
 └── ClearSession()               (close all, delete session.json, reset)
 
 internal/wm/wm_spawn.go
 ├── Executor interface           (Exec method — mockable for tests)
 ├── OSExecutor                   (real exec.Command with cleaned env)
 ├── buildSpawnEnv()              (strips WAYLAND/DISPLAY leaks, preserves DBUS)
-└── spawn()                      (package-level fallback)
+├── splitCommandLine()           (quotes/escapes → argv)
+└── launch()                     (splitCommandLine + wm.Exec.Exec; used for terminals, runners, autostart, session restore)
 
 anim/
 └── anim.go                   (zero-dependency float64 tween engine)
@@ -142,7 +164,7 @@ anim/
 |---|---|
 | X11 not Wayland | Wayland requires wlroots (C), compositing, ~10x code. See `wiki/wontdo.md`. |
 | Paper-strip layout | Each window = configurable screen width (cyclic: 25%→33%→50%→75%), horizontal ribbon |
-| Camera model | `cameraX()` centers focused window; animation interpolates between positions |
+| Camera model | `cameraTarget()` centres the focused window; `cameraX()` returns it, or the animated value during a pan |
 | Animation engine | Internal `anim/` package — 0 deps, testable, reusable for zoom/flip/pan |
 | Reparenting WM | Windows 3.11-inspired win31 frames by default; Window Maker-inspired windowmaker; explicit papyr retains the 8px checkerboard |
 | Themes as JSON | `theme/*.json` embedded in the binary; users override/add themes in `~/.config/papyrwm/theme/` |
@@ -162,10 +184,11 @@ anim/
 ```
 PapyrWM/
 ├── cmd/
-│   ├── papyrwm/
-│   └── papyr-mock/
+│   ├── papyrwm/main.go           # Entrypoint: build-time vars, calls wm.Run
+│   └── papyr-mock/main.go        # Visual mock X11 client (tests, Docker demos)
 ├── internal/
-│   └── wm/                       # Themes, frames, layout, configuration and tests
+│   ├── wm/                       # Themes, frames, layout, configuration and tests
+│   └── mockcolors/mockcolors.go  # Colour-name table shared by papyr-mock and tests
 ├── theme/                        # Built-in theme JSON files (go:embed)
 │   ├── dark-plus.json
 │   ├── embed.go
@@ -176,8 +199,17 @@ PapyrWM/
 ├── anim/
 │   ├── anim.go
 │   └── anim_test.go
+├── docker/
+│   ├── entrypoint.sh             # Container start: Xvfb, papyrwm, x11vnc, optional noVNC; traps INT/TERM/HUP
+│   └── demo.sh                   # Launches papyr-mock windows by colour name
+├── papyrwm-ctl                   # Shell client for the IPC socket
+├── Dockerfile                    # Stages: build, test, vnc, novnc
+├── .dockerignore
 ├── .github/workflows/ci.yml
+├── .golangci.yml                 # golangci-lint v2 config
+├── .wikirc                       # wiki-engine config
 ├── Makefile
+├── LICENSE
 ├── THIRD_PARTY_NOTICES           # BSD notices: Go font, x/image (+x/sys, x/text), jezek/xgb, jezek/xgbutil (installed to share/doc)
 ├── go.mod / go.sum
 ├── CHANGELOG.md
@@ -187,34 +219,13 @@ PapyrWM/
     ├── prologue/                 # schema, repo-map, phases, log (append-only)
     ├── operations/               # ingest / query / lint workflows
     ├── screenshots/              # theme preview PNGs
-    ├── audit001.md
-    ├── colors.md
-    ├── config_and_session_plan.md
-    ├── cursor.md
-    ├── cyclic-width.md
-    ├── dependencies.md
-    ├── docker.md
-    ├── docker_audit_plan.md
-    ├── fixplan.md
-    ├── frame-decorations.md
-    ├── ipc_plan.md
-    ├── keyboard-mappings.md
-    ├── lessons.md
-    ├── margins.md
-    ├── mega_plan.md
-    ├── minimap.md
-    ├── original-idea.md
-    ├── paperwm-concepts.md
-    ├── retro-ui-plan.md
-    ├── truetype-font-plan.md
-    ├── wontdo.md
-    └── workspaces_plan.md
+    └── *.md                      # design notes, plans and audits; the page list is wiki/index.md
 ```
 
 ## Build & development commands
 
 ```bash
-make build              # Compile to ./bin/papyrwm
+make build              # Compile to ./bin/papyrwm (default target: make all)
 make mock               # Compile test mock client to ./bin/papyr-mock
 make run                # Run on DISPLAY=:1
 make run-debug          # Run on DISPLAY=:1 with debug log
@@ -224,8 +235,8 @@ make dev-debug          # Build + Xephyr + run in debug mode
 make clean              # Remove bin/
 
 # Testing & quality
-make test               # Unit tests (no X needed)
-make race               # Run tests with Go data race detector
+make test               # Unit tests with -race (no X needed; -race needs gcc/cgo)
+make race               # Same command as make test
 make lint               # Run golangci-lint v2 using Docker test image
 make verify             # Verify go.mod integrity
 make coverage           # Unit test coverage report
@@ -242,7 +253,7 @@ make cover-integration  # Combined unit + integration coverage
 make docker-build       # Build novnc, vnc, and test Docker images
 make docker-run         # Run browser desktop (http://127.0.0.1:6080/vnc.html)
 make docker-run-vnc     # Run plain VNC desktop (127.0.0.1:5900)
-make docker-test        # Run test suite inside Docker test container
+make docker-test        # Unit + integration tests and lint in the Docker test image
 
 # Install (requires root/sudo for /usr/local/bin, /usr/share/xsessions and /usr/local/share/doc/papyrwm)
 sudo make install       # Install to /usr/local/bin (papyrwm + papyrwm-ctl) + XSession .desktop + license notices
@@ -256,29 +267,29 @@ sudo make uninstall     # Remove installation
 
 1. Add the key string to `ConfigKeys` in `internal/wm/config.go`
 2. Add a default in `DefaultConfig()` in `internal/wm/config.go`
-3. Register the binding in `registerBindings()` (`internal/wm/config_reload.go`)
-4. Update the keybinding table in `README.md`
+3. Add an entry to the `keys` table in `registerBindings()` (`internal/wm/config_reload.go`). Mouse bindings use the `mouse` table there. `keys.theme_picker` is registered separately, above the table.
+4. Update the keybinding table in `README.md` and `wiki/keyboard-mappings.md`
 
 ### Adding a new width ratio
 
-1. Add the ratio to the `widthRatios` slice in `internal/wm/layout.go`
+1. Add the ratio to `defaultWidthRatios` in `internal/wm/layout.go`. Keep `defaultWidthRatioIdx` on the 50% entry. `DefaultConfig()` copies this list; `widthRatios()` returns `Cfg.WidthRatios`, or this list if the config has none.
 2. Update `wiki/cyclic-width.md` with the new preset
 3. Add a test in `TestCycleWidth` verifying the new position
 
 ### Adding a new IPC command
 
-1. Add the command to the `switch` in `internal/wm/ipc.go`'s `dispatch()` method (read-only) or `internal/wm/main.go`'s `handleIPCCommand()` (mutating)
-2. For read-only commands: add a handler method on `IPCServer`, read from `wm.ipcSnap.Load()`, marshal JSON response
-3. For mutating commands: pack the command and request ID into `PAPYRWM_IPC_COMMAND` via `postIPCCommand()` — the main event loop executes it safely and returns results
-4. Add the command to `papyrwm-ctl`'s help text and case statement
-5. Add a test in `internal/wm/ipc_test.go` (or `internal/wm/main_test.go` for event-loop commands)
+1. Add the command name to the `case` lists in `dispatch()` (`internal/wm/ipc.go`). A read-only command gets its own `case`; a mutating command joins the `postIPCCommand()` `case`.
+2. Read-only: add a handler method on `IPCServer`, read `wm.ipcSnap.Load()`, return `marshalResp()`
+3. Mutating: also add a `case` in `handleIPCCommand()` (`internal/wm/main.go`). `postIPCCommand()` sends the name to the event loop in a `PAPYRWM_IPC_COMMAND` ClientMessage and waits up to 2 s for the result. Names longer than 16 bytes are truncated.
+4. Add the command to `papyrwm-ctl` (help text and `case` list) and to the IPC list in `README.md`
+5. Add a test in `internal/wm/ipc_test.go`. `handleIPCCommand()` has no direct test yet.
 
-### Adding a new config option (with hot-reload support)
+### Adding a new config option
 
 1. Add field to `Config` struct in `internal/wm/config.go`
 2. Set default in `DefaultConfig()`
-3. Add validation in `prepareConfig()` in `internal/wm/config_reload.go`
-4. Add re-application logic in `commitConfig()` (update `wm.Cfg.Xxx`, trigger side effects)
+3. Add validation in `parseConfig()` (startup and reload) and in `prepareConfig()` (`internal/wm/config_reload.go`; also the place to open resources such as fonts)
+4. Add side effects in `commitConfig()` (it already replaces `wm.Cfg`); otherwise read `wm.Cfg` where the option is used
 5. If the option affects keybindings, add it to `ConfigKeys` and to the tables in `registerBindings()`
 6. Document in `README.md`
 
@@ -306,9 +317,9 @@ for range tw.C {
 
 ### Adding a new layout mode
 
-1. Modify `windowStripWidth()`, `ribbonX()`, and related geometry helpers in `internal/wm/layout.go`
+1. Modify `windowStripWidth()`, `ribbonX()`, `cameraTarget()` and related geometry helpers in `internal/wm/layout.go`
 2. These are pure math — add tests in `internal/wm/main_test.go` first
-3. Update `Relayout()` if window geometry changes
+3. Update `applyGeometry()` if window geometry changes
 
 ### Adding a theme
 
@@ -355,18 +366,11 @@ substitution happens when drawing. Theme choice never rewrites toolkit settings.
 2. Each byte is one row of 8 pixels (MSB left, 1 = foreground colour)
 3. The pattern tiles across all 4 frame border strips
 
-### Adding a new config option
-
-1. Add field to `Config` struct
-2. Set default in `DefaultConfig()`
-3. Read from `cfg` in the relevant function
-4. Document in README.md
-
 ## Testing philosophy
 
-- **Pure functions** (config, layout math, navigation logic) → 100% unit tested
+- **Pure functions** (config, layout math, navigation logic) → unit tested; run `make coverage` for current numbers
 - **X-dependent code** (Relayout, SaveSession, setupRootBackground) → Xvfb integration tests
-- **Event loop** (main) → integration-tested in Xvfb, plus manual checks via `make dev`
+- **Event loop** (`Run`) → no test runs it. Tests call the functions it dispatches to (`manageWindow`, `Relayout`, `pressFrame`); the inline root handlers in `Run` (MapRequest, ConfigureRequest, ClientMessage, RandR) are checked manually via `make dev`
 - **Animation** → unit tested in `anim/` package, visually verified in Xephyr / Docker
 - **Visual & test clients** → [`papyr-mock`](wiki/docker.md#test-windows-papyr-mock) for distinguishable windows and `assertRibbonOrder` for geometric & color verification
 
@@ -417,7 +421,7 @@ Reuse the existing single source instead of copying:
   `defaultThemeName` in `theme.go`. Never use raw `"win31"` etc. in Go code.
 - Config paths: `userConfigDir()` (no mkdir), `configDir()` (mkdir).
 - Keys and mouse bindings: add entries to the tables in `registerBindings()`.
-- Root ClientMessages: add a `case` to the single dispatcher in `main.go`.
+- Root ClientMessages: add a `case` to the single dispatcher in `Run()` (`internal/wm/main.go`).
 - Window teardown: `unmanage(win)`.
 - Integration setup: `startMockDesktop(t, cfg)` (Xvfb + WM + background),
   `newIntegrationWM[With]`, screen size `xvfbWidth`/`xvfbHeight`.
@@ -432,7 +436,8 @@ Reuse the existing single source instead of copying:
 ### Running tests without X
 
 ```bash
-make test          # All unit tests pass without an X server
+make test          # Unit tests with -race: no X server, but -race needs gcc/cgo
+go test ./...      # Same tests without the race detector or cgo
 ```
 
 ### Running integration tests

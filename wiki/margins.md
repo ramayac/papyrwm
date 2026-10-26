@@ -5,7 +5,7 @@ type: concept
 lifecycle: current
 description: "Gap, fallback border width and theme frame extents."
 created: "2026-08-02"
-updated: "2026-10-23"
+updated: "2026-10-26"
 tags: [layout, themes]
 sources:
   - file: internal/wm/layout.go
@@ -30,19 +30,23 @@ PapyrWM separates **gap**, fallback X11 **border width**, and theme-owned
   Frames have no X border, so it does not affect framed geometry. It is
   **not** the retro frame thickness.
 - Theme extents determine visible decoration thickness and client offset.
-  Default `win31`: left/right 4px, top/bottom `titlebar_height + 4px`.
-  Explicit `papyr`: 8px on each side.
+  Default `win31`: left/right 4px, top `titlebar_height + 4px`, bottom
+  `titlebar_height + 4px` (4px if no control sits in a bottom zone).
+  `windowmaker`: left/right 1px, top `titlebar_height + 2px`, bottom an 8px
+  resize bar (`titlebar_height + 2px` if a control sits in a bottom zone).
+  Explicit `papyr`: 8px on each side. `dark-plus` uses the `win31` style, so it
+  has the `win31` extents.
 
 ## Geometry
 
 For ordinary frames (before minimum/maximum dimension guards):
 
 ```text
-clientWidth = screenWidth * ratio - 2 * gap
-outerWidth  = clientWidth + leftExtent + rightExtent
-stripWidth  = outerWidth + gap
+clientWidth      = screenWidth * ratio - 2 * gap
+outerWidth       = clientWidth + leftExtent + rightExtent
+windowStripWidth = outerWidth + gap
 clientHeight = screenHeight - 2 * gap - topExtent - bottomExtent
-outerHeight = clientHeight + topExtent + bottomExtent   # = screenHeight - 2 * gap
+outerHeight  = clientHeight + topExtent + bottomExtent   # = screenHeight - 2 * gap
 screenX = gap + cumulativePreviousStripWidths - cameraX
 screenY = gap
 ```
@@ -74,11 +78,14 @@ At 1280x720, gap=16, border_width=3 and the 50% ratio:
 | Theme | Client width | Outer width | Client height | Outer height |
 |---|---|---|---|---|
 | Default `win31` (22px caption) | 608 | 616 | 636 | 688 |
+| `windowmaker` (20px caption) | 608 | 610 | 658 | 688 |
 | Explicit `papyr` | 608 | 624 | 672 | 688 |
 | Unframed fallback | 608 | 614 | 682 | 688 |
 
 Collapsed frames do not use a ratio: `win31` outer width is
-`2 * titlebar_height + 8` (52px by default), while `papyr` retains 32px.
+`2 * titlebar_height + 8` (52px by default), `windowmaker` is
+`4 + 4 * (titlebar_height - 2)` (76px by default, with four controls in the
+title bar), while `papyr` retains 32px.
 All controls remain available and client/title are hidden. Padding is not
 added a second time to collapsed outer widths.
 

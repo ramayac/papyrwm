@@ -65,6 +65,16 @@
   minimized-client mapping transitions. Added managed-frame and 32-bit rendering
   tests. See [the delivery report](wiki/retro-ui-plan.md).
 - In-flight audit execution and wave tracking: [`wiki/docker_audit_plan.md`](wiki/docker_audit_plan.md).
+- **Graceful shutdown on SIGINT/SIGTERM:** both signals now post the same
+  `quit` as `papyrwm-ctl quit` to the event loop (session saved, windows asked
+  to close, 2 s grace period). In Docker, `docker/entrypoint.sh` traps INT,
+  TERM and HUP, sends SIGTERM to PapyrWM, stops x11vnc, websockify and Xvfb,
+  and exits with PapyrWM's status (128 plus the signal number if the signal
+  arrives first, for example 143 for TERM).
+- **Fixed a jump at the end of a camera pan.** The animation target was `gap/2`
+  px (8 px by default) off the static layout. One `cameraTarget` formula now
+  serves both. Removed the dead global `WinWidth` state. See
+  [`wiki/audit001.md`](wiki/audit001.md).
 - Removed deprecated `toggle_wider` key alias; use `cycle_width` (`Mod4-w`) for width cycling.
 - Bumped toolchain references to Go 1.27 (`go.mod`, CI, Docker build image, docs).
 

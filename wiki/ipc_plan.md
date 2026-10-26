@@ -5,7 +5,7 @@ type: concept
 lifecycle: current
 description: "Unix-socket IPC and papyrwm-ctl commands (implemented v1)."
 created: "2026-08-08"
-updated: "2026-10-16"
+updated: "2026-10-26"
 tags: [ipc, papyrwm-ctl]
 ---
 # IPC / Control Socket Plan
@@ -82,7 +82,7 @@ Examples:
 ### Architecture
 
 ```go
-// ipc.go
+// internal/wm/ipc.go
 
 type IPCServer struct {
     listener net.Listener
@@ -90,60 +90,37 @@ type IPCServer struct {
     quitting atomic.Bool
 }
 
-func (s *IPCServer) Start(socketPath string) error {
-    os.Remove(socketPath) // clean up stale socket from previous session
-    listener, err := net.Listen("unix", socketPath)
-    if err != nil {
-        return fmt.Errorf("ipc: listen: %w", err)
-    }
-    if err := os.Chmod(socketPath, 0600); err != nil {
-        return fmt.Errorf("ipc: chmod: %w", err)
-    }
-    s.listener = listener
-    go s.acceptLoop()
-    return nil
-}
+// StartIPC fails if a live instance already listens on socketPath.
+// Otherwise it removes a stale socket, listens, and sets mode 0600.
+func StartIPC(wm *PapyrWM, socketPath string) (*IPCServer, error)
 
-func (s *IPCServer) Stop() {
-    s.quitting.Store(true)
-    if s.listener != nil {
-        s.listener.Close()
-    }
-}
+// Stop closes the listener and removes the socket file.
+func (s *IPCServer) Stop(socketPath string)
 
-func (s *IPCServer) acceptLoop() {
-    for {
-        conn, err := s.listener.Accept()
-        if err != nil {
-            if s.quitting.Load() {
-                return
-            }
-            continue
-        }
-        go s.handleConn(conn)
-    }
-}
+// acceptLoop spawns one handleConn goroutine per connection.
+// On Accept errors it backs off from 50 ms up to 1 s.
+func (s *IPCServer) acceptLoop()
 
-func (s *IPCServer) handleConn(conn net.Conn) {
-    defer conn.Close()
-    scanner := bufio.NewScanner(conn)
-    // Increase buffer for large list-windows responses.
-    scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-    for scanner.Scan() {
-        line := scanner.Bytes()
-        var req struct {
-            Command string          `json:"command"`
-            Args    json.RawMessage `json:"args,omitempty"`
-        }
-        if err := json.Unmarshal(line, &req); err != nil {
-            writeResponse(conn, false, "invalid JSON: "+err.Error(), nil)
-            continue
-        }
-        resp := s.wm.handleIPCCommand(req.Command, req.Args)
-        fmt.Fprintln(conn, resp)
+// handleConn reads newline-delimited JSON (1 MiB line limit)
+// and writes one response line per request.
+func (s *IPCServer) handleConn(conn net.Conn)
+
+// dispatch parses {"command": ...} and routes it.
+func (s *IPCServer) dispatch(raw []byte) string {
+    switch req.Command {
+    case "list-windows":  return s.handleListWindows()  // snapshot
+    case "get-focused":   return s.handleGetFocused()   // snapshot
+    case "focus-left", "focus-right", "cycle-width", "close-window",
+        "quit", "reload", "save-session", "clear-session":
+        ok, errMsg := s.wm.postIPCCommand(req.Command) // event loop
+        return marshalResp(ok, errMsg, nil)
+    default:
+        return marshalResp(false, "unknown command: "+req.Command, nil)
     }
 }
 ```
+
+The request has no `args` field. Commands take no arguments.
 
 ### Thread safety model
 
@@ -172,9 +149,9 @@ exits non-zero when reply includes `"ok":false`.
 
 ### Session lifecycle
 
-- **Startup:** `main()` computes `ipcSocketPath()` from `DISPLAY` and starts
-  `IPCServer` on that per-display path.
-- **Shutdown:** `Quit()` stops IPC via `ipc.Stop(wm.ipcPath)` during teardown.
+- **Startup:** `Run()` computes `ipcSocketPath()` from `DISPLAY` and starts
+  `IPCServer` on that per-display path. A start failure only logs a warning.
+- **Shutdown:** `Quit()` calls `wm.ipcServer.Stop(ipcSocketPath())` during teardown.
 - **Crash recovery:** startup first dials the socket; if no listener answers,
   stale socket files are removed before binding.
 
@@ -183,18 +160,17 @@ exits non-zero when reply includes `"ok":false`.
 - Socket permissions: `0600` — only the owning user can connect.
 - No network binding — Unix socket only, never listens on TCP.
 - No authentication — same model as i3, sway, bspwm. If an attacker can write to your `~/.config`, you are already fully compromised (they could edit your `autostart` or `config.json`).
-- Commands are validated before dispatch — unknown commands return `{"ok":false,"error":"unknown command"}`.
+- Commands are validated before dispatch — unknown commands return `{"ok":false,"error":"unknown command: <cmd>"}`.
 - Mutating commands post to the event loop thread — no concurrent modification of `wm.Windows`.
 
 ### Files to create/modify
 
 | File | Change |
 |---|---|
-| `ipc.go` | New file — `IPCServer`, accept loop, read-only command handlers |
-| `ipc_test.go` | New file — socket creation, command roundtrip, read-only queries |
-| `main.go` | Start IPC server in `main()`, `handleIPCClientMessage()`, `PAPYRWM_IPC_COMMAND` atom |
-| `wm_lifecycle.go` | `Quit()` stops IPC server, removes socket |
-| `main_test.go` | IPC command tests (mocked socket, read-only) |
+| `internal/wm/ipc.go` | New file — `IPCServer`, accept loop, `dispatch()`, read-only command handlers, `postIPCCommand()` |
+| `internal/wm/ipc_test.go` | New file — socket per display, request/reply, invalid JSON, snapshot race test |
+| `internal/wm/main.go` | `Run()` starts the IPC server; `handleIPCCommand()` runs mutating commands; `PAPYRWM_IPC_COMMAND` atom |
+| `internal/wm/wm_lifecycle.go` | `Quit()` stops IPC server, removes socket |
 | `Makefile` | Install `papyrwm-ctl` alongside `papyrwm` |
 | `README.md` | IPC/client documentation |
 

@@ -5,13 +5,19 @@ type: concept
 lifecycle: current
 description: "Bugs found during development, their root causes and fixes."
 created: "2026-08-02"
-updated: "2026-10-17"
+updated: "2026-10-26"
 tags: [lessons, debugging]
 ---
 # Lessons Learned
 
 Bugs discovered, root causes, and fixes during PapyrWM development.
-Most recent first.
+Entries keep their numbers. #1 to #29 run from newest to oldest by date;
+#30 and later were appended in the order they were written.
+
+`**Files:**` lines name files in `internal/wm/`. Some code has since moved to
+`wm_animation.go` (animation, slide) and `wm_lifecycle.go` (close, quit, clear
+session); see the [repo map](prologue/repo-map.md).
+**Update:** notes mark text that no longer matches the code.
 
 > **Related:** [`fixplan.md`](fixplan.md) — planned fixes and enhancements · [`frame-decorations.md`](frame-decorations.md) — frame decoration design · [`colors.md`](colors.md) — colour parsing fix
 
@@ -38,7 +44,7 @@ Most recent first.
 | 15 | 2026-08-03 | Dialogs tiled as full columns | No `WM_TRANSIENT_FOR` check | `isTransient()` floats dialogs |
 | 16 | 2026-08-03 | ClientMessage not delivered | Sent with `EventMaskNoEvent` | Use `SubstructureRedirect` + synchronous initial relayout |
 | 17 | 2026-08-03 | Pointer freezing on mouse bindings | `sync=true` without `AllowEvents` call | `sync=false` on scroll/drag; `AllowReplayPointer` on click |
-| 18 | 2026-08-03 | Mocking process spawning in tests | Session restore executed live binaries | `Spawn` function hook on struct |
+| 18 | 2026-08-03 | Mocking process spawning in tests | Session restore executed live binaries | `Spawn` function hook on struct. Update: now the `Executor` interface (`wm_spawn.go`) |
 | 19 | 2026-08-02 | Frozen pointer: can't click buttons | Synchronous pointer grabs without replay/allow events | Use async handlers where possible; use `AllowReplayPointer` when sync grab is required |
 | 20 | 2026-08-02 | Input freeze from minimap | Timer goroutine data race on `wm.Windows` | Removed minimap |
 | 21 | 2026-08-02 | Scroll breaks WM from GC leak | N GCs/frame, never freed | Cached GCs (then minimap removed) |
@@ -50,6 +56,13 @@ Most recent first.
 | 27 | 2026-08-02 | EOF spam on X death | No connection-dead guard for goroutines | `xDead atomic.Bool` |
 | 28 | 2026-08-02 | Build fails (undefined atoms) | Atoms not pre-defined in xgb | `internAtom()` at startup |
 | 29 | 2026-08-02 | Config partial override breaks new keys | New keys missing defaults in existing configs | Additive config: `json.Unmarshal` on top of `DefaultConfig()` |
+| 30 | 2026-10-16 | Nil `Exec` interface panic at startup | `PapyrWM` struct literal in `main()` left `Exec` unset | `newWM()` constructor wires `OSExecutor{}` |
+| 31 | 2026-10-16 | Client windows destroyed when the WM crashes | Reparented clients not in the X11 save-set | `ChangeSaveSet` insert before reparent, delete on destroy |
+| 32 | 2026-10-16 | 32-bit (ARGB) clients not framed (`BadMatch`) | Depth-32 frame under a depth-24 root lacked `CwBorderPixel` | Pass `CwBorderPixel` and check the `CreateWindow` error |
+| 33 | 2026-10-16 | `concurrent map read and map write` from IPC queries | IPC goroutines took `stateMu.RLock()`; event loop never took the write lock | Removed `stateMu`; lock-free `ipcSnapshot` via `atomic.Pointer` |
+| 34 | 2026-10-17 | `BadPixmap` in `ChangeGC` after theme reload | Stipple GC values supplied out of mask-bit order | Order: background, fill style, stipple; clear the bitmap first |
+| 35 | 2026-10-17 | Theme geometry must include fullscreen and mapping state | Drawing, hit-testing, client geometry and ConfigureNotify need one source of extents; repeated collapsed layouts miscounted unmap suppression | Shared extents; zero `_NET_FRAME_EXTENTS` in fullscreen; track client mapping; prepare fonts before theme commit |
+| 36 | 2026-10-17 | Copy-pasted tables drift silently | Mock colour table duplicated; indigo and violet added to one copy | Single sources (`internal/mockcolors`, style constants, binding tables); checks fail on a miss |
 
 ---
 
@@ -87,7 +100,9 @@ raw `[]byte` reply. Always respect `reply.Format` and decode with
 proper stride. Never `range` over raw atom property bytes — the byte
 and the atom are not the same thing.
 
-**Files:** `main.go`
+**Update:** `sendDeleteWindow` is now in `wm_lifecycle.go`. The stride check is the pure function `hasProtocolAtom`, covered by `wm_lifecycle_test.go`.
+
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -111,7 +126,7 @@ associated index tracking.
 manage frame lifecycle, don't duplicate the cleanup in helper functions
 that the handlers call.
 
-**Files:** `main.go`
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -133,7 +148,7 @@ methods that find the window's index, swap it with its neighbor, update
 not just pan the view. Semantics matter — the button icons (arrows) suggest
 movement of the window itself, not the camera.
 
-**Files:** `frame.go`, `main.go`
+**Files:** `internal/wm/frame.go`, `internal/wm/main.go`
 
 ---
 
@@ -158,7 +173,9 @@ snapshot any mutable state (camera offset, animation values) once before the
 loop. Don't re-query it per-item — the answer may change mid-loop from a
 concurrent goroutine.
 
-**Files:** `layout.go`
+**Update:** `findWindowIndexAt` now tests the outer frame width (`windowOuterWidth`). The `buttonSize × 2` hit area is gone.
+
+**Files:** `internal/wm/layout.go`
 
 ---
 
@@ -186,7 +203,9 @@ consistent. Always explicitly fill the background you want. Implicit
 dependencies on X11 window attributes create fragile, timing-sensitive
 visuals.
 
-**Files:** `frame.go`
+**Update:** `drawCheckerboard()` now makes one opaque stipple fill, with `bg` set as the GC background (see lessons 6 and 34).
+
+**Files:** `internal/wm/frame.go`
 
 ---
 
@@ -214,7 +233,7 @@ matching depths. For cross-depth drawing, use X11 primitives
 (`PolyFillRectangle`, `PolySegment`, `PolyLine`) directly on the window.
 No pixmaps, no GC manipulation, no depth worries.
 
-**Files:** `frame.go`
+**Files:** `internal/wm/frame.go`
 
 ---
 
@@ -241,7 +260,7 @@ This ensures colours render opaque on both 24-bit and 32-bit visuals.
 alpha channels. 24-bit hex colours silently become transparent on 32-bit
 visuals if the alpha byte isn't explicitly set.
 
-**Files:** `config.go`
+**Files:** `internal/wm/config.go`
 
 ---
 
@@ -276,7 +295,9 @@ xevent.ButtonPressFun(func(...) {
 and visually cleaner than sub-windows for small UI elements. One window
 per frame is the right architecture.
 
-**Files:** `frame.go`
+**Update:** the fixed corner checks above are gone. Hit testing uses the shared theme layout (`frameHit`, see lesson 35).
+
+**Files:** `internal/wm/frame.go`
 
 ---
 
@@ -294,7 +315,9 @@ per frame is the right architecture.
 
 **Lesson:** In X11/xgbutil, `UnmapNotify` and `DestroyNotify` callbacks must be attached to the specific child window generating the event, not the root window, even if the root window is listening to substructure events.
 
-**Files:** `main.go`
+**Update:** `eventHooksAttached` was removed. `manageWindow` (`main.go`) now attaches the `UnmapNotify` and `DestroyNotify` hooks.
+
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -312,7 +335,7 @@ per frame is the right architecture.
 
 **Lesson:** Window state consists of more than just the binary executed. Ephemeral window-manager state (like custom tiled widths or ratios) must be properly serialized and then asynchronously re-associated using X11 window properties (like `WM_CLASS`) when the apps re-map themselves.
 
-**Files:** `session.go`, `main.go`, `main_test.go`
+**Files:** `internal/wm/session.go`, `internal/wm/main.go`, `internal/wm/main_test.go`
 
 ---
 
@@ -326,7 +349,7 @@ per frame is the right architecture.
 
 **Lesson:** Never call a lock-acquiring method from a block of code where that same lock is already held. Implement a `Locked` or unexported helper suffix pattern for internal locking safety.
 
-**Files:** `layout.go`, `main.go`
+**Files:** `internal/wm/layout.go`, `internal/wm/main.go`
 
 ---
 
@@ -340,7 +363,7 @@ per frame is the right architecture.
 
 **Lesson:** Keep layout state mutations and X11 interactions bound sequentially to a single main thread. Use ClientMessages to signal background events safely.
 
-**Files:** `main.go`
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -354,7 +377,7 @@ per frame is the right architecture.
 
 **Lesson:** Never make synchronous blocking X11 roundtrips (like `.Reply()`) inside high-frequency animation tick loops. Rely on event notifications for tracking, and let errors fall through to asynchronous handlers.
 
-**Files:** `layout.go`, `main.go`
+**Files:** `internal/wm/layout.go`, `internal/wm/main.go`
 
 ---
 
@@ -368,7 +391,7 @@ per frame is the right architecture.
 
 **Lesson:** Strict protocol compliance (ICCCM/EWMH) is required for interoperability with multi-platform desktop runtimes (Java/Wine).
 
-**Files:** `main.go`, `layout.go`
+**Files:** `internal/wm/main.go`, `internal/wm/layout.go`
 
 ---
 
@@ -382,7 +405,9 @@ per frame is the right architecture.
 
 **Lesson:** Modern apps utilize standard transient hints to designate secondary dialogs. Tile only top-level primary workspace clients.
 
-**Files:** `main.go`
+**Update:** transient windows are only mapped (and the theme picker is raised). The WM does not move or centre them.
+
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -398,7 +423,7 @@ per frame is the right architecture.
 
 **Lesson:** In X11, sending an event to the root window with `EventMaskNoEvent` will not deliver it to listeners. Always specify an event mask that your target client (in this case, our window manager) has explicitly selected on that window.
 
-**Files:** `main.go`
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -414,7 +439,7 @@ per frame is the right architecture.
 
 **Lesson:** Never use `sync=true` on passive mouse handlers unless you explicitly call `xproto.AllowEvents(AllowReplayPointer)` or `xproto.AllowEvents(AllowAsyncPointer)` inside the handler. Otherwise, the X server pointer queue remains frozen, causing windows to lock up.
 
-**Files:** `main.go`
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -426,7 +451,7 @@ per frame is the right architecture.
 
 **Lesson:** Never let tests invoke external host environment binaries unless testing actual launch integration. Always mock side-effect operations like file executions.
 
-**Files:** `wm_spawn.go`, `main.go`, `session.go`, `main_integration_test.go`
+**Files:** `internal/wm/wm_spawn.go`, `internal/wm/main.go`, `internal/wm/session.go`, `internal/wm/main_integration_test.go`
 
 ---
 
@@ -471,7 +496,7 @@ xproto.AllowEvents(X.Conn(), xproto.AllowReplayPointer, 0)
 **Lesson:** Treat `sync=true` as an advanced tool: only use it when you also
 handle replay/allow-events explicitly. Otherwise prefer `sync=false`.
 
-**Files:** `main.go`
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -498,7 +523,7 @@ event loop could exhaust X server resources or generate unexpected events.
   a channel instead
 - GCs must be created once at startup, not lazily
 
-**Files:** `layout.go`, `main.go`, `config.go`
+**Files:** `internal/wm/layout.go`, `internal/wm/main.go`, `internal/wm/config.go`
 
 ---
 
@@ -519,7 +544,7 @@ reused forever. Removed later when minimap was deleted entirely.
 **Lesson:** Always `FreeGC` or cache. One-shot X resources in animation
 loops will exhaust the server.
 
-**Files:** `layout.go`
+**Files:** `internal/wm/layout.go`
 
 ---
 
@@ -557,7 +582,9 @@ func (wm *PapyrWM) windowExists(winID xproto.Window) bool {
 **Lesson:** Never assume a window ID is still valid. X11 is asynchronous — a
 window can be destroyed between MapRequest and your next X call.
 
-**Files:** `layout.go`
+**Update:** `windowExists()` was removed in lesson 13. The async error handler replaced it.
+
+**Files:** `internal/wm/layout.go`
 
 ---
 
@@ -590,7 +617,9 @@ mousebind.ButtonReleaseFun(func(...) {
 X11 grabs are modal — the modifier combo must match exactly on both press
 and release.
 
-**Files:** `main.go`
+**Update:** the safety net is now a plain `xevent.ButtonReleaseFun` on the root window (`main.go`) that clears `IsDragging`, not a `mousebind` handler.
+
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -620,7 +649,7 @@ if wm.isOverrideRedirect(e.Window) {
 **Lesson:** Not all windows are regular application windows. Override-redirect
 windows (dmenu, rofi, tooltips, popups) must be mapped but not managed.
 
-**Files:** `main.go`
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -641,7 +670,9 @@ process from another terminal. No way to clear all windows and start fresh.
 WM_DELETE_WINDOW requires interning `WM_PROTOCOLS` and `WM_DELETE_WINDOW`
 atoms at startup and checking each window's supported protocols.
 
-**Files:** `main.go`, `config.go`
+**Update:** `Quit()` no longer calls `os.Exit(0)`. It saves the session, sends `WM_DELETE_WINDOW` to all windows, then closes the X connection (after a 2 s grace period if windows remain; `wm_lifecycle.go`).
+
+**Files:** `internal/wm/main.go`, `internal/wm/config.go`
 
 ---
 
@@ -666,7 +697,9 @@ mousebind.ButtonPressFun(func(...) {
 }).Connect(X, root.Id, "1", false, true)
 ```
 
-**Files:** `main.go`
+**Update:** click-to-focus is now a synchronous grab that calls `AllowReplayPointer` (lessons 17 and 19). The snippet above is the first version.
+
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -695,7 +728,9 @@ log.Println("X connection closed — shutting down.")
 make X calls. `atomic.Bool` is the right choice — it's lock-free and
 visible across goroutines.
 
-**Files:** `main.go`, `layout.go`
+**Update:** `drawMinimap()` and the minimap timer were removed (lessons 20 and 21).
+
+**Files:** `internal/wm/main.go`, `internal/wm/layout.go`
 
 ---
 
@@ -721,7 +756,7 @@ func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
 **Lesson:** Always check whether X11 atoms need to be interned. xgb only
 pre-defines a small set of built-in atoms. ICCCM/EWMH atoms must be interned.
 
-**Files:** `main.go`
+**Files:** `internal/wm/main.go`
 
 ---
 
@@ -739,7 +774,9 @@ No migration needed — old configs work with new PapyrWM builds.
 with safe zero-value defaults. Use `json.Unmarshal` on top of `DefaultConfig()`
 to fill in missing fields.
 
-**Files:** `config.go`
+**Update:** `minimap_duration_ms` was removed with the minimap (lessons 20 and 21).
+
+**Files:** `internal/wm/config.go`
 
 ---
 
@@ -753,7 +790,7 @@ to fill in missing fields.
 
 **Lesson:** Avoid struct literals in `main()` for types with interface fields. Constructors ensure production defaults are consistently wired.
 
-**Files:** `main.go`, `crash_test.go`
+**Files:** `internal/wm/main.go`, `internal/wm/crash_test.go`
 
 ---
 
@@ -767,7 +804,7 @@ to fill in missing fields.
 
 **Lesson:** Every reparenting window manager must register client windows in the X11 save-set immediately before reparenting them into decoration frames.
 
-**Files:** `frame.go`, `crash_integration_test.go`
+**Files:** `internal/wm/frame.go`, `internal/wm/crash_integration_test.go`
 
 ---
 
@@ -781,7 +818,7 @@ to fill in missing fields.
 
 **Lesson:** In X11, creating windows whose depth differs from their parent requires explicitly supplying `CwBorderPixel` and matching colormaps to avoid protocol `BadMatch` errors.
 
-**Files:** `frame.go`, `crash_integration_test.go`
+**Files:** `internal/wm/frame.go`, `internal/wm/crash_integration_test.go`
 
 ---
 
@@ -795,7 +832,7 @@ to fill in missing fields.
 
 **Lesson:** Avoid shared read-write mutexes between an asynchronous event loop and background server goroutines. Immutable snapshots published via atomic pointers provide safe, lock-free queries.
 
-**Files:** `ipc.go`, `main.go`, `layout.go`, `ipc_test.go`
+**Files:** `internal/wm/ipc.go`, `internal/wm/main.go`, `internal/wm/layout.go`, `internal/wm/ipc_test.go`
 
 
 

@@ -5,7 +5,7 @@ type: concept
 lifecycle: current
 description: "Docker desktop (noVNC/VNC) and test images for developing PapyrWM on non-Linux hosts."
 created: "2026-10-16"
-updated: "2026-10-17"
+updated: "2026-10-26"
 tags: [docker, testing]
 sources:
   - file: Dockerfile
@@ -38,7 +38,7 @@ Never bind these ports to `0.0.0.0` on untrusted networks.
 # Build all images (novnc, vnc, test)
 make docker-build
 
-# Run browser desktop (open http://127.0.0.1:6080/vnc.html)
+# Run browser desktop (open http://127.0.0.1:6080/vnc.html; also publishes VNC on 5900)
 make docker-run
 
 # Run plain VNC desktop (open vnc://127.0.0.1:5900)
@@ -56,10 +56,18 @@ make lint
 - **User**: `papyr` (non-root, UID 1000, `HOME=/home/papyr`)
 - **Config**: Seeded at `~/.config/papyrwm/config.json` with `terminals: ["xterm"]` and `runners: ["dmenu_run"]`
 - **Autostart**: Seeded with three mock windows (`red`, `green`, `blue`)
-- **Display**: Virtual X server running at `1280x720x24`
+- **Display**: Xvfb on `:0`, size from the `GEOMETRY` environment variable
+  (`WxHxDEPTH`, default `1280x720x24`). It is the only variable the entrypoint
+  reads. Example: `docker run --rm -it -e GEOMETRY=1920x1080x24 -p 127.0.0.1:6080:6080 papyrwm:novnc`
 - **Cursor**: Standard `left_ptr` cursor initialized via `xsetroot`
 - **Fonts**: The core `fixed` font comes from the X server; the image installs it with `font-misc-misc`. Opt-in TrueType uses the Go Regular face compiled into the binary, so it needs no extra font package and its captures do not depend on system fonts
-- **Shutdown**: Entrypoint traps `INT`/`TERM`/`HUP`, requests PapyrWM shutdown, and cleans up Xvfb/VNC/noVNC child processes
+- **Shutdown**: The entrypoint traps `INT`/`TERM`/`HUP`. The handler sends
+  `SIGTERM` to PapyrWM (a graceful quit: session saved, windows asked to close,
+  2 s grace period) and at once stops x11vnc, websockify and Xvfb. The script
+  exits with PapyrWM's status, or 143 after a trapped signal if that status is 0.
+  Known limitation: Xvfb stops before PapyrWM finishes, so the WM can lose its X
+  connection during the grace period. See
+  [audit001 B5](audit001.md#b5--dev-loop-makefile-docker-ci-lint).
 
 ## Test Windows (`papyr-mock`)
 

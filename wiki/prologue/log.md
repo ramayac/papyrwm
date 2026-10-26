@@ -22,6 +22,14 @@ Append-only timeline of wiki maintenance activity.
   original-plan scope), [dependencies](../dependencies.md) and the index.
 - Refreshed the Audit 2 line references and added the new duplication in
   [audit001](../audit001.md).
+- Moved every page to the `wiki-engine` 1.2 front matter (`lifecycle` replaces
+  `status`; `sources:` on current pages), rewrote [schema](schema.md) to point at
+  `wiki-engine schema`, and replaced commands that no longer exist in the
+  [workflow pages](../operations/ingest.md). `wiki-engine lint` went from 161
+  errors to exit 0.
+- Fixed older drift in AGENTS, README, CHANGELOG and the IPC, margins, cyclic-width,
+  lessons, repo-map, config/session and docker pages (see
+  [audit001](../audit001.md#b6--docs-drift)).
 
 ## [2026-10-23] feature | implement opt-in TrueType text
 

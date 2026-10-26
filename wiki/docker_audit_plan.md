@@ -5,7 +5,7 @@ type: concept
 lifecycle: current
 description: "Docker desktop images and audit fixes; execution source of truth for audit work."
 created: "2026-10-16"
-updated: "2026-10-17"
+updated: "2026-10-26"
 tags: [docker, audit, plan]
 sources:
   - file: Dockerfile
@@ -63,14 +63,14 @@ Phase 3.
 
 **Wave 4**
 - [x] WP-H focus / EWMH / layout — [x] #23 · [x] #24 · [x] #25 · [x] #26 · [x] #41 · [x] #42 · [x] #43 · [x] pinned tests rewritten · [x] tests · [x] docs
-- [ ] Gate 4 — [x] tests current · [x] docs current · [ ] coverage ≥ 60 % · [x] pushed
+- [x] Gate 4 — [x] tests current · [x] docs current · [x] coverage ≥ 60 % (`internal/wm` 69.3 % with unit + Xvfb integration, measured 2026-10-22 via `go test -tags=integration -coverprofile`) · [x] pushed
 
 **Wave 5**
 - [x] WP-I docs sweep — every Phase 3 row I item done
 - [ ] Final verification (section below) passed
 - [ ] User checked the noVNC desktop manually
 - [x] update documentation wiki pages to reflect changes in Waves 5
-- [ ] PR #1 marked ready for review
+- [x] PR #1 marked ready for review (PR #1 merged 2026-10-17)
 
 **Wave 5.1**
 - [x] automated config-matrix integration tests (`make test-matrix`)
@@ -80,18 +80,20 @@ Phase 3.
 - [x] extra ribbon scenarios: 4-window smallest width, 4-window largest width, 7-color rainbow reorder from shuffled start
 - [x] full-ribbon panorama screenshot capability for “whole papyr length” capture
 
+Post-merge follow-up work is tracked in [audit001.md](audit001.md) (Audit 2).
+
 ---
 
 ## Phase 0 — Docker images (first, used to verify everything else)
 
 New files:
 - `Dockerfile` — multi-stage.
-  - `build` stage: `golang:1.26-alpine`, `CGO_ENABLED=0 go build -ldflags "-X main.Version=…"` (reuse ldflags from `Makefile` `build:` target).
+  - `build` stage: `golang:1.27-alpine`, `CGO_ENABLED=0 go build -ldflags "-X main.Version=…"` (reuse ldflags from `Makefile` `build:` target).
   - `vnc` target: `alpine:3.20` + `xvfb x11vnc xterm dmenu font-misc-misc xsetroot xprop xwininfo xrandr`, copy `papyrwm`, `papyr-mock`, `papyrwm-ctl`. Exposes 5900.
   - `test` target: build stage + `xvfb xterm font-misc-misc xprop xrandr` + pinned golangci-lint v2 (#45); runs unit + integration tests + lint. `make docker-test` uses it.
   - `novnc` target (last stage = default): `FROM vnc` + `novnc websockify`. Exposes 6080.
   - Non-root user `papyr`; `HOME=/home/papyr`; seed `~/.config/papyrwm/config.json` with `terminals: ["xterm"]`, `runners: ["dmenu_run"]`.
-- `docker/entrypoint.sh` — start `Xvfb :0 -screen 0 ${GEOMETRY:-1280x720x24}`, wait for socket, start `papyrwm --debug &`, `xsetroot -cursor_name left_ptr` (#47), start `x11vnc -display :0 -forever -shared -nopw -rfbport 5900` (no `-localhost`: Docker port publishing reaches the container's network interface, so `-localhost` would make 5900 unreachable; protection is the host-side `127.0.0.1:` bind), and in novnc mode `websockify --web /usr/share/novnc 6080 localhost:5900`. Exit when `papyrwm` exits (busybox `sh` has no `wait -n`: poll `kill -0 $WM_PID`).
+- `docker/entrypoint.sh` — start `Xvfb :0 -screen 0 ${GEOMETRY:-1280x720x24}`, wait for socket, start `papyrwm --debug &`, `xsetroot -cursor_name left_ptr` (#47), start `x11vnc -display :0 -forever -shared -nopw -rfbport 5900` (no `-localhost`: Docker port publishing reaches the container's network interface, so `-localhost` would make 5900 unreachable; protection is the host-side `127.0.0.1:` bind), and in novnc mode `websockify --web /usr/share/novnc 6080 localhost:5900`. Exit when `papyrwm` exits (busybox `sh` has no `wait -n`; the script runs `wait "$WM_PID"` on the WM only).
 - `.dockerignore` — `bin/`, `.git/`, `wiki/`, coverage files.
 - `Makefile` targets: `docker-build` (both targets), `docker-run` (novnc, `-p 127.0.0.1:6080:6080`), `docker-run-vnc` (`-p 127.0.0.1:5900:5900`), `docker-test` (runs the `test` target with the repo mounted), `mock`; `install` also installs `papyrwm-ctl` (#47).
 - `wiki/docker.md` + one line in `README.md` and in the AGENTS.md file-structure section.
@@ -100,7 +102,7 @@ Security note for wiki: VNC has no password, so both ports bind to `127.0.0.1` o
 
 ### Phase 0b — Mock client `papyr-mock` (test windows you can identify at a glance)
 
-New file `cmd/papyr-mo../internal/wm/main.go` (~150 lines, uses only `jezek/xgb` + `xgbutil`, which are
+New file `cmd/papyr-mock/main.go` (~150 lines, uses only `jezek/xgb` + `xgbutil`, which are
 already dependencies — no new modules). It opens one window that:
 - fills with a solid colour, and draws its name in large text at the centre (core X font
   `fixed`, `ImageText8`; `font-misc-misc` is in the image), so order is obvious on screen;
@@ -122,7 +124,7 @@ Flags (each one drives a specific audit test):
 | `-no-take-focus` / `-input=false` | off | WM_TAKE_FOCUS / WM_HINTS handling (#23) |
 
 Palette helper: `-name` alone picks a colour from a built-in map (red, green, blue, yellow,
-magenta, cyan, orange, white), so `papyr-mock -name green` is enough.
+magenta, cyan, orange, white, indigo, violet), so `papyr-mock -name green` is enough.
 
 Wiring:
 - `Dockerfile` builds and copies `papyr-mock` next to `papyrwm`.

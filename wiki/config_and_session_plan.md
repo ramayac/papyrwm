@@ -5,7 +5,7 @@ type: concept
 lifecycle: wip
 description: "Config hot-reload and session reliability plan; Wave 2 delivered, Wave 3 pending."
 created: "2026-08-08"
-updated: "2026-10-16"
+updated: "2026-10-26"
 tags: [config, session, plan]
 ---
 
@@ -51,6 +51,9 @@ There is currently no `SIGHUP` reload path.
 | `mouse.*` | ✅ | Re-initialize mousebind and re-wire all bindings |
 | `terminals`, `runners` | ✅ | String lists — read on next keypress |
 | `workspaces` count | ⚠️ | Requires workspace array resize — defer to v1.1 |
+
+Update (2026-10-26): there is no `workspaces` setting. Workspaces are not
+implemented; see [workspaces_plan.md](workspaces_plan.md).
 
 #### Implementation
 
@@ -110,6 +113,15 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 }
 ```
 
+> **Update (2026-10-26):** the sketch above is the original design. Today
+> `applyConfig` in `config_reload.go` calls `prepareConfig` (validate, resolve
+> theme, open fonts) and then `commitConfig` (swap config, `setTheme`, clamp
+> ratio indices, `registerBindings()` if keys changed, relayout).
+> `reregisterKeybindings`, `WinWidth` and `computeWinWidth` no longer exist:
+> `registerBindings()` replaces the first, and `windowWidth(idx)` computes
+> widths on demand. Colours come from the resolved theme. A reload that fails
+> at JSON parse, validation or font preparation keeps the old config.
+
 #### Keybinding re-registration
 
 Implemented: key/mouse grab wiring is centralized in `registerBindings()`,
@@ -142,6 +154,12 @@ breaking a running session.
 | `ipc.go` | `reload` command dispatch |
 | `main_test.go` | Config reload tests (valid, invalid, keybinding change) |
 
+Update (2026-10-26): the code is in `internal/wm/`. `applyConfig`,
+`prepareConfig`, `commitConfig` and `registerBindings` are in
+`config_reload.go`. The IPC `reload` handler is `handleIPCCommand` in
+`main.go`. Reload tests are `TestThemeRejectedReloadPreservesState`
+(`theme_test.go`) and the config matrix tests, not `main_test.go`.
+
 ---
 
 ## Part 2: Session Restore Reliability (C4)
@@ -159,6 +177,14 @@ breaking a running session.
 3. **Duplicate class ambiguity.** Two windows with the same WM_CLASS
    (e.g., two `konsole` instances) can't be distinguished at map time.
 
+Update (2026-10-26): problems 1 and 2 are fixed, but not with the design
+below. `pendingRestoredWindows` is still a slice. `manageWindow` matches
+entries by case-insensitive WM_CLASS and keeps each entry's saved `Index`;
+`insertIndexForRestoredOrder` puts windows back in saved order. The saved
+focus (`restoreFocusIdx`) is applied once no pending entries remain
+(`restoreFocusApplied`), clamped to the window count. Problem 3 is as planned
+for v1: the first window of a class claims the entry.
+
 ### Implemented reliability fixes (2026-10-16)
 
 - Session writes are now atomic (`session.json.tmp` + `rename`) to prevent partial/truncated files on crash or power loss.
@@ -166,6 +192,13 @@ breaking a running session.
 - Invalid persisted `width_ratio_idx` values are sanitized during `LoadSession()` to avoid out-of-range panics during restore.
 
 ### Design
+
+Update (2026-10-26): items 1 to 4 below were **not** implemented as written.
+There is no `pendingRestore` map, `applyRestoredFocus()`, `restoreDeadline` or
+5 s timeout. If a saved app never maps, its entry stays pending and the
+restored focus is not applied. Session code is in `session.go` and
+`manageWindow` in `main.go` (`internal/wm/`); tests are in `session_test.go`
+and `main_test.go`.
 
 #### 1. Class-keyed pending map (fix #1 and #2)
 

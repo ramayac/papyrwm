@@ -101,11 +101,14 @@ duration rules at their current call sites.
 
 **Todo**
 
-- [ ] Add or confirm focused tests for shared defaults and validation.
-- [ ] Use one definition for the default width ratios.
-- [ ] Extract only the config rules that are genuinely the same.
-- [ ] Keep load-time and reload-time animation handling distinct.
-- [ ] Run config tests, `go test ./...`, and `go vet ./...`.
+- [x] Add or confirm focused tests for shared defaults and validation.
+- [x] Use one definition for the default width ratios.
+- [x] Extract only the config rules that are genuinely the same.
+- [x] Keep load-time and reload-time animation handling distinct.
+- [x] Run config tests, `go test ./...`, and `go vet ./...`.
+
+Leftover (2026-10-26): mouse defaults are still in two places; see
+[B0](#b0--sync-trackers).
 
 **Done when:** defaults and shared checks have one implementation, with
 existing load and reload behaviour unchanged.
@@ -134,10 +137,10 @@ current focus check does. Keep `sendDeleteWindow`'s `KillClient` fallback.
 
 **Todo**
 
-- [ ] Add focused coverage for supported and missing protocols.
-- [ ] Add one small helper that checks for a protocol atom.
-- [ ] Use it at the three call sites; decode only complete 32-bit values.
-- [ ] Run focused tests and Xvfb focus/close integration tests.
+- [x] Add focused coverage for supported and missing protocols.
+- [x] Add one small helper that checks for a protocol atom.
+- [x] Use it at the three call sites; decode only complete 32-bit values.
+- [x] Run focused tests and Xvfb focus/close integration tests.
 
 **Done when:** callers no longer repeat atom decoding, and focus and close
 behaviour stay unchanged.
@@ -166,12 +169,15 @@ period unless tests show it is not sufficient.
 
 **Todo**
 
-- [ ] Define how an OS termination request reaches the event loop safely.
-- [ ] Reuse the existing WM shutdown path and its bounded client grace period.
-- [ ] Trap container termination and stop child processes.
-- [ ] Preserve the WM/container exit status where practical.
+- [x] Define how an OS termination request reaches the event loop safely.
+- [x] Reuse the existing WM shutdown path and its bounded client grace period.
+- [x] Trap container termination and stop child processes.
+- [x] Preserve the WM/container exit status where practical.
 - [ ] Add focused shutdown tests and a container smoke check.
 - [ ] Run `go test ./...`, `go vet ./...`, and relevant Xvfb/container checks.
+
+Leftover (2026-10-26): no container smoke check exists, and `entrypoint.sh`
+stops X before the WM grace period ends; see [B0](#b0--sync-trackers).
 
 **Done when:** termination closes the WM predictably and the container does
 not leave its managed child processes running.
@@ -243,15 +249,15 @@ it is a one-line wrapper with one production caller.
 
 **Tasks:**
 
-- [ ] Add a test: after an animation ends, the camera equals `cameraX()` for
+- [x] Add a test: after an animation ends, the camera equals `cameraX()` for
       the same focus index.
-- [ ] Add `cameraTarget` and use it in `cameraXLocked` and `animateTo`.
-- [ ] Delete `WinWidth`, `computeWinWidth`, and `stripWidth`.
-- [ ] Update tests that set `wm.WinWidth`; remove setup lines that have no
+- [x] Add `cameraTarget` and use it in `cameraXLocked` and `animateTo`.
+- [x] Delete `WinWidth`, `computeWinWidth`, and `stripWidth`.
+- [x] Update tests that set `wm.WinWidth`; remove setup lines that have no
       effect.
-- [ ] Update the architecture list in [AGENTS.md](../AGENTS.md) and
+- [x] Update the architecture list in [AGENTS.md](../AGENTS.md) and
       [cyclic-width.md](cyclic-width.md) if they name removed helpers.
-- [ ] Run `go test ./...`, `go vet ./...`, and `make test-integration`.
+- [x] Run `go test ./...`, `go vet ./...`, and `make test-integration`.
 - [ ] Do a visual check in Xephyr: no jump at the end of a pan.
 
 **Done when:** one function calculates the camera position, and no field
@@ -284,11 +290,11 @@ that tells users to use `cycle_width`.
 
 **Tasks:**
 
-- [ ] Get maintainer approval for the key removal.
-- [ ] Delete the alias code and its test.
-- [ ] Update the README config example and the keyboard and width wiki pages.
-- [ ] Add a CHANGELOG entry.
-- [ ] Run `go test ./...` and `go vet ./...`.
+- [x] Get maintainer approval for the key removal.
+- [x] Delete the alias code and its test.
+- [x] Update the README config example and the keyboard and width wiki pages.
+- [x] Add a CHANGELOG entry.
+- [x] Run `go test ./...` and `go vet ./...`.
 
 **Done when:** one config key and one binding control width cycling.
 
@@ -314,10 +320,10 @@ Do not change code only to use new language features.
 
 **Tasks:**
 
-- [ ] Update `go.mod`, CI, Dockerfile, and docs in one commit.
-- [ ] Make sure that the golangci-lint version used by `make lint` supports
+- [x] Update `go.mod`, CI, Dockerfile, and docs in one commit.
+- [x] Make sure that the golangci-lint version used by `make lint` supports
       Go 1.27.
-- [ ] Run `go test ./...`, `go vet ./...`, `make lint`, and
+- [x] Run `go test ./...`, `go vet ./...`, `make lint`, and
       `make docker-test`.
 
 **Done when:** all version references say 1.27, and CI and the Docker build
@@ -347,12 +353,12 @@ These ideas were considered but do not justify extra code or abstraction now:
 
 Complete phases one at a time. Do not bundle them into one cleanup patch.
 
-- [ ] **A1 — Config defaults and checks**
-- [ ] **A2 — ICCCM protocol lookup**
+- [x] **A1 — Config defaults and checks**
+- [x] **A2 — ICCCM protocol lookup**
 - [ ] **A3 — Graceful shutdown**
-- [ ] **A4 — One camera formula and no dead width state**
-- [ ] **A5 — Remove the `toggle_wider` alias (optional)**
-- [ ] **A6 — Go 1.27 bump**
+- [x] **A4 — One camera formula and no dead width state**
+- [x] **A5 — Remove the `toggle_wider` alias (optional)**
+- [x] **A6 — Go 1.27 bump**
 
 For each phase:
 
@@ -386,7 +392,7 @@ shutdown without adding a layer.
 
 ## Audit 2 (2026-10-22) — split main.go, debug and test experience, docs drift
 
-**Status:** planned. Execution starts only when the maintainer says so.
+**Status:** B0 (trackers) and the docs drift against today's code are done (2026-10-26). B1–B5 are planned; code work starts only when the maintainer says so.
 Branch: `chore/audit002-dx`, started from `main` at `1de47e3`; `main` at
 `06531d7` (PR #3 theme picker, PR #4 TrueType text) merged in on 2026-10-26.
 Line numbers below are for that merge.
@@ -405,7 +411,7 @@ PR #1 and PR #2 are merged and `make docker-test` passes (0 lint issues,
   window-by-name loops). `main_test.go` has 2584 lines. Some tests cannot
   fail. IPC, manage and unmanage have 0 % coverage.
 - Docs drift from the code. A1–A6 above are done but not ticked.
-  `wiki-engine lint` reports 161 errors.
+  `wiki-engine lint` reported 161 errors until 2026-10-26 and now exits 0.
 
 **Goal:** lean, legible and simple code with no duplication, and a better
 debug and test loop. **No new WM features.** Fullscreen work (including
@@ -413,7 +419,7 @@ tests of `handleNetWMState`), workspaces and the minimap are out of scope.
 
 **Maintainer decisions (2026-10-22):** fix wiki lint by adding the missing
 front-matter fields to every page and updating
-[schema.md](prologue/schema.md). Split `main.go` with pure moves **and**
+[schema.md](prologue/schema.md) (done; `lifecycle` replaced `status`). Split `main.go` with pure moves **and**
 extract the root event handlers.
 
 ### Conflicts with "Deliberately not planned" above
@@ -443,11 +449,11 @@ extract the root event handlers.
 
 ### B0 — Sync trackers
 
-- Tick A1–A6 above with evidence and set this page to `status: current`.
-  Leftovers found: mouse defaults are still in two places (`config.go:86-91`
+- Tick A1–A6 above with evidence. This page is `lifecycle: wip` (Audit 1 done,
+  Audit 2 planned). Leftovers found: mouse defaults are still in two places (`config.go:86-91`
   and `:186-195`, fixed in B1); A3 has no container smoke check and its
   `entrypoint.sh` stops X before the WM grace period (fixed in B5).
-- [index.md](index.md): drop "(planned)" from this page's entry.
+- [index.md](index.md): the entry carries the `[wip]` badge.
 - [docker_audit_plan.md](docker_audit_plan.md): tick coverage (69.3 %; the
   package is now `internal/wm`). Fix `golang:1.26` (`:82`), `kill -0`
   (`:87`), the garbled path (`:96`) and the palette (`:117`). The manual noVNC
@@ -607,31 +613,25 @@ work comes later).
 - `docker/entrypoint.sh` (A3 leftover): on TERM, signal the WM first and wait
   for it, then stop VNC and Xvfb. Keep the exit status.
 
-### B6 — Docs drift (last, after B1 so names are final)
+### B6 — Docs drift
 
-- `AGENTS.md`: rewrite the architecture tree for the new files. Today it puts
-  the logic in `cmd/papyrwm/main.go` and names `ensureWMDeleteWindow` and
-  `spawn`. Add `cmd/papyr-mock`,
-  `internal/mockcolors`, `papyrwm-ctl`, the Docker files and
-  `.golangci.yml`. Fix the recipes (`defaultWidthRatios`, the IPC case list
-  at `ipc.go:146-147`). Merge the two "new config option" recipes.
-  Remove "100 % unit tested".
-- `README.md`: update the project structure and the test commands (the
-  `Super+F` row was removed and the bare-scroll row was limited to the empty
-  desktop on 2026-10-26).
-- `CHANGELOG.md`: entries for A3, A4 and Audit 2 (link this page).
-- Wiki: [ipc_plan.md](ipc_plan.md),
-  [keyboard-mappings.md](keyboard-mappings.md), [margins.md](margins.md)
-  (`stripWidth`, windowmaker row), [cyclic-width.md](cyclic-width.md),
-  [lessons.md](lessons.md) (summary rows #30+, order note, `internal/wm/`
-  paths), [repo-map.md](prologue/repo-map.md),
-  [config_and_session_plan.md](config_and_session_plan.md) (`:95`),
-  [docker.md](docker.md) (`GEOMETRY`).
-- `wiki-engine lint`: add the missing fields (`id`, `title`, `type`,
-  `lifecycle`, `created`, `updated`, `tags`), quote the dates, and update
-  [schema.md](prologue/schema.md) to match. This is mechanical and can run in
-  Wave 1.
-- Gate grep: no doc hits for
+**Done on 2026-10-26, against the code before B1:** `AGENTS.md` tree, recipes
+and file list; `README.md` project structure and test commands; `CHANGELOG.md`
+entries for A3 and A4; `ipc_plan`, `margins`, `cyclic-width`, `lessons`
+(summary rows #30–36, `Update:` notes, `internal/wm/` paths), `repo-map`,
+`config_and_session_plan` and `docker`; the `wiki-engine` front matter
+(`lifecycle` replaces `status`) and the commands in the wiki workflow pages.
+`wiki-engine lint` exits 0.
+
+**Left for after B1–B5**, because file and helper names change there:
+- `AGENTS.md` architecture tree and file list for the new `internal/wm` files,
+  the new `make` targets (`docker-test RUN=`, `docker-logs`) and the test
+  helper names (`dumpOnFailure`, `newClientConn`, `pumpEvents`).
+- `repo-map.md` rows for the same files.
+- `CHANGELOG.md` entry for Audit 2 (link this page).
+- Gate grep over the live docs (`AGENTS.md`, `README.md`, `CHANGELOG.md`,
+  `wiki/*.md` except the historical pages `docker_audit_plan`, `fixplan`,
+  `mega_plan`, `original-idea`, `paperwm-concepts`, `lessons`):
   `reregisterKeybindings|ensureWMDeleteWindow|WinWidth|stripWidth\b|test-matric-ci`.
 
 ### Execution
@@ -642,7 +642,7 @@ merges, runs the gates and does git inline.
 | Wave | Work | Model | Owns |
 |---|---|---|---|
 | 0 | B0 | orchestrator | tracker pages |
-| 1 | B1 split, B5 dev loop and the wiki front-matter fields, in parallel | Sonnet, Sonnet, Haiku | `internal/wm/*.go` production; Makefile, Dockerfile, CI, lint config, entrypoint; wiki front matter |
+| 1 | B1 split, B5 dev loop, in parallel (the wiki front matter is done) | Sonnet, Sonnet | `internal/wm/*.go` production; Makefile, Dockerfile, CI, lint config, entrypoint |
 | 2 | B3 test harness | Sonnet | `internal/wm/*_test.go` |
 | 3 | B2 debug, then B4 coverage | Sonnet | production debug code, new tests |
 | 4 | B6 docs, then one read-only review of the branch diff | Sonnet | docs |
@@ -669,14 +669,14 @@ Estimate: about $20–50 at API list prices, about 40 % of the
 
 - [x] Plan saved on `chore/audit002-dx`
 - [ ] Maintainer approved the shared IPC command table (or dropped it)
-- [ ] B0 — trackers synced
+- [x] B0 — trackers synced
 - [ ] B1 — [ ] pure moves · [ ] `connectRootHandlers` · [ ] dedupe · [ ] docs
 - [ ] B5 — [ ] `RUN=` and caches · [ ] Dockerfile · [ ] Makefile · [ ] CI · [ ] lint tags · [ ] entrypoint · [ ] docs
-- [ ] Wiki front-matter fields, `wiki-engine lint` clean
+- [x] Wiki front-matter fields, `wiki-engine lint` clean (exit 0, 2026-10-26)
 - [ ] B3 — [ ] setup helpers · [ ] Xvfb skip · [ ] pump · [ ] `dumpOnFailure` · [ ] find/assert helpers · [ ] unit helpers · [ ] table-driven · [ ] tests that cannot fail · [ ] `main_test.go` split · [ ] `dupl` on · [ ] docs
 - [ ] B2 — [ ] defer order · [ ] early log · [ ] `log` to file · [ ] X error detail · [ ] `io.Writer` · [ ] trace lines · [ ] snapshot fields · [ ] docs
 - [ ] B4 — [ ] IPC server · [ ] `handleIPCCommand` · [ ] restore order · [ ] `reloadConfig` · [ ] `defaultButtons` · [ ] destroy/unmanage · [ ] adopt · [ ] `postIPCCommand` · [ ] `resolveExec` · [ ] hammer test
-- [ ] B6 — [ ] AGENTS.md · [ ] README · [ ] CHANGELOG · [ ] wiki pages · [ ] gate grep
+- [ ] B6 — [x] docs against pre-B1 code · [ ] AGENTS.md tree after B1–B5 · [ ] repo-map · [ ] CHANGELOG Audit 2 entry · [ ] gate grep
 - [ ] Review of the branch diff done, findings resolved
 - [ ] Verification 1–7 passed
 
