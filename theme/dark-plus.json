@@ -1,0 +1,23 @@
+{
+  "style": "win31",
+  "titlebar_height": 22,
+  "buttons": {
+    "title_left": ["collapse"],
+    "title_right": ["close"],
+    "bottom_left": ["left"],
+    "bottom_right": ["right"]
+  },
+  "colors": {
+    "background": "1E1E1E",
+    "border_active": "007ACC",
+    "border_inactive": "3C3C3C",
+    "face": "252526",
+    "highlight": "515151",
+    "shadow": "181818",
+    "outline": "CCCCCC",
+    "title_active": "094771",
+    "title_inactive": "333333",
+    "text_active": "FFFFFF",
+    "text_inactive": "CCCCCC"
+  }
+}

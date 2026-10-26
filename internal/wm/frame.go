@@ -27,6 +27,8 @@ type Frame struct {
 	clientMapped   bool
 	CanInput       bool
 	WantsTakeFocus bool
+	depth          byte // Frame depth/visual match the client (may be ARGB).
+	visual         xproto.Visualid
 }
 
 // ---------------------------------------------------------------------------
@@ -94,6 +96,8 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 		H:            frameH,
 		CanInput:     true,
 		clientMapped: attrs.MapState != xproto.MapStateUnmapped,
+		depth:        depth,
+		visual:       visual,
 	}
 
 	// 4. Map the frame (client is mapped separately via Relayout).

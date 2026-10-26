@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Opt-in TrueType text** for frame captions and the theme picker. Set
+  `appearance.font` (or a theme's `font`) to `{"enabled": true}` for the
+  bundled Go Regular face, or give an absolute `.ttf`/`.otf` `file` and
+  `size_px` (8–32, default 13). Text is rasterized and antialiased in pure Go
+  and uploaded with `PutImage`: no CGo, Xft, fontconfig or system fonts.
+  Omitted settings keep the core `fixed` font, so existing setups look
+  unchanged; no built-in theme enables TrueType yet.
+- Font changes are transactional on reload and picker selection. A missing,
+  oversized (>16 MiB), malformed or too-tall font keeps the live state; at
+  startup a broken TrueType font falls back to the core font with a log entry.
+- Titles keep Unicode internally. TrueType draws glyphs the font contains
+  (missing ones as `�`); the core font still shows `?` outside printable ASCII.
+- New dependency `golang.org/x/image` (plus indirect `x/sys`, `x/text`);
+  licenses are in `THIRD_PARTY_NOTICES`, which `make install` copies to
+  `/usr/local/share/doc/papyrwm/`. Binary grows by ~0.7 MB.
+- Picker screenshot tests now cover every theme with TrueType off and on
+  (`theme-picker-<name>-truetype-{off,on}`), verify antialiasing by pixel
+  analysis, and add a live on/off switching test. Layout sidecars record the
+  font backend, size and metrics.
+
+- Added `dark-plus`, a VS Code Dark+-inspired charcoal/blue theme using the
+  win31 renderer. Embedded theme and picker screenshot tests discover it
+  automatically from its JSON file.
 - Removed duplicated code: one mock colour table (`internal/mockcolors`),
   theme style constants, a shared config-dir helper, table-driven key/mouse
   bindings, one root ClientMessage dispatcher, shared screenshot/pixel test

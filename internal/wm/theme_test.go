@@ -52,7 +52,7 @@ func TestBuiltinThemeFilesComplete(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if tf.Style != name || tf.TitlebarHeight == nil {
+		if (tf.Style != stylePapyr && tf.Style != styleWin31 && tf.Style != styleWindowMaker) || tf.TitlebarHeight == nil {
 			t.Fatalf("%s: style %q height %v", name, tf.Style, tf.TitlebarHeight)
 		}
 		for _, r := range colorRoles(&tf.Colors) {

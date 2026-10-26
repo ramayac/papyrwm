@@ -2,7 +2,7 @@
 status: current
 description: "Runtime, build and test dependencies of PapyrWM."
 created: 2026-08-02
-updated: 2026-10-17
+updated: 2026-10-23
 tags: [dependencies, build]
 ---
 # Dependencies
@@ -19,6 +19,14 @@ Required to run PapyrWM:
 | **X11 server** | any (Xorg, Xephyr, Xvfb) | Display protocol |
 | `jezek/xgb` | v1.3.1 | X11 protocol bindings (pure Go) |
 | `jezek/xgbutil` | v0.0.0-20260124183602 | X11 utility library (keybinds, mouse, EWMH) |
+| `golang.org/x/image` | v0.47.0 | OpenType rasterizer and bundled Go Regular font for opt-in TrueType text |
+| `golang.org/x/sys`, `golang.org/x/text` | v0.49.0, v0.43.0 | Indirect (required by x/image) |
+
+TrueType text needs **no OS font package, fontconfig, Xft or FreeType**: Go
+Regular is compiled into the binary (~0.7 MB growth). Go Regular and the
+x/image/sys/text code are BSD-3-Clause; their notices are in
+[THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES), installed with `make install`
+and in the Docker image under `share/doc/papyrwm`.
 
 All Go dependencies are pure Go — **no CGo, no C libraries required**.
 They are fetched automatically by `go build`/`go mod download`.
@@ -149,6 +157,9 @@ papyrwm
 │   └── (no further dependencies)
 ├── github.com/jezek/xgbutil v0.0.0-20260124183602
 │   └── github.com/jezek/xgb v1.3.1
+├── golang.org/x/image v0.47.0        (font, opentype, gofont/goregular)
+│   ├── golang.org/x/sys v0.49.0      (indirect: x/image/vector → x/sys/cpu)
+│   └── golang.org/x/text v0.43.0     (indirect: sfnt → encoding/charmap)
 └── papyrwm/anim
     └── (standard library only: math, time)
 ```

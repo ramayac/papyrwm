@@ -20,24 +20,60 @@ import (
 // On success, colours, gaps, ratios, and keybindings are updated without
 // restarting the WM.
 func (wm *PapyrWM) applyConfig(newCfg Config) error {
+	prepared, err := wm.prepareConfig(newCfg)
+	if err != nil {
+		return err
+	}
+	wm.commitConfig(prepared)
+	return nil
+}
+
+// preparedConfig owns any fonts opened during preparation until commit or release.
+type preparedConfig struct {
+	cfg        Config
+	theme      Theme
+	font       *titleFont
+	pickerFont *titleFont // Replacement for an open picker whose font changed.
+}
+
+// release closes resources prepared for a configuration that is not committed.
+func (p preparedConfig) release(wm *PapyrWM) {
+	if p.font != wm.titleFont {
+		wm.closeTextFont(p.font)
+	}
+	wm.closeTextFont(p.pickerFont)
+}
+
+func (wm *PapyrWM) prepareConfig(newCfg Config) (preparedConfig, error) {
 	// Phase 1: Validate everything before applying anything.
 	fillConfigDefaults(&newCfg)
 	if err := validateWidthRatios(newCfg.WidthRatios); err != nil {
-		return err
+		return preparedConfig{}, err
 	}
 	if newCfg.AnimationDurationMs < 0 || newCfg.AnimationDurationMs > 5000 {
-		return fmt.Errorf("animation_duration_ms out of range [0, 5000]")
+		return preparedConfig{}, fmt.Errorf("animation_duration_ms out of range [0, 5000]")
 	}
 
 	theme, err := resolveTheme(newCfg)
 	if err != nil {
-		return err
+		return preparedConfig{}, err
 	}
 	font, err := wm.prepareTitleFont(theme)
 	if err != nil {
-		return err
+		return preparedConfig{}, err
 	}
+	prepared := preparedConfig{cfg: newCfg, theme: theme, font: font}
+	if wm.picker != nil && wm.picker.font.spec != theme.Font {
+		if prepared.pickerFont, err = wm.openTextFont(theme.Font); err != nil {
+			prepared.release(wm)
+			return preparedConfig{}, err
+		}
+	}
+	return prepared, nil
+}
 
+func (wm *PapyrWM) commitConfig(prepared preparedConfig) {
+	newCfg, theme, font := prepared.cfg, prepared.theme, prepared.font
 	// Phase 2: Check if keybindings changed (requires re-grab).
 	oldCfg := wm.Cfg
 	keysChanged := oldCfg.Keys != newCfg.Keys || oldCfg.Mouse != newCfg.Mouse
@@ -48,9 +84,16 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	oldFont := wm.titleFont
 	wm.Cfg = newCfg
 	wm.setTheme(theme)
+	if wm.picker != nil {
+		wm.picker.err = ""
+		if prepared.pickerFont != nil {
+			wm.closeTextFont(wm.picker.font)
+			wm.picker.setFont(prepared.pickerFont)
+		}
+	}
 	wm.titleFont = font
-	if oldFont != nil && oldFont != font && wm.X != nil {
-		xproto.CloseFont(wm.X.Conn(), oldFont.ID)
+	if oldFont != font {
+		wm.closeTextFont(oldFont)
 	}
 
 	// Clamp per-window ratio indices if the new ratio list is shorter.
@@ -65,17 +108,18 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	}
 
 	// Phase 4: Re-grab keys if bindings changed.
-	if keysChanged {
+	if keysChanged && wm.X != nil {
 		wm.registerBindings()
 	}
 
-	wm.setupRootBackground()
+	if wm.X != nil {
+		wm.setupRootBackground()
+	}
 	wm.Relayout()
 
 	wm.debugf("Config reloaded — gap=%d border=%d ratios=%v anim_ms=%d",
 		wm.Cfg.Gap, wm.Cfg.BorderWidth, wm.Cfg.WidthRatios, wm.Cfg.AnimationDurationMs)
 	log.Println("Configuration reloaded successfully.")
-	return nil
 }
 
 // registerBindings detaches and re-attaches all key/mouse grabs from wm.Cfg.
@@ -87,6 +131,14 @@ func (wm *PapyrWM) registerBindings() {
 
 	root := wm.X.RootWin()
 	cfg := wm.Cfg
+
+	if err := (keybind.KeyPressFun(func(_ *xgbutil.XUtil, _ xevent.KeyPressEvent) {
+		if err := wm.openThemePicker(); err != nil {
+			log.Printf("Theme picker: %v", err)
+		}
+	})).Connect(wm.X, root, cfg.Keys.ThemePicker, true); err != nil {
+		log.Printf("Register theme picker shortcut %q: %v", cfg.Keys.ThemePicker, err)
+	}
 
 	// Re-attach keyboard bindings.
 	keys := []struct {
