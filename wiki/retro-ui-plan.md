@@ -1,8 +1,8 @@
 ---
 status: current
-description: "Implemented retro UI plan: Windows 3.11 default, Window Maker and papyr themes, JSON theme files and configurable button placement."
+description: "Implemented retro UI plan: Windows 3.11 default, Window Maker, papyr and dark-plus themes, JSON theme files, configurable button placement and the live theme picker."
 created: 2026-10-17
-updated: 2026-10-17
+updated: 2026-10-26
 tags: [themes, ui, win31, windowmaker, implemented]
 ---
 # Retro UI implementation: Windows 3.11 and Window Maker
@@ -13,7 +13,9 @@ JSON theme files in [`theme/`](../theme/), and button placement is configurable
 (see [§ 5b](#5b-phase-2-window-maker-theme-files-and-button-placement)).
 
 This document replaces the original three-preset proposal with the delivered
-scope confirmed during implementation. No new Go modules or CGo were added.
+scope confirmed during implementation. The themes and the picker added no Go
+modules or CGo; the later opt-in TrueType text added `golang.org/x/image` (see
+[truetype-font-plan](truetype-font-plan.md)).
 
 ## 1. Confirmed scope and migration
 
@@ -88,7 +90,9 @@ keybindings and application/toolkit settings remain independent. See
 Unknown themes and invalid `buttons` placements are errors. Invalid startup config
 follows the existing logged-default policy. Rejected live reload preserves
 current configuration and returns an IPC error. Core-font preparation happens
-before live commit; startup font failure explicitly logs a fallback to `papyr`.
+before live commit. At startup, a broken enabled TrueType font is logged and
+the same theme is retried with the core font; if that also fails, a logged
+fallback switches to `papyr`.
 
 ## 3. Implementation details
 
@@ -333,7 +337,8 @@ replacement before commit and closes the old one afterwards. It captures the key
 stays outside ribbon/session/client lists, recenters on screen-size changes,
 and restores client/root focus and releases resources on close. Reload, layout,
 fullscreen and client mapping paths maintain its stacking/focus. No toolkit,
-extra module, CGo, external selector, mouse selection or new IPC command.
+CGo, external selector, mouse selection or new IPC command. It uses
+`golang.org/x/image` only through the shared opt-in TrueType text path.
 
 Tests cover discovery, config patching/failure preservation, default shortcut,
 real XTEST keyboard switching, all built-in styles, user themes, errors,
@@ -352,15 +357,16 @@ Off captures must contain only foreground/background pixels in the picker
 header and focused caption; on captures must contain blended (antialiased)
 pixels. `TestIntegration_TrueTypeLiveSwitch` toggles on→off→on with the picker
 open, checks font resources are released, keeps a Unicode title, and verifies
-that a missing file or oversized font leaves live state intact.
+that a missing font file or a too-tall `size_px` leaves live state intact.
 
 ## 10. Deferred and intentional limitations
 
 - Window Maker Dock/Clip, appicons, root menu and shading.
 - Program Manager, desktop icons, Dock/Clip, taskbar and native system menus.
 - Maximize emulation, title double-click, shading and free-move/resize gestures.
-- Full Unicode shaping, configurable fonts, automatic DPI scaling and themes
-  imported from third-party formats.
+- Full Unicode shaping, font-family lookup and fallback, automatic DPI scaling
+  and themes imported from third-party formats. (An opt-in font file and size
+  are supported; see [truetype-font-plan](truetype-font-plan.md).)
 - Client-side/toolkit theming, compositing, transparency and new layout modes.
 
 win31, windowmaker and papyr are shipped. Existing configs intentionally change visual

@@ -2,16 +2,20 @@
 status: current
 description: "Pure-Go TrueType text rendering: design, delivered scope, deviations, configuration, X11 upload and on/off tests."
 created: 2026-10-18
-updated: 2026-10-23
+updated: 2026-10-26
 tags: [fonts, rendering, themes, testing]
 ---
 # TrueType font rendering plan
 
 ## Status
 
-**Implemented** on branch `feat/truetype-fonts` (opt-in, off by default). The
-sections below the delivered summary are the original plan, kept as design
-rationale; "Current implementation" describes the code *before* this work.
+**Implemented** and merged in PR #4 (2026-10-24; opt-in, off by default). The
+sections after "Known limitations" are the original plan (2026-10-18), kept
+unchanged as design rationale: "Current implementation", "today's loader",
+the 14px default, the startup-stop rule, the code sketches and "the future
+branch" describe the state *before* this work. Where they differ from the
+code, the [deviations](#deviations-from-the-plan) table and the code are
+correct.
 
 ### Delivered
 
@@ -33,7 +37,8 @@ rationale; "Current implementation" describes the code *before* this work.
   `TestIntegration_ThemePickerScreenshots` (every theme × off/on, pixel-level
   antialiasing check on picker header and focused caption) and
   `TestIntegration_TrueTypeLiveSwitch` (on→off→on with the picker open, resource
-  release, Unicode title, missing-file and oversize rejection). Sidecars carry
+  release, Unicode title, missing-file and too-tall `size_px` rejection; the
+  16 MiB file limit is covered by `TestLoadFontFiles`). Sidecars carry
   `theme.font` and `theme_picker`.
 
 ### Deviations from the plan
@@ -42,7 +47,7 @@ rationale; "Current implementation" describes the code *before* this work.
 |---|---|---|
 | Default `size_px` 14 | **13** | Go Regular 14px has ascent 14 + descent 3 = 17, needing a 21px caption; Window Maker's is 20px. 13px (16 high) fits every built-in theme. |
 | Broken enabled font stops startup | Logged, then **retry the same theme with the core font**, then the existing `papyr` fallback | Aborting leaves a user with a black session and no way to fix it from the WM. Live reload/picker still reject atomically. |
-| Precedence includes a renderer-style base layer | appearance > theme file > defaults; a user theme omitting `font` inherits the built-in theme of the same name | No built-in style needs its own font defaults yet. |
+| Precedence includes a renderer-style base layer | appearance > theme file > defaults; a user theme omitting `font` inherits it from the built-in file of its `style` (or its own name if `style` is omitted) | No built-in style needs its own font defaults yet. |
 | — | `file` without `source` implies `source=file` | Avoids a redundant required field; `bundled` + `file` in one layer is still rejected. |
 | Upload the text rectangle | Upload only the vertical **text band** (font height centred in the caption) | Matches `ImageText8` and keeps Window Maker's 1px caption bevel rows. |
 | Dark+ may enable TrueType | Not enabled; all built-in themes default to off | Kept as a separate, intentional change. |

@@ -196,7 +196,6 @@ Implement after cyclic widths and minimap stabilize.
 - [ ] `make dev` — visual: `Super+W` cycles widths, minimap on `Super+H/L`
 - [ ] Config round-trip: custom `config.json` with new keys loads correctly
 - [ ] Backward compat: old configs without new keys fall back to defaults
-- [ ] `Super+F` still works (deprecated alias for cycle width)
 
 ---
 

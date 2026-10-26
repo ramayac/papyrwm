@@ -2,7 +2,7 @@
 status: current
 description: "Frame geometry, controls, button placement and rendering for the win31, windowmaker and papyr themes."
 created: 2026-08-08
-updated: 2026-10-17
+updated: 2026-10-26
 tags: [themes, frames, ui]
 ---
 # Frame decorations
@@ -98,7 +98,8 @@ drawn. Unit test: `TestThemeButtonPlacement`. Integration test: the
 | Slide right | Bottom-right | Swap with the next ribbon entry |
 
 `win31` has square beveled buttons, a navy active caption, a grey inactive
-caption, and core bitmap-font titles. Primary-button presses show a sunken
+caption, and titles in the core bitmap font by default (TrueType is opt-in).
+Primary-button presses show a sunken
 bevel; release inside the same control activates it once. Moving outside shows
 an unpressed control; releasing outside cancels. Reload, fullscreen entry and
 frame destruction cancel any held control and release its pointer grab.
@@ -154,7 +155,7 @@ rasterizes with `golang.org/x/image` onto an opaque caption-colour image,
 encodes it for the frame's depth/visual and uploads it with `PutImage` tiles
 bounded by the maximum request length. Only the vertical text band is
 uploaded, so Window Maker's caption bevel rows survive. Missing glyphs render
-as U+FFFD; there is no shaping, bidi or fallback chain. No FreeType, Pango,
+as U+FFFD, or `?` if the face has no U+FFFD; there is no shaping, bidi or fallback chain. No FreeType, Pango,
 Xft or CGo is involved.
 
 Caption fit rule (both backends): `ascent + descent + 4 ≤ caption height`.

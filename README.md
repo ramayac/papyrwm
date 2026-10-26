@@ -26,7 +26,7 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Retro frame themes** — Windows 3.11-inspired (default) and Window Maker-inspired frames, plus the legacy checkerboard; every theme is a JSON file
 - **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
 - **Optional antialiased fonts** — bundled Go Regular or your own `.ttf`/`.otf`, rendered in pure Go (off by default)
-- **0 C dependencies** — pure Go, only `jezek/xgb`, `jezek/xgbutil` and `golang.org/x/image`
+- **0 C dependencies** — pure Go; direct modules are only `jezek/xgb`, `jezek/xgbutil` and `golang.org/x/image`
 
 ## Quick start
 
@@ -41,7 +41,7 @@ DISPLAY=:1 firefox --new-instance &
 
 ## Installation
 
-Installing system-wide to `/usr/local/bin` and `/usr/share/xsessions` requires `sudo`:
+Installing system-wide to `/usr/local/bin`, `/usr/share/xsessions` and `/usr/local/share/doc/papyrwm` (license notices) requires `sudo`:
 
 ```bash
 # Production session ("PapyrWM")
@@ -72,9 +72,8 @@ make build
 | `Super + H` | Focus previous window (left) |
 | `Super + L` | Focus next window (right) |
 | `Super + W` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
-| `Super + F` | Same as Super+W (deprecated alias) |
 | `Super + Mouse Scroll` | Pan left/right |
-| `Mouse Scroll` (no modifier) | Pan left/right |
+| `Mouse Scroll` (no modifier, on the empty desktop) | Pan left/right |
 | `Super + Click Drag` | Drag window to reorder in ribbon |
 | `Click` (no modifier) | Click-to-focus — click a window to focus it |
 | `Super + Shift + S` | Save session to disk |
@@ -176,7 +175,10 @@ error in the picker and log details, leaving the last working theme intact.
 Only the theme name is patched on disk; unrelated settings and unknown JSON
 fields are preserved, though formatting may normalize. Unrelated external
 config edits are not applied until a normal reload. Malformed or incompatible
-on-disk config is not overwritten. `PAPYRWM_CONFIG_PATH` is respected.
+on-disk config is not overwritten. `PAPYRWM_CONFIG_PATH` is respected. If the
+config file does not exist, the picker creates it from the defaults. Saves
+replace the file atomically, so it ends up with mode `0600` and a symlinked
+`config.json` becomes a regular file.
 
 Set `keys.theme_picker` to customize the shortcut. New user themes are
 discovered when the picker is opened again. Selection affects WM decorations
@@ -284,8 +286,8 @@ validated even when disabled, but a disabled font file is never opened.
 
 The font must fit the caption: `ascent + descent + 4 ≤ titlebar_height`.
 The bundled 13px face needs 20px (Window Maker's caption height); 14px needs
-21px, so raise `titlebar_height` for larger sizes. Errors name the theme,
-backend and required height.
+21px, so raise `titlebar_height` for larger sizes. Fit errors name the font
+backend and the required height.
 
 Font changes apply through `papyrwm-ctl reload` or the picker. A broken or
 unfit font on reload keeps the current theme and font. At startup a broken
@@ -293,7 +295,8 @@ TrueType font is logged and the WM continues with the core font (then with
 `papyr` if even that fails), so you never get a blank session.
 
 With TrueType on, titles keep Unicode characters the font contains; missing
-glyphs (for example CJK in Go Regular) show as `�`. There is no shaping, bidi
+glyphs (for example CJK in Go Regular) show as `�`, or as `?` if the font has
+no `�` glyph. There is no shaping, bidi
 or font fallback. With the core font, characters outside printable ASCII show
 as `?`.
 
@@ -416,6 +419,9 @@ make test-matrix-artifacts
 # Snapshot every theme/*.json (full screen, frame close-up, collapsed) into test-artifacts/themes
 make theme-snapshots
 
+# Snapshot the theme picker in every built-in theme, TrueType off and on (needs Xvfb)
+make theme-picker-snapshots
+
 # Coverage reports
 make coverage
 make cover-integration
@@ -427,16 +433,19 @@ make cover-html
 - `make test-matrix` runs layout scenarios, a real managed-frame `TestIntegration_ThemeMatrix`
   and `TestIntegration_ThemeScreenshots` (both driven by the built-in [`theme/*.json`](theme/) files;
   the screenshot test always writes `theme-<name>-screenshot.png` and checks its pixels against
-  the theme palette), plus `TestIntegration_ConfigMatrix` across the gap/width/animation configs in
-  [`testdata/config-matrix/`](testdata/config-matrix).
+  the theme palette), `TestIntegration_ThemeDestroyCleanup`, the theme-picker and TrueType
+  live-switch tests, the four-window and rainbow ribbon scenarios, plus
+  `TestIntegration_ConfigMatrix` across the gap/width/animation configs in
+  [`testdata/config-matrix/`](testdata/config-matrix). The selection is `MATRIX_TESTS` in the
+  [Makefile](Makefile).
 - `make theme-snapshots` goes through every file in [`theme/`](theme/) one by one and writes
   `theme-<name>-screenshot.png` (focused frame between two unfocused ones),
   `theme-<name>-frame.png` (close-up of the focused frame) and `theme-<name>-collapsed.png`
   to `test-artifacts/themes/`. A newly added theme file is picked up automatically, with no
   test changes.
-- `make theme-picker-snapshots` opens the picker over every built-in theme with
+- `make theme-picker-snapshots` (needs Xvfb) opens the picker over every built-in theme with
   TrueType off and on, writing `theme-picker-<name>-truetype-off.png` /
-  `-truetype-on.png` (plus `.json`) and checking that the core font draws only
+  `-truetype-on.png` (plus `.json`) to `test-artifacts/screenshots/` and checking that the core font draws only
   two colours while TrueType produces antialiased pixels.
 - `make test-matrix-ci` runs a reduced subset for faster CI feedback.
 - `make test-matrix-artifacts` captures root-window screenshots plus full-ribbon panorama screenshots under
@@ -470,7 +479,7 @@ PapyrWM/
 │   └── anim_test.go
 ├── .github/workflows/ci.yml      # CI pipeline
 ├── Makefile                      # All build targets
-├── THIRD_PARTY_NOTICES           # Go font / x/image license notices
+├── THIRD_PARTY_NOTICES           # Go font and Go module license notices
 ├── wiki/                         # Design notes & documentation
 ├── AGENTS.md                     # Developer guide
 └── README.md                     # This file
@@ -494,6 +503,6 @@ PapyrWM keeps it simple pure Go (kind of small project) and X11 works everywhere
 
 ## License
 
-MIT. Bundled third-party code and the Go Regular font are BSD-licensed;
+MIT. Linked third-party Go modules and the bundled Go Regular font are BSD-licensed;
 see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) (installed to
 `/usr/local/share/doc/papyrwm/`).

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Live theme picker** (Super+T, `keys.theme_picker`): Up/Down applies and
+  saves `appearance.theme`; Enter/Escape closes without undoing. Invalid
+  themes and failed saves keep the last working theme. `make
+  theme-picker-snapshots` captures it in every built-in theme.
 - **Opt-in TrueType text** for frame captions and the theme picker. Set
   `appearance.font` (or a theme's `font`) to `{"enabled": true}` for the
   bundled Go Regular face, or give an absolute `.ttf`/`.otf` `file` and
@@ -13,7 +17,7 @@
   oversized (>16 MiB), malformed or too-tall font keeps the live state; at
   startup a broken TrueType font falls back to the core font with a log entry.
 - Titles keep Unicode internally. TrueType draws glyphs the font contains
-  (missing ones as `�`); the core font still shows `?` outside printable ASCII.
+  (missing ones as `�`, or `?` if the font has no `�`); the core font still shows `?` outside printable ASCII.
 - New dependency `golang.org/x/image` (plus indirect `x/sys`, `x/text`);
   licenses are in `THIRD_PARTY_NOTICES`, which `make install` copies to
   `/usr/local/share/doc/papyrwm/`. Binary grows by ~0.7 MB.
@@ -21,7 +25,6 @@
   (`theme-picker-<name>-truetype-{off,on}`), verify antialiasing by pixel
   analysis, and add a live on/off switching test. Layout sidecars record the
   font backend, size and metrics.
-
 - Added `dark-plus`, a VS Code Dark+-inspired charcoal/blue theme using the
   win31 renderer. Embedded theme and picker screenshot tests discover it
   automatically from its JSON file.
@@ -61,7 +64,6 @@
 - Unified frame geometry and client extents; corrected stipple GC ordering and
   minimized-client mapping transitions. Added managed-frame and 32-bit rendering
   tests. See [the delivery report](wiki/retro-ui-plan.md).
-
 - In-flight audit execution and wave tracking: [`wiki/docker_audit_plan.md`](wiki/docker_audit_plan.md).
 - Removed deprecated `toggle_wider` key alias; use `cycle_width` (`Mod4-w`) for width cycling.
 - Bumped toolchain references to Go 1.27 (`go.mod`, CI, Docker build image, docs).

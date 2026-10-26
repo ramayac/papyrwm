@@ -2,14 +2,14 @@
 status: current
 description: "All keyboard and mouse bindings and frame control activation."
 created: 2026-08-02
-updated: 2026-10-17
+updated: 2026-10-26
 tags: [keybindings, mouse]
 ---
 # Keyboard & Mouse Mappings
 
 **Feature:** All keybindings and mouse bindings  
 **Implemented:** day one (expanded 2026-08-02)  
-**Files:** `config.go`, `main.go`
+**Files:** [`config.go`](../internal/wm/config.go), [`config_reload.go`](../internal/wm/config_reload.go) (`registerBindings`), [`main.go`](../internal/wm/main.go) (desktop scroll)
 
 ## Overview
 
@@ -58,8 +58,9 @@ See [live theme picker](../README.md#live-theme-picker) for persistence details.
 ### Frame button actions
 
 Each window frame has four clickable corner buttons (see
-[`frame-decorations.md`](frame-decorations.md)). These are **hardcoded** and cannot be
-reconfigured in `config.json`:
+[`frame-decorations.md`](frame-decorations.md)). Their actions cannot be remapped;
+a theme's `buttons` (or `appearance.buttons`) only chooses which control sits
+in which corner. The default layout is:
 
 | Button | Position | Action |
 |---|---|---|
@@ -107,8 +108,10 @@ The keybinding itself is always configurable.
 
 ## Mouse bindings
 
-Mouse bindings are **configurable** via the `mouse` section in `config.json`.
-For keybinding syntax details, see above.
+Mouse bindings are **configurable** via the `mouse` section in `config.json`
+(`scroll_right` `Mod4-5`, `scroll_left` `Mod4-4`, `drag_reorder` `Mod4-1`,
+`click_to_focus` `1`). For keybinding syntax details, see above. Only the bare
+desktop scroll below is fixed.
 
 | Button number | Physical action |
 |---|---|
@@ -169,9 +172,9 @@ Common combinations:
 
 ## Design decisions
 
-- **Mouse bindings are hardcoded** — they use raw X11 button numbers (`4`,
-  `5`, `1`) which don't map cleanly to a JSON config. Making them
-  configurable would require a button-name-to-number lookup table.
+- **Mouse bindings use raw X11 button numbers** (`1`, `4`, `5`) in the
+  `mouse` config strings. The bare desktop scroll is hardcoded to buttons
+  4/5 and only fires on the empty root, so applications keep their wheel.
 - **Bare scroll works without Super** — matches PaperWM's philosophy of
   fluid, input-agnostic navigation. You can pan with just the scroll wheel
   on empty desktop space.

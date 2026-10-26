@@ -378,23 +378,25 @@ shutdown without adding a layer.
 ## Audit 2 (2026-10-22) — split main.go, debug and test experience, docs drift
 
 **Status:** planned. Execution starts only when the maintainer says so.
-Branch: `chore/audit002-dx` from `main` at `1de47e3`.
+Branch: `chore/audit002-dx`, started from `main` at `1de47e3`; `main` at
+`06531d7` (PR #3 theme picker, PR #4 TrueType text) merged in on 2026-10-26.
+Line numbers below are for that merge.
 
 ### Why
 
 PR #1 and PR #2 are merged and `make docker-test` passes (0 lint issues,
 `internal/wm` coverage 69.3 % with Xvfb). But:
 
-- [main.go](../internal/wm/main.go) has 965 lines. `Run` alone has about 260
-  lines with 8 inline event closures, so no test can drive the real handlers.
+- [main.go](../internal/wm/main.go) has 979 lines. `Run` alone has about 274
+  lines with 9 inline event closures, so no test can drive the real handlers.
 - Debugging is weak. The panic trace never reaches `debug.log`, most error
   paths log only to stderr, tests cannot see the WM trace, and there is no
   state dump.
-- Tests repeat setup code (6 hand-written Xvfb setups, 23 HOME blocks, 5
+- Tests repeat setup code (7 hand-written Xvfb setups, 23 HOME blocks, 5
   window-by-name loops). `main_test.go` has 2584 lines. Some tests cannot
   fail. IPC, manage and unmanage have 0 % coverage.
 - Docs drift from the code. A1–A6 above are done but not ticked.
-  `wiki-engine lint` reports 156 errors.
+  `wiki-engine lint` reports 161 errors.
 
 **Goal:** lean, legible and simple code with no duplication, and a better
 debug and test loop. **No new WM features.** Fullscreen work (including
@@ -408,14 +410,14 @@ extract the root event handlers.
 ### Conflicts with "Deliberately not planned" above
 
 - **Shared IPC command table (B1).** Audit 1 rejected this. Reason to reverse:
-  the 8 command names are listed in both `ipc.go:149` and `main.go:501`, and
+  the 8 command names are listed in both `ipc.go:146-147` and `main.go:513`, and
   the "unknown command" error is built in both places. Needs maintainer
   approval; drop the item if not approved.
 - **Splitting `main`.** Audit 1 rejected splits "solely to reduce function
   length". B1 splits files by responsibility and extracts the root handlers
   for testability (B4), not for length.
 - **Fullscreen helpers.** Not touched. The 4 copies of "leave fullscreen if
-  active" (`main.go:443,456,472`, `wm_lifecycle.go:94`) wait for the
+  active" (`main.go:455,468,484`, `wm_lifecycle.go:94`) wait for the
   fullscreen work.
 
 ### Rules for every phase
@@ -433,8 +435,8 @@ extract the root event handlers.
 ### B0 — Sync trackers
 
 - Tick A1–A6 above with evidence and set this page to `status: current`.
-  Leftovers found: mouse defaults are still in two places (`config.go:90` and
-  `:181`, fixed in B1); A3 has no container smoke check and its
+  Leftovers found: mouse defaults are still in two places (`config.go:86-91`
+  and `:186-195`, fixed in B1); A3 has no container smoke check and its
   `entrypoint.sh` stops X before the WM grace period (fixed in B5).
 - [index.md](index.md): drop "(planned)" from this page's entry.
 - [docker_audit_plan.md](docker_audit_plan.md): tick coverage (69.3 %; the
@@ -456,31 +458,42 @@ over about 500 lines.
 | `wm_manage.go` (new) | `isTransient`, `isOverrideRedirect`, `manageWindow`, `insertIndexForRestoredOrder`, `handleUnmapNotify`, `handleDestroyNotify`, `unmanage`, `adoptExistingWindows`, `removeWindow` |
 | `ipc.go` | `handleIPCCommand`, `winInfo`, `ipcSnapshot`, `ipcResult`, `publishIPCSnapshot` (encode and decode in one file) |
 | `layout.go` | `ScrollLeft`, `ScrollRight`, `focusAndAnimate`, `setupRootBackground` |
-| `frame.go` | `sendSyntheticConfigure`, `sendFrameConfigure` (only callers are `frame.go:158,175`) |
+| `frame.go` | `sendSyntheticConfigure`, `sendFrameConfigure` (only callers are `frame.go:162,179`) |
 | `wm_spawn.go` | `runAutostart` |
 | `wm_lifecycle.go` | `installSignalShutdown` |
 
 Commit 2: extract `func (wm *PapyrWM) connectRootHandlers()` from `Run`
-(`main.go:~254-372`), so tests can connect the real handlers on Xvfb.
+(`main.go:255-371`), so tests can connect the real handlers on Xvfb. Keep the
+`raiseThemePicker` calls in the ConfigureRequest and MapNotify handlers
+(`main.go:306,310`).
 
 Commit 3: remove duplication inside the moved code, with no behaviour change.
-- One IPC command table for `dispatch` (`ipc.go:149`) and `handleIPCCommand`
-  (`main.go:501`), and one "unknown command" path. Needs approval (see
+- One IPC command table for `dispatch` (`ipc.go:146-147`) and `handleIPCCommand`
+  (`main.go:513`), and one "unknown command" path. Needs approval (see
   above).
-- One fallback map helper for `main.go:583,587,641`.
-- Remove the redundant branch in `removeWindow` (`main.go:860`). `animateTo`
+- One fallback map helper for `main.go:595,600,655`. The first two also call
+  `raiseThemePicker` (`main.go:596,601`); the helper must keep that.
+- Remove the redundant branch in `removeWindow` (`main.go:874`). `animateTo`
   already falls back to `Relayout` (`wm_animation.go:36`).
 - Read WM_HINTS input and take-focus once in `manageWindow` and reuse the
-  result in `layout.go:200`. This removes the copy at `main.go:633`.
+  result in `layout.go:203`. This removes the copy at `main.go:647`.
 - One helper for the "first terminal or runner that launches" loops
-  (`config_reload.go:100-121`).
-- Mouse defaults in one place (`config.go:90` and `:181`).
+  (`config_reload.go:148-157` and `:159-167`).
+- Mouse defaults in one place (`config.go:86-91` and `:186-195`).
+- The theme-picker key is bound outside the key table in `registerBindings`
+  (`config_reload.go:135-141`); move it into the table.
+- One atomic file write for `SaveSession` (`session.go:68-71`) and
+  `saveThemeSelection` (`theme_selection.go:96-117`).
+- One GC-creation helper for `frame.go:189,280`, `theme_draw.go:26` and
+  `theme_picker.go:71`.
+- Build the "built-in:" theme list in the unknown-theme error
+  (`theme.go:181`) from the embedded files instead of a hand-written list.
 
 ### B2 — Debug experience
 
 Bug fixes:
-- **Panic trace lost.** The debug-file close defer (`main.go:203`) runs before
-  the recover defer (`main.go:154`), so `debugf` writes the panic to a closed
+- **Panic trace lost.** The debug-file close defer (`main.go:204`) runs before
+  the recover defer (`main.go:155`), so `debugf` writes the panic to a closed
   file. Use one top-level defer: recover, log, then close.
 - Open `debug.log` right after `flag.Parse`, before the X connection and
   `newWM`, so early X errors and theme fallback messages reach it.
@@ -492,8 +505,8 @@ Small additions:
 - `debugFile` becomes an `io.Writer`, so tests can capture the WM trace (B3).
 - `debugf` lines for the MapRequest result (managed, transient,
   override-redirect, ignored), unmap-suppression decisions
-  (`main.go:698-707`) and the session-restore class match
-  (`main.go:596-619`).
+  (`main.go:712-721`) and the session-restore class match
+  (`main.go:610-633`).
 - The `papyrwm-ctl list-windows` snapshot gets `frame`, `minimized` and
   `fullscreen` fields. Extend `winInfo`; do not add a command.
 - Docs: a [lessons.md](lessons.md) row for the defer-order bug and the README
@@ -502,10 +515,12 @@ Small additions:
 ### B3 — Test harness: one source per helper
 
 - Integration setup: the 6 hand-written setups in `main_integration_test.go`
-  (`:108,148,195,264,314,369`) and those in `config_matrix`,
+  (`:108,148,195,264,314,369`), `pickerTestWM`
+  (`theme_picker_integration_test.go:29-73`) and those in `config_matrix`,
   `crash_integration` and `theme_*` use `startMockDesktop` or
   `newIntegrationWM[With]`. Add one `newClientConn` for the repeated "second
-  client connection" block (`theme_integration_test.go:84-102`, `:468`,
+  client connection" block (`theme_integration_test.go:84-102`, `:473`,
+  `theme_picker_integration_test.go:59-71`,
   `theme_screenshot_integration_test.go:40`).
 - `startXvfb` skips with "run `make docker-test RUN=...`" when Xvfb is missing
   (macOS), instead of `t.Fatalf`.
@@ -514,9 +529,15 @@ Small additions:
   use it for the IPC round trip in B4, or delete it.
 - `dumpOnFailure(t, X, wm, name)` replaces the `screenshotOnExit` and
   `panoramaOnExit` pair (`integration_artifacts_test.go:25,42`). It also
-  writes the WM trace from B2. All integration tests use it.
+  writes the WM trace from B2. All integration tests use it, including the
+  two immediate `screenshotOnExit(...)()` calls in
+  `theme_picker_integration_test.go:325,498`.
 - One `findWindowByName` (replaces 5 loops) and one `assertPixel` (replaces 7
   copies of `rgb(pixelAt(...))` plus `Fatalf`).
+- One `withConfigPath` helper for the 7 `t.Setenv("PAPYRWM_CONFIG_PATH", ...)`
+  calls (`theme_selection_test.go`, `theme_picker_integration_test.go`), and
+  one XTEST key helper for `pickerKey` (`theme_picker_integration_test.go:75`)
+  and the FakeInput block at `theme_integration_test.go:261`.
 - Unit tests: `withTempHome` for the 23 HOME blocks, one session-file writer,
   and `newTestWM` as the only constructor.
 - Make table-driven: `TestLoadSession*`, `TestLoadConfig*`,
@@ -580,16 +601,16 @@ work comes later).
 ### B6 — Docs drift (last, after B1 so names are final)
 
 - `AGENTS.md`: rewrite the architecture tree for the new files. Today it puts
-  the logic in `cmd/papyrwm/main.go` and names `reregisterKeybindings`,
-  `ensureWMDeleteWindow` and `spawn`. Add `cmd/papyr-mock`,
+  the logic in `cmd/papyrwm/main.go` and names `ensureWMDeleteWindow` and
+  `spawn`. Add `cmd/papyr-mock`,
   `internal/mockcolors`, `papyrwm-ctl`, the Docker files and
   `.golangci.yml`. Fix the recipes (`defaultWidthRatios`, the IPC case list
-  at `ipc.go:151`, `keysChanged`). Merge the two "new config option" recipes.
+  at `ipc.go:146-147`). Merge the two "new config option" recipes.
   Remove "100 % unit tested".
-- `README.md`: remove the `Super+F` (`:73`) and bare-scroll (`:75`) rows;
-  update the project structure and the test commands.
-- `CHANGELOG.md`: entries for A3, A4 and Audit 2 (link this page); fix the
-  placement at `:43`.
+- `README.md`: update the project structure and the test commands (the
+  `Super+F` row was removed and the bare-scroll row was limited to the empty
+  desktop on 2026-10-26).
+- `CHANGELOG.md`: entries for A3, A4 and Audit 2 (link this page).
 - Wiki: [ipc_plan.md](ipc_plan.md),
   [keyboard-mappings.md](keyboard-mappings.md), [margins.md](margins.md)
   (`stripWidth`, windowmaker row), [cyclic-width.md](cyclic-width.md),

@@ -23,7 +23,8 @@ Required to run PapyrWM:
 | `golang.org/x/sys`, `golang.org/x/text` | v0.49.0, v0.43.0 | Indirect (required by x/image) |
 
 TrueType text needs **no OS font package, fontconfig, Xft or FreeType**: Go
-Regular is compiled into the binary (~0.7 MB growth). Go Regular and the
+Regular is compiled into the binary (the binary grows ~0.7 MB with x/image
+and Go Regular). Go Regular and the
 x/image/sys/text code are BSD-3-Clause; their notices are in
 [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES), installed with `make install`
 and in the Docker image under `share/doc/papyrwm`.

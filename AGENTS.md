@@ -37,8 +37,10 @@ internal/wm/config.go
 └── parseHexColour()             (prepends 0xFF alpha for 32-bit visuals)
 
 internal/wm/config_reload.go
-├── applyConfig()                 (hot-reload: validate → apply colours/gaps → re-grab keys)
-└── reregisterKeybindings()       (detach + re-attach all grab-based bindings)
+├── applyConfig()                 (hot-reload: prepareConfig → commitConfig)
+├── prepareConfig() / preparedConfig.release() (validate, open replacement fonts; release on failure)
+├── commitConfig()                (apply palette/fonts/gaps/ratios; re-grab keys if Keys/Mouse changed)
+└── registerBindings()            (table-driven key + mouse bindings; used at startup and reload)
 
 internal/wm/theme.go
 ├── Theme / ConfigAppearance     (win31 default; windowmaker; explicit papyr legacy)
@@ -48,9 +50,9 @@ internal/wm/theme.go
 ├── ConfigButtons / buttonZones  (configurable control placement: title/bottom × left/right zones)
 └── layout()                     (shared extents/client/title/control geometry per style)
 
-internal/wm/theme_draw.go         (native bevels, controls and core-font titles; win31 + windowmaker renderers)
+internal/wm/theme_draw.go         (native bevels, controls and caption text via drawText; win31 + windowmaker renderers)
 
-theme/                            (package theme: go:embed of papyr.json, win31.json, windowmaker.json — ALL colours live here)
+theme/                            (package theme: go:embed of *.json — papyr, win31, windowmaker, dark-plus; ALL colours live here)
 internal/wm/title.go              (caption font prepare/reuse, title fallback/cache/updates, Unicode normalization)
 
 internal/wm/text.go               (ALL text rendering: one place for both backends)
@@ -62,6 +64,7 @@ internal/wm/text.go               (ALL text rendering: one place for both backen
 └── drawText()                    (core ImageText8 or TrueType text-band upload, clipped)
 
 internal/wm/theme_picker.go       (Super+T popup; owns its OWN titleFont, never the caption font)
+internal/wm/theme_selection.go    (availableThemes, themeConfigData/saveThemeSelection atomic config patch, transactional selectTheme)
 
 internal/wm/frame.go
 ├── Frame struct                 (FrameID, ClientID, Minimized)
@@ -164,6 +167,7 @@ PapyrWM/
 ├── internal/
 │   └── wm/                       # Themes, frames, layout, configuration and tests
 ├── theme/                        # Built-in theme JSON files (go:embed)
+│   ├── dark-plus.json
 │   ├── embed.go
 │   ├── papyr.json
 │   ├── win31.json
@@ -174,7 +178,7 @@ PapyrWM/
 │   └── anim_test.go
 ├── .github/workflows/ci.yml
 ├── Makefile
-├── THIRD_PARTY_NOTICES           # x/image + Go font BSD notices (installed to share/doc)
+├── THIRD_PARTY_NOTICES           # BSD notices: Go font, x/image (+x/sys, x/text), jezek/xgb, jezek/xgbutil (installed to share/doc)
 ├── go.mod / go.sum
 ├── CHANGELOG.md
 ├── README.md
@@ -202,6 +206,7 @@ PapyrWM/
     ├── original-idea.md
     ├── paperwm-concepts.md
     ├── retro-ui-plan.md
+    ├── truetype-font-plan.md
     ├── wontdo.md
     └── workspaces_plan.md
 ```
@@ -230,6 +235,7 @@ make test-matrix        # Config matrix integration tests
 make test-matrix-ci     # Reduced matrix checks for fast CI feedback
 make test-matrix-artifacts # Matrix tests + viewport/panorama screenshot artifacts
 make theme-snapshots    # Screenshot/frame close-up/collapsed PNGs per theme/*.json → test-artifacts/themes/
+make theme-picker-snapshots # Picker PNG + JSON per built-in theme, TrueType off/on → test-artifacts/screenshots/
 make cover-integration  # Combined unit + integration coverage
 
 # Docker desktop & test environment
@@ -238,8 +244,8 @@ make docker-run         # Run browser desktop (http://127.0.0.1:6080/vnc.html)
 make docker-run-vnc     # Run plain VNC desktop (127.0.0.1:5900)
 make docker-test        # Run test suite inside Docker test container
 
-# Install (requires root/sudo for /usr/local/bin and /usr/share/xsessions)
-sudo make install       # Install to /usr/local/bin (papyrwm + papyrwm-ctl) + XSession .desktop
+# Install (requires root/sudo for /usr/local/bin, /usr/share/xsessions and /usr/local/share/doc/papyrwm)
+sudo make install       # Install to /usr/local/bin (papyrwm + papyrwm-ctl) + XSession .desktop + license notices
 sudo make install-dev   # Install with --debug mode desktop entry
 sudo make uninstall     # Remove installation
 ```
@@ -271,16 +277,16 @@ sudo make uninstall     # Remove installation
 
 1. Add field to `Config` struct in `internal/wm/config.go`
 2. Set default in `DefaultConfig()`
-3. Add validation in `applyConfig()` in `internal/wm/config_reload.go`
-4. Add re-application logic in `applyConfig()` (update `wm.Cfg.Xxx`, trigger side effects)
-5. If the option affects keybindings, add to `ConfigKeys` and `reregisterKeybindings()`
+3. Add validation in `prepareConfig()` in `internal/wm/config_reload.go`
+4. Add re-application logic in `commitConfig()` (update `wm.Cfg.Xxx`, trigger side effects)
+5. If the option affects keybindings, add it to `ConfigKeys` and to the tables in `registerBindings()`
 6. Document in `README.md`
 
 ### Changing the config reload behaviour
 
-1. Edit `applyConfig()` in `internal/wm/config_reload.go` — the phased approach (validate → apply → re-grab keys) is the standard
-2. If a new setting requires re-grabbing keys, set `keysChanged = true`
-3. If a new setting requires visual refresh, add to the Phase 3/4 sections
+1. Edit `prepareConfig()` / `commitConfig()` in `internal/wm/config_reload.go` — prepare (validate, open resources) → commit (apply, re-grab keys) is the standard; anything opened in prepare is released via `preparedConfig.release` on failure
+2. Keys are re-grabbed when `Keys` or `Mouse` differ (`keysChanged` in `commitConfig()`); a new key or mouse field triggers this automatically
+3. If a new setting requires visual refresh, add it to `commitConfig()`
 4. Config reload is triggered by `papyrwm-ctl reload` (IPC command → ClientMessage → event loop)
 
 ### Adding a new animation (zoom, flip, etc.)
@@ -328,7 +334,7 @@ Only explicit `papyr` selects the legacy appearance. Never hard-code colours in
 Go — expected colours in tests come from the resolved palette.
 Text goes through `drawText` in `text.go` only. With the default core font,
 characters outside printable ASCII display as `?`; with TrueType, glyphs the
-face lacks render as U+FFFD. `Frame.Title` keeps the original Unicode; the
+face lacks render as U+FFFD (or `?` if the face has no U+FFFD). `Frame.Title` keeps the original Unicode; the
 substitution happens when drawing. Theme choice never rewrites toolkit settings.
 
 ### Font rules

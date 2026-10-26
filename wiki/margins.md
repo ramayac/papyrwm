@@ -2,7 +2,7 @@
 status: current
 description: "Gap, fallback border width and theme frame extents."
 created: 2026-08-02
-updated: 2026-10-17
+updated: 2026-10-23
 tags: [layout, themes]
 ---
 # Margins and frame extents

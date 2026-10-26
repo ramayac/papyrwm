@@ -2,7 +2,7 @@
 status: current
 description: "Colour roles, JSON theme files, override precedence and theme previews."
 created: 2026-08-02
-updated: 2026-10-17
+updated: 2026-10-26
 tags: [themes, colors]
 ---
 # Colors
@@ -14,9 +14,10 @@ tags: [themes, colors]
 ## Overview
 
 **All colours live in theme files**, not in `config.json`. Built-in themes are
-[`theme/papyr.json`](../theme/papyr.json), [`theme/win31.json`](../theme/win31.json)
-and [`theme/windowmaker.json`](../theme/windowmaker.json), compiled into the
-binary with `go:embed`.
+[`theme/papyr.json`](../theme/papyr.json), [`theme/win31.json`](../theme/win31.json),
+[`theme/windowmaker.json`](../theme/windowmaker.json) and
+[`theme/dark-plus.json`](../theme/dark-plus.json), compiled into the binary with
+`go:embed`.
 
 [`theme/dark-plus.json`](../theme/dark-plus.json) adds a VS Code Dark+-inspired
 palette using the existing win31 renderer: `1E1E1E` desktop, `252526` controls,
@@ -43,19 +44,19 @@ is a red-caption win31.
 
 Every theme file defines all 11 roles (enforced by `TestBuiltinThemeFilesComplete`):
 
-| Role | papyr | win31 | windowmaker | Use |
-|---|---|---|---|---|
-| `background` | `000000` | `008080` | `505075` | Root window (desktop) and gaps |
-| `border_active` | `FFD700` | `000080` | `000000` | papyr checkerboard / unframed fallback border, focused |
-| `border_inactive` | `996515` | `808080` | `555555` | Same, unfocused |
-| `face` | `FFD700` | `C0C0C0` | `AEAAAE` | Surround, buttons, resize bar |
-| `highlight` | `FFFFFF` | `FFFFFF` | `FFFFFF` | Raised top/left edges |
-| `shadow` | `996515` | `808080` | `555555` | Raised bottom/right edges, grips |
-| `outline` | `000000` | `000000` | `000000` | Outlines, separators, glyphs |
-| `title_active` | `FFD700` | `000080` | `000000` | Focused caption |
-| `title_inactive` | `996515` | `808080` | `BEBEBE` | Unfocused caption |
-| `text_active` | `000000` | `FFFFFF` | `FFFFFF` | Focused title text |
-| `text_inactive` | `000000` | `C0C0C0` | `000000` | Unfocused title text |
+| Role | papyr | win31 | windowmaker | dark-plus | Use |
+|---|---|---|---|---|---|
+| `background` | `000000` | `008080` | `505075` | `1E1E1E` | Root window (desktop) and gaps |
+| `border_active` | `FFD700` | `000080` | `000000` | `007ACC` | papyr checkerboard / unframed fallback border, focused |
+| `border_inactive` | `996515` | `808080` | `555555` | `3C3C3C` | Same, unfocused |
+| `face` | `FFD700` | `C0C0C0` | `AEAAAE` | `252526` | Surround, buttons, resize bar |
+| `highlight` | `FFFFFF` | `FFFFFF` | `FFFFFF` | `515151` | Raised top/left edges |
+| `shadow` | `996515` | `808080` | `555555` | `181818` | Raised bottom/right edges, grips |
+| `outline` | `000000` | `000000` | `000000` | `CCCCCC` | Outlines, separators, glyphs |
+| `title_active` | `FFD700` | `000080` | `000000` | `094771` | Focused caption |
+| `title_inactive` | `996515` | `808080` | `BEBEBE` | `333333` | Unfocused caption |
+| `text_active` | `000000` | `FFFFFF` | `FFFFFF` | `FFFFFF` | Focused title text |
+| `text_inactive` | `000000` | `C0C0C0` | `000000` | `CCCCCC` | Unfocused title text |
 
 The papyr renderer only uses `background`, `border_active` and `border_inactive`;
 its other roles exist so every file is complete.
@@ -136,8 +137,11 @@ palette, so a broken theme fails the run.
 A theme file may also carry a `font` object (see the README's Fonts section and
 [truetype-font-plan](truetype-font-plan.md)). It is resolved separately from the
 palette: `appearance.font` fields override the theme's, and a user theme that
-omits `font` inherits the built-in theme's. TrueType text is antialiased
-against the caption/picker colour from the palette (`text_*` over `title_*`),
+omits `font` inherits it from the built-in file of its `style` (or of its own
+name when `style` is omitted). TrueType text is antialiased against the
+background it is drawn on: `text_*` over `title_*` for captions and the
+picker's header and selected row, `outline` over `face` for the other picker
+rows and help text,
 so changing colours never needs a font change. No built-in theme, including
 `dark-plus`, enables TrueType yet; try it with
 `{"appearance":{"theme":"dark-plus","font":{"enabled":true}}}`.

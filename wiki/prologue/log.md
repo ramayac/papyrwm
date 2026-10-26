@@ -7,6 +7,17 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-10-26] lint | verify picker, TrueType and dark-plus docs against code
+
+- Merged `main` (PR #3, #4) into `chore/audit002-dx` and checked every changed claim in
+  README, AGENTS, CHANGELOG, THIRD_PARTY_NOTICES and the wiki against the code.
+- Fixed [colors](../colors.md) (dark-plus column, font inheritance by `style`, picker
+  text colours), [docker](../docker.md) (`font-misc-misc`), [frame decorations](../frame-decorations.md),
+  [retro UI](../retro-ui-plan.md), [truetype-font-plan](../truetype-font-plan.md) (merged status,
+  original-plan scope), [dependencies](../dependencies.md) and the index.
+- Refreshed the Audit 2 line references and added the new duplication in
+  [audit001](../audit001.md).
+
 ## [2026-10-23] feature | implement opt-in TrueType text
 
 - [truetype-font-plan](../truetype-font-plan.md) is now `current` with delivered
@@ -18,6 +29,10 @@ Append-only timeline of wiki maintenance activity.
   `theme-picker-<name>-truetype-{off,on}`.
 - Lesson: stored titles keep Unicode now; tests asserting `?` substitution must
   check the core backend's drawn text (`titleFont.fit`), not `Frame.Title`.
+
+## [2026-10-22] plan | Audit 2 added to audit001.md
+
+- [audit001.md](../audit001.md) | Added the Audit 2 plan: split `internal/wm/main.go`, debug and test experience, docs drift, wiki lint fields. Not started.
 
 ## [2026-10-18] plan | TrueType rendering for a future branch
 
@@ -52,7 +67,3 @@ Append-only timeline of wiki maintenance activity.
 - Added required files (README, index, prologue/, operations/) from the wiki-engine scaffold and filled in the PapyrWM repo map and index.
 - Added front matter to every page; retro-ui-plan.md is `current` (implemented).
 - Linked leaf pages to related pages; fixed heading levels, a bare URL, a false link match and stray `#` lines.
-
-## [2026-10-22] plan | Audit 2 added to audit001.md
-
-- [audit001.md](../audit001.md) | Added the Audit 2 plan: split `internal/wm/main.go`, debug and test experience, docs drift, wiki lint fields. Not started.

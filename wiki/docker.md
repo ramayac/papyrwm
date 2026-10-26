@@ -51,7 +51,7 @@ make lint
 - **Autostart**: Seeded with three mock windows (`red`, `green`, `blue`)
 - **Display**: Virtual X server running at `1280x720x24`
 - **Cursor**: Standard `left_ptr` cursor initialized via `xsetroot`
-- **Fonts**: The core `fixed` font comes from the X server; opt-in TrueType uses the Go Regular face compiled into the binary, so no font package is installed and captures are deterministic
+- **Fonts**: The core `fixed` font comes from the X server; the image installs it with `font-misc-misc`. Opt-in TrueType uses the Go Regular face compiled into the binary, so it needs no extra font package and its captures do not depend on system fonts
 - **Shutdown**: Entrypoint traps `INT`/`TERM`/`HUP`, requests PapyrWM shutdown, and cleans up Xvfb/VNC/noVNC child processes
 
 ## Test Windows (`papyr-mock`)
