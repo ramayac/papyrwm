@@ -64,7 +64,7 @@ internal/wm/theme.go
 
 internal/wm/theme_draw.go         (native bevels, controls and caption text via drawText; win31 + windowmaker renderers)
 
-theme/                            (package theme: go:embed of *.json — papyr, win31, windowmaker, dark-plus; ALL colours live here)
+theme/                            (package theme: go:embed of *.json — papyr, win31, windowmaker, dark-plus, motif; ALL colours live here)
 internal/wm/title.go              (caption font prepare/reuse, title fallback/cache/updates, Unicode normalization)
 
 internal/wm/text.go               (ALL text rendering: one place for both backends)
@@ -192,6 +192,7 @@ PapyrWM/
 ├── theme/                        # Built-in theme JSON files (go:embed)
 │   ├── dark-plus.json
 │   ├── embed.go
+│   ├── motif.json
 │   ├── papyr.json
 │   ├── win31.json
 │   └── windowmaker.json

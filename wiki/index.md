@@ -39,7 +39,7 @@ tags: [wiki, index]
 ## Plans
 
 - [truetype-font-plan.md](truetype-font-plan.md) | Opt-in pure-Go antialiased fonts (implemented): delivered scope, deviations, measurements, configuration, X11 upload and on/off tests.
-- [retro-ui-plan.md](retro-ui-plan.md) | Retro UI themes and live theme picker: implemented (win31 default, windowmaker, papyr, dark-plus, JSON themes, button placement, Super+T picker).
+- [retro-ui-plan.md](retro-ui-plan.md) | Retro UI themes and live theme picker: implemented (win31 default, windowmaker, papyr, dark-plus, motif, JSON themes, button placement, Super+T picker).
 - [ipc_plan.md](ipc_plan.md) | IPC socket and papyrwm-ctl (implemented v1).
 - [docker_audit_plan.md](docker_audit_plan.md) | Docker images and audit fixes; execution source of truth.
 - [audit001.md](audit001.md) | Code reuse and simplicity audits: Audit 1 (A1–A6) and Audit 2 (main.go split, debug and test experience, docs drift; Audit 2 planned). `[wip]`

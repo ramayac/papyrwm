@@ -28,6 +28,9 @@
 - Added `dark-plus`, a VS Code Dark+-inspired charcoal/blue theme using the
   win31 renderer. Embedded theme and picker screenshot tests discover it
   automatically from its JSON file.
+- Added `motif`, a Sun OpenWindows/Motif-era theme (teal desktop, light-grey
+  faces, black outlines, darker focused caption) on the win31 renderer. Colours
+  only: no new style or geometry.
 - Removed duplicated code: one mock colour table (`internal/mockcolors`),
   theme style constants, a shared config-dir helper, table-driven key/mouse
   bindings, one root ClientMessage dispatcher, shared screenshot/pixel test

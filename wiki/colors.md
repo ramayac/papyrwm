@@ -5,7 +5,7 @@ type: concept
 lifecycle: current
 description: "Colour roles, JSON theme files, override precedence and theme previews."
 created: "2026-08-02"
-updated: "2026-10-26"
+updated: "2026-10-30"
 tags: [themes, colors]
 ---
 # Colors
@@ -18,8 +18,9 @@ tags: [themes, colors]
 
 **All colours live in theme files**, not in `config.json`. Built-in themes are
 [`theme/papyr.json`](../theme/papyr.json), [`theme/win31.json`](../theme/win31.json),
-[`theme/windowmaker.json`](../theme/windowmaker.json) and
-[`theme/dark-plus.json`](../theme/dark-plus.json), compiled into the binary with
+[`theme/windowmaker.json`](../theme/windowmaker.json),
+[`theme/dark-plus.json`](../theme/dark-plus.json) and
+[`theme/motif.json`](../theme/motif.json), compiled into the binary with
 `go:embed`.
 
 [`theme/dark-plus.json`](../theme/dark-plus.json) adds a VS Code Dark+-inspired
@@ -30,6 +31,12 @@ The filename/picker identifier is `dark-plus` because theme names do not allow
 uppercase letters or `+`. This changes WM decorations, not application themes.
 Its light outline also keeps button glyphs and picker help readable: the
 existing renderer uses that colour role for both.
+
+[`theme/motif.json`](../theme/motif.json) is a colours-only theme on the win31
+renderer, taken from a Sun OpenWindows screenshot: `3FA0C0` desktop, `CCCCCC`
+faces, `A0A0A0` shadows, black outlines, and a `AAAAAA` focused caption over the
+`CCCCCC` unfocused one. Text is black in both states. It has no OPEN LOOK
+geometry (centred titles, corner marks): that would need a new style.
 
 `config.json` only picks a theme:
 
@@ -47,19 +54,19 @@ is a red-caption win31.
 
 Every theme file defines all 11 roles (enforced by `TestBuiltinThemeFilesComplete`):
 
-| Role | papyr | win31 | windowmaker | dark-plus | Use |
-|---|---|---|---|---|---|
-| `background` | `000000` | `008080` | `505075` | `1E1E1E` | Root window (desktop) and gaps |
-| `border_active` | `FFD700` | `000080` | `000000` | `007ACC` | papyr checkerboard / unframed fallback border, focused |
-| `border_inactive` | `996515` | `808080` | `555555` | `3C3C3C` | Same, unfocused |
-| `face` | `FFD700` | `C0C0C0` | `AEAAAE` | `252526` | Surround, buttons, resize bar |
-| `highlight` | `FFFFFF` | `FFFFFF` | `FFFFFF` | `515151` | Raised top/left edges |
-| `shadow` | `996515` | `808080` | `555555` | `181818` | Raised bottom/right edges, grips |
-| `outline` | `000000` | `000000` | `000000` | `CCCCCC` | Outlines, separators, glyphs |
-| `title_active` | `FFD700` | `000080` | `000000` | `094771` | Focused caption |
-| `title_inactive` | `996515` | `808080` | `BEBEBE` | `333333` | Unfocused caption |
-| `text_active` | `000000` | `FFFFFF` | `FFFFFF` | `FFFFFF` | Focused title text |
-| `text_inactive` | `000000` | `C0C0C0` | `000000` | `CCCCCC` | Unfocused title text |
+| Role | papyr | win31 | windowmaker | dark-plus | motif | Use |
+|---|---|---|---|---|---|---|
+| `background` | `000000` | `008080` | `505075` | `1E1E1E` | `3FA0C0` | Root window (desktop) and gaps |
+| `border_active` | `FFD700` | `000080` | `000000` | `007ACC` | `000000` | papyr checkerboard / unframed fallback border, focused |
+| `border_inactive` | `996515` | `808080` | `555555` | `3C3C3C` | `808080` | Same, unfocused |
+| `face` | `FFD700` | `C0C0C0` | `AEAAAE` | `252526` | `CCCCCC` | Surround, buttons, resize bar |
+| `highlight` | `FFFFFF` | `FFFFFF` | `FFFFFF` | `515151` | `FFFFFF` | Raised top/left edges |
+| `shadow` | `996515` | `808080` | `555555` | `181818` | `A0A0A0` | Raised bottom/right edges, grips |
+| `outline` | `000000` | `000000` | `000000` | `CCCCCC` | `000000` | Outlines, separators, glyphs |
+| `title_active` | `FFD700` | `000080` | `000000` | `094771` | `AAAAAA` | Focused caption |
+| `title_inactive` | `996515` | `808080` | `BEBEBE` | `333333` | `CCCCCC` | Unfocused caption |
+| `text_active` | `000000` | `FFFFFF` | `FFFFFF` | `FFFFFF` | `000000` | Focused title text |
+| `text_inactive` | `000000` | `C0C0C0` | `000000` | `CCCCCC` | `000000` | Unfocused title text |
 
 The papyr renderer only uses `background`, `border_active` and `border_inactive`;
 its other roles exist so every file is complete.

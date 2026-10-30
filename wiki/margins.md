@@ -5,7 +5,7 @@ type: concept
 lifecycle: current
 description: "Gap, fallback border width and theme frame extents."
 created: "2026-08-02"
-updated: "2026-10-26"
+updated: "2026-10-30"
 tags: [layout, themes]
 sources:
   - file: internal/wm/layout.go
@@ -34,8 +34,8 @@ PapyrWM separates **gap**, fallback X11 **border width**, and theme-owned
   `titlebar_height + 4px` (4px if no control sits in a bottom zone).
   `windowmaker`: left/right 1px, top `titlebar_height + 2px`, bottom an 8px
   resize bar (`titlebar_height + 2px` if a control sits in a bottom zone).
-  Explicit `papyr`: 8px on each side. `dark-plus` uses the `win31` style, so it
-  has the `win31` extents.
+  Explicit `papyr`: 8px on each side. `dark-plus` and `motif` use the `win31`
+  style, so they have the `win31` extents.
 
 ## Geometry
 

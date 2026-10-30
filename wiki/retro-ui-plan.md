@@ -3,9 +3,9 @@ id: retro-ui-plan
 title: "Retro UI implementation: Windows 3.11 and Window Maker"
 type: concept
 lifecycle: current
-description: "Implemented retro UI plan: Windows 3.11 default, Window Maker, papyr and dark-plus themes, JSON theme files, configurable button placement and the live theme picker."
+description: "Implemented retro UI plan: Windows 3.11 default, Window Maker, papyr, dark-plus and motif themes, JSON theme files, configurable button placement and the live theme picker."
 created: "2026-10-17"
-updated: "2026-10-26"
+updated: "2026-10-30"
 tags: [themes, ui, win31, windowmaker, implemented]
 ---
 # Retro UI implementation: Windows 3.11 and Window Maker
@@ -348,7 +348,7 @@ real XTEST keyboard switching, all built-in styles, user themes, errors,
 fullscreen, reload, focus restoration, resize/Expose and popup cleanup.
 
 Run `make theme-picker-snapshots` for a dedicated screenshot case for every
-built-in JSON theme (including `dark-plus`), each with TrueType off and on. Each opens with Super+T and navigates from
+built-in JSON theme (including `dark-plus` and `motif`), each with TrueType off and on. Each opens with Super+T and navigates from
 another theme with real keyboard input, over explicitly painted managed clients.
 The tests assert theme persistence, focus/stacking, popup centering, palette
 pixels, client fills and ribbon geometry before always writing

@@ -12,6 +12,13 @@ tags: [wiki, log]
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-10-30] themes | add motif theme
+
+- Added [motif.json](../../theme/motif.json), a colours-only theme on the win31
+  renderer, sampled from a Sun OpenWindows screenshot. Documented it in
+  [colors](../colors.md) (palette column), [margins](../margins.md), the
+  README theme table and the CHANGELOG.
+
 ## [2026-10-30] merge | reconcile Audit 2 documentation with main
 
 - Preserved the Audit 2 catalog and log entries alongside the niri comparison,
