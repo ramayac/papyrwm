@@ -5,7 +5,7 @@ type: concept
 lifecycle: wip
 description: "A focused plan to remove duplication and dead layout state, improve shutdown, and bump Go."
 created: "2026-10-17"
-updated: "2026-10-26"
+updated: "2026-10-30"
 tags: [audit, plan]
 ---
 
@@ -679,6 +679,41 @@ Estimate: about $20–50 at API list prices, about 40 % of the
 - [ ] B6 — [x] docs against pre-B1 code · [ ] AGENTS.md tree after B1–B5 · [ ] repo-map · [ ] CHANGELOG Audit 2 entry · [ ] gate grep
 - [ ] Review of the branch diff done, findings resolved
 - [ ] Verification 1–7 passed
+
+### PR #6 integration review (2026-10-30)
+
+Merged `main` at `fc07e7d` into this docs/planning branch. Both sides of the
+catalog and log conflicts were retained. The four pages added by PR #5 now
+use this branch's front-matter schema; their recommendations are unchanged.
+
+The diff still implements none of B1–B5. Its only Go change adds `dark-plus`
+to the unknown-theme error. The shared IPC command table still needs a
+maintainer decision. A3's container shutdown ordering and smoke test, A4's
+manual pan check, post-refactor B6 docs and the manual noVNC check remain open.
+
+**Review findings before marking the docs PR ready:**
+
+- **Tooling blocker:** the installed `wiki-engine` is v1.0.2; the upstream
+  `master` and latest published release also resolve to v1.0.2. It lacks
+  `schema` and `health`, and `wiki-engine lint` exits 1 on `status: accepted`
+  in [wontdo.md](wontdo.md). The earlier v1.2/exit-0 claims above could not
+  be reproduced. Pin and document an obtainable compatible engine revision,
+  or reconcile the migration with the supported engine before claiming the
+  wiki gate passes.
+- **Incomplete source metadata:** 11 `lifecycle: current` pages have no
+  `sources`, including [colors](colors.md), [IPC](ipc_plan.md),
+  [frame decorations](frame-decorations.md) and
+  [TrueType](truetype-font-plan.md). Reconcile these with the declared
+  [schema](prologue/schema.md) and verify any catalog/log exemptions using
+  the compatible engine.
+
+**Verified:** `go test -count=1 -race ./...`, `go vet ./...`,
+`go test -count=1 -tags=integration -timeout=180s ./...`, and
+`golangci-lint run` in the existing `papyrwm:test` image (0 issues).
+`git diff --check` and relative file-link checks passed. All wiki pages
+have the declared required front-matter fields, and declared source paths
+exist; these static checks do not substitute for compatible wiki lint.
+No manual desktop or container shutdown smoke check was performed.
 
 ## Related pages
 

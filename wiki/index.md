@@ -5,7 +5,7 @@ type: concept
 lifecycle: current
 description: "Catalog of all wiki pages with one-line descriptions."
 created: "2026-10-17"
-updated: "2026-10-26"
+updated: "2026-10-30"
 tags: [wiki, index]
 ---
 # Wiki Index
@@ -45,6 +45,10 @@ tags: [wiki, index]
 - [audit001.md](audit001.md) | Code reuse and simplicity audits: Audit 1 (A1–A6) and Audit 2 (main.go split, debug and test experience, docs drift; Audit 2 planned). `[wip]`
 - [config_and_session_plan.md](config_and_session_plan.md) | Config hot-reload and session reliability (partly delivered). `[wip]`
 - [workspaces_plan.md](workspaces_plan.md) | Virtual desktops/workspaces (planned). `[planned]`
+- [audit003.md](audit003.md) | Niri concept comparison and recommendations for PapyrWM 1.0 workspaces, fullscreen and minimap.
+- [audit004.md](audit004.md) | Existing interaction baseline, polish opportunities, prioritization, and privacy-respecting product evidence.
+- [niri-comparison.md](niri-comparison.md) | Detailed source-backed comparison with pinned niri implementation references.
+- [test001.md](test001.md) | Test plan for generated state transitions, invariants, layout fuzzing, Xvfb integration, IPC and sessions. `[planned]`
 
 ## Decisions
 

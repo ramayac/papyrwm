@@ -5,12 +5,26 @@ type: concept
 lifecycle: current
 description: "Append-only timeline of wiki maintenance activity."
 created: "2026-10-17"
-updated: "2026-10-26"
+updated: "2026-10-30"
 tags: [wiki, log]
 ---
 # Wiki Log
 
 Append-only timeline of wiki maintenance activity.
+
+## [2026-10-30] merge | reconcile Audit 2 documentation with main
+
+- Preserved the Audit 2 catalog and log entries alongside the niri comparison,
+  interaction audit and invariant-driven test plan from `main`.
+- Migrated [audit003](../audit003.md), [audit004](../audit004.md),
+  [niri-comparison](../niri-comparison.md) and [test001](../test001.md) to the
+  same front-matter schema as the rest of the PR; retained their scope and
+  recommendations.
+- Recorded the [PR #6 integration review](../audit001.md#pr-6-integration-review-2026-10-30):
+  Go/race/vet/Xvfb checks pass and containerized Go lint reports 0 issues.
+  Wiki lint remains blocked by the available engine version; source metadata
+  is incomplete under the PR's declared schema. Audit 2 code work is still
+  planned, not implemented.
 
 ## [2026-10-26] lint | verify picker, TrueType and dark-plus docs against code
 
@@ -30,6 +44,33 @@ Append-only timeline of wiki maintenance activity.
 - Fixed older drift in AGENTS, README, CHANGELOG and the IPC, margins, cyclic-width,
   lessons, repo-map, config/session and docker pages (see
   [audit001](../audit001.md#b6--docs-drift)).
+
+## [2026-10-24] audit | document interaction polish and evidence
+
+- Added [audit004.md](../audit004.md) to distinguish existing PapyrWM
+  interactions from optional polish and to prioritize workspace correctness.
+- Recorded conditional candidates for reverse width cycling, focus-pan policy
+  and drag edge auto-scroll, with trade-offs and evidence to gather first.
+- Recommended opt-in local diagnostics only; no remote telemetry or runtime
+  behavior changes.
+
+## [2026-10-24] plan | add invariant-driven test plan
+
+- Added [test001.md](../test001.md) with staged recommendations for geometry
+  fuzzing, workspace operation sequences, centralized invariants, Xvfb
+  visibility/EWMH checks, fullscreen messages, minimap lifecycle, IPC and
+  session compatibility.
+- Linked the plan from [audit003.md](../audit003.md) and the wiki catalog.
+- Documentation only; no tests or runtime behavior changed.
+
+## [2026-10-24] audit | record niri concepts for PapyrWM 1.0
+
+- Added [audit003.md](../audit003.md) with a comparison table, current-state
+  findings and recommendations reflecting the confirmed 1.0 scope.
+- Kept [niri-comparison.md](../niri-comparison.md) as the detailed pinned-source
+  companion and linked both from the catalog.
+- Marked the older workspace-count and move-window choices as superseded in
+  [workspaces_plan.md](../workspaces_plan.md); no runtime code changed.
 
 ## [2026-10-23] feature | implement opt-in TrueType text
 
