@@ -9,6 +9,12 @@ tags: [workspaces, plan]
 
 **Status:** 🔲 Planned | **Target:** Phase 1 (gold release) | **Date:** 2026-08-08
 
+> **Updated direction:** The fixed-ten/no-window-migration choices below are
+> historical draft decisions. The 1.0 direction is a configurable count
+> defaulting to five, with moving the focused window between workspaces in
+> scope. See [audit003.md](audit003.md) for the current comparison and
+> recommendations before implementation.
+
 ## Motivation
 
 PapyrWM currently has one infinite ribbon. With more than ~6 windows,
@@ -176,6 +182,8 @@ func (wm *PapyrWM) switchWorkspace(n int) {
 
 ## Related
 
+- [audit003.md](audit003.md) — revised 1.0 scope and source-backed niri comparison
+- [niri-comparison.md](niri-comparison.md) — detailed pinned-source notes
 - [mega_plan.md](mega_plan.md) — roadmap phases A1/A6 referenced above
 - [paperwm-concepts.md](paperwm-concepts.md) — PaperWM concepts behind workspaces
 - [ipc_plan.md](ipc_plan.md) — IPC commands workspaces would extend
