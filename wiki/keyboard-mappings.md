@@ -2,14 +2,14 @@
 status: current
 description: "All keyboard and mouse bindings and frame control activation."
 created: 2026-08-02
-updated: 2026-10-17
+updated: 2026-11-21
 tags: [keybindings, mouse]
 ---
 # Keyboard & Mouse Mappings
 
 **Feature:** All keybindings and mouse bindings  
-**Implemented:** day one (expanded 2026-08-02)  
-**Files:** `config.go`, `main.go`
+**Implemented:** day one (expanded 2026-08-02, workspaces 2026-11-20)  
+**Files:** `config.go`, `config_reload.go`, `main.go`
 
 ## Overview
 
@@ -38,10 +38,19 @@ section.
 | `focus_left` | `Mod4-h` | Focus previous window (scroll ribbon left) |
 | `focus_right` | `Mod4-l` | Focus next window (scroll ribbon right) |
 | `cycle_width` | `Mod4-w` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
-| `save_session` | `Mod4-Shift-s` | Save current workspace to `session.json` |
+| `save_session` | `Mod4-Shift-s` | Save all workspaces to `session.json` |
 | `quit` | `Mod4-Shift-q` | Quit PapyrWM (saves session first) |
-| `clear_session` | `Mod4-Shift-Delete` | Clear session (close all windows + delete session file) |
+| `clear_session` | `Mod4-Shift-Delete` | Clear session (close all windows across all workspaces + delete session file) |
 | `close_window` | `Mod4-Shift-c` | Close focused window |
+
+### Workspace keys
+
+Workspace count defaults to 5 and is configurable via `workspaces` (1–10) in `config.json`.
+
+| Binding | Action |
+|---|---|
+| `Mod4-1` … `Mod4-9`, `Mod4-0` | Switch to workspace 1 … 10 |
+| `Mod4-Shift-1` … `Mod4-Shift-9`, `Mod4-Shift-0` | Move focused window to workspace 1 … 10 |
 
 ### Theme picker
 
@@ -169,9 +178,9 @@ Common combinations:
 
 ## Design decisions
 
-- **Mouse bindings are hardcoded** — they use raw X11 button numbers (`4`,
-  `5`, `1`) which don't map cleanly to a JSON config. Making them
-  configurable would require a button-name-to-number lookup table.
+- **Mouse bindings are configurable** — set via `mouse` (`scroll_right`,
+  `scroll_left`, `drag_reorder`, `click_to_focus`) in `config.json` using
+  xgbutil button strings (e.g. `"Mod4-5"`, `"Mod4-1"`, `"1"`).
 - **Bare scroll works without Super** — matches PaperWM's philosophy of
   fluid, input-agnostic navigation. You can pan with just the scroll wheel
   on empty desktop space.

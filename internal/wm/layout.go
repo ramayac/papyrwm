@@ -141,22 +141,38 @@ func (wm *PapyrWM) windowClientHeight(idx int) int {
 	return max(1, wm.ScreenHeight-(wm.Cfg.Gap*2)-(wm.Cfg.BorderWidth*2))
 }
 
-// findWindowIndexAt returns the ribbon index of the window at rootX, or -1.
+// findExactWindowIndexAt returns the ribbon index of the window whose outer
+// horizontal bounds contain rootX, or -1 if rootX falls in a gap or outside
+// all windows. Runs in O(N) with a single camera snapshot.
+func (wm *PapyrWM) findExactWindowIndexAt(rootX int16) int {
+	ws := wm.activeWS()
+	if len(ws.Windows) == 0 {
+		return -1
+	}
+	// Capture the camera position once so all windows are tested against
+	// a consistent coordinate system.
+	wmx := wm.cameraX()
+	p := wm.layoutParams()
+	rx := 0
+	for i := range ws.Windows {
+		screenX := p.Gap + rx - wmx
+		w := ws.WindowOuterWidth(i, p)
+		if int(rootX) >= screenX && int(rootX) <= screenX+w {
+			return i
+		}
+		rx += w + p.Gap
+	}
+	return -1
+}
+
+// findWindowIndexAt returns the ribbon index of the window at rootX, falling
+// back to wm.FocusIdx when rootX is in a gap (or -1 if the ribbon is empty).
 func (wm *PapyrWM) findWindowIndexAt(rootX int16) int {
 	if len(wm.Windows) == 0 {
 		return -1
 	}
-	// Capture the camera position once so all windows are tested against
-	// a consistent coordinate system. Otherwise an animation goroutine
-	// could shift cameraX between windowScreenX calls, causing the wrong
-	// window to be matched.
-	wmx := wm.cameraX()
-	for i := range wm.Windows {
-		screenX := wm.Cfg.Gap + wm.ribbonX(i) - wmx
-		w := wm.windowOuterWidth(i)
-		if int(rootX) >= screenX && int(rootX) <= screenX+w {
-			return i
-		}
+	if idx := wm.findExactWindowIndexAt(rootX); idx != -1 {
+		return idx
 	}
 	return wm.FocusIdx
 }
@@ -219,7 +235,8 @@ func (wm *PapyrWM) applyGeometry(redraw bool) {
 // applyPlacements diffs desired WindowPlacements against cached Frame state
 // and applies the minimal X11 updates required.
 func (wm *PapyrWM) applyPlacements(placements []WindowPlacement, redraw bool) {
-	pal := wm.decorationTheme().Palette
+	t := wm.decorationTheme()
+	pal := t.Palette
 	for _, pl := range placements {
 		frame, hasFrame := wm.Frames[pl.Client]
 
@@ -244,7 +261,7 @@ func (wm *PapyrWM) applyPlacements(placements []WindowPlacement, redraw bool) {
 				continue
 			}
 			wm.resizeFrame(frame, pl.X, pl.Y, pl.W, pl.H)
-			if redraw {
+			if redraw && frame.needsRedraw(pl.Active, pl.W, pl.H, t) {
 				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
 					xproto.CwBackPixel, []uint32{wm.frameBackground(pl.Active)})
 				wm.redrawFrame(frame, pl.Active, pl.W, pl.H)
@@ -282,9 +299,6 @@ func (wm *PapyrWM) applyState() {
 		_ = ewmh.ActiveWindowSet(wm.X, 0)
 		wm.lastFocusedWindow = 0
 	}
-
-	// Set EWMH desktop properties.
-	wm.setEWMHDesktopHints()
 
 	// Publish atomic IPC snapshot for concurrent queries.
 	wm.publishIPCSnapshot()

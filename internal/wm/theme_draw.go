@@ -23,14 +23,20 @@ func (wm *PapyrWM) isFrameActive(f *Frame) bool {
 func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 	t := wm.decorationTheme()
 	l := t.layout(f.W, f.H, f.Minimized)
-	gc, err := xproto.NewGcontextId(wm.X.Conn())
-	if err != nil {
-		log.Printf("Create decoration GC for 0x%x: %v", f.ClientID, err)
-		return
-	}
 	drawable := xproto.Drawable(f.FrameID)
-	xproto.CreateGC(wm.X.Conn(), gc, drawable, 0, nil)
-	defer xproto.FreeGC(wm.X.Conn(), gc)
+	gc := f.gc
+	if gc == 0 {
+		var err error
+		gc, err = xproto.NewGcontextId(wm.X.Conn())
+		if err != nil {
+			log.Printf("Create decoration GC for 0x%x: %v", f.ClientID, err)
+			return
+		}
+		xproto.CreateGC(wm.X.Conn(), gc, drawable, 0, nil)
+		defer xproto.FreeGC(wm.X.Conn(), gc)
+	} else {
+		xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcFillStyle, []uint32{xproto.FillStyleSolid})
+	}
 
 	fillRects := func(color uint32, rects ...frameRect) {
 		var xr [8]xproto.Rectangle
@@ -133,10 +139,12 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 		}
 	}
 	if wm.titleFont == nil || l.Title.W <= 0 {
+		f.markDrawn(active, f.W, f.H, t)
 		return
 	}
 	s := wm.titleFont.fit(f.Title, l.Title.W)
 	if s == "" {
+		f.markDrawn(active, f.W, f.H, t)
 		return
 	}
 	tx := l.Title.X
@@ -144,4 +152,5 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 		tx += max(0, (l.Title.W-wm.titleFont.measure(s))/2)
 	}
 	wm.drawText(wm.titleFont, textTarget{drawable, f.depth, f.visual}, gc, l.Title, tx, s, text, caption)
+	f.markDrawn(active, f.W, f.H, t)
 }

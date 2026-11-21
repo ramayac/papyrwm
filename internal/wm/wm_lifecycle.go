@@ -92,9 +92,11 @@ func (wm *PapyrWM) Quit() {
 	wm.quitting = true
 	wm.releaseDecorationResources()
 	wm.debugf("Quit: saving session then shutting down")
-	// Clear fullscreen state first so all windows are remapped before close.
-	if wm.FullscreenWin != 0 {
-		wm.setFullscreen(wm.FullscreenWin, false)
+	// Clear fullscreen state across all workspaces so windows are remapped before close.
+	for _, ws := range wm.Workspaces {
+		if ws.FullscreenWin != 0 {
+			wm.setFullscreen(ws.FullscreenWin, false)
+		}
 	}
 	if err := wm.SaveSession(); err != nil {
 		log.Printf("SaveSession FAILED during quit: %v", err)
@@ -120,9 +122,18 @@ func (wm *PapyrWM) Quit() {
 
 	// Schedule forced shutdown after grace period.
 	// The event loop continues running, so DestroyNotify events from windows
-	// that close promptly will trigger finishQuit early.
+	// that close promptly will trigger finishQuit early. The timer routes back
+	// to xevent.Main() via a root ClientMessage (reqID=0) so xevent.Quit runs
+	// on the single event-loop thread.
 	wm.quitTimer = time.AfterFunc(2*time.Second, func() {
-		wm.finishQuit("grace period expired — force shutdown")
+		if wm.xDead.Load() || wm.X == nil || wm.ipcCommandAtom == 0 {
+			return
+		}
+		if cm, err := xevent.NewClientMessage(32, wm.X.RootWin(), wm.ipcCommandAtom, 0); err == nil {
+			xproto.SendEvent(wm.X.Conn(), false, wm.X.RootWin(),
+				xproto.EventMaskSubstructureNotify|xproto.EventMaskSubstructureRedirect,
+				string(cm.Bytes()))
+		}
 	})
 }
 
@@ -130,9 +141,12 @@ func (wm *PapyrWM) finishQuit(reason string) {
 	if !wm.xDead.CompareAndSwap(false, true) {
 		return
 	}
-	wm.debugf("Quit: %s — closing X connection", reason)
+	if wm.quitTimer != nil {
+		wm.quitTimer.Stop()
+	}
+	wm.debugf("Quit: %s — exiting event loop", reason)
 	if wm.X != nil {
-		wm.X.Conn().Close()
+		xevent.Quit(wm.X)
 	}
 }
 
@@ -171,6 +185,7 @@ func (wm *PapyrWM) ClearSession() {
 		}
 	}
 
+	wm.wmRestoreState = wmRestoreState{}
 	sessionPath := filepath.Join(configDir(), "session.json")
 	if err := os.Remove(sessionPath); err == nil {
 		wm.debugf("ClearSession: deleted %s", sessionPath)
