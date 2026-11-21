@@ -172,9 +172,10 @@ func runWorkspaceOps(t testing.TB, ops []byte) {
 		case 7: // Toggle fullscreen
 			if len(ws.Windows) > 0 {
 				w := ws.Windows[ws.FocusIdx]
-				if ws.FullscreenWin == w {
+				switch ws.FullscreenWin {
+				case w:
 					ws.FullscreenWin = 0
-				} else if ws.FullscreenWin == 0 {
+				case 0:
 					ws.FullscreenWin = w
 				}
 			}
@@ -217,8 +218,8 @@ func TestWorkspaceSwitchAndMove(t *testing.T) {
 		t.Fatalf("expected %d default workspaces, got %d", defaultWorkspaceCount, len(wm.Workspaces))
 	}
 
-	wm.Workspace.Insert(10, 0, 1)
-	wm.Workspace.Insert(20, 1, 3)
+	wm.Insert(10, 0, 1)
+	wm.Insert(20, 1, 3)
 	wm.FocusIdx = 1
 
 	// Move window 20 to workspace 2 (index 2).
@@ -242,7 +243,7 @@ func TestWorkspaceSwitchAndMove(t *testing.T) {
 
 func TestWorkspaceIPCCommands(t *testing.T) {
 	wm := newWM(nil, DefaultConfig(), 1280, 720)
-	wm.Workspace.Insert(10, 0, defaultWidthRatioIdx)
+	wm.Insert(10, 0, defaultWidthRatioIdx)
 	wm.publishIPCSnapshot()
 
 	send := func(cmd string, arg int) ipcResult {
