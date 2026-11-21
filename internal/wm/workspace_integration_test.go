@@ -175,7 +175,7 @@ func TestIntegration_FullscreenDoesNotSwallowUnmap(t *testing.T) {
 	wm.handleUnmapNotify(xevent.UnmapNotifyEvent{
 		UnmapNotifyEvent: &xproto.UnmapNotifyEvent{Window: w2.Id},
 	})
-	if wm.Workspace.IndexOf(w2.Id) != -1 {
+	if wm.IndexOf(w2.Id) != -1 {
 		t.Fatal("w2 was swallowed after fullscreen toggle instead of being unmanaged")
 	}
 }
@@ -256,8 +256,14 @@ func TestIntegration_PanSkipsClientResizeAndExtents(t *testing.T) {
 
 func TestIntegration_PapyrwmCtlE2E(t *testing.T) {
 	if _, err := exec.LookPath("socat"); err != nil {
-		if _, err := exec.LookPath("nc"); err != nil {
+		ncPath, ncErr := exec.LookPath("nc")
+		if ncErr != nil {
 			t.Skip("neither socat nor nc installed; skipping papyrwm-ctl E2E test")
+		}
+		// Alpine's BusyBox nc does not support Unix domain sockets (-U).
+		helpOut, _ := exec.Command(ncPath, "-h").CombinedOutput()
+		if !strings.Contains(string(helpOut), "-U") {
+			t.Skip("installed nc does not support -U (Unix sockets); skipping papyrwm-ctl E2E test")
 		}
 	}
 
