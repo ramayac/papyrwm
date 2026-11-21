@@ -2,7 +2,7 @@
 status: current
 description: "Bugs found during development, their root causes and fixes."
 created: 2026-08-02
-updated: 2026-10-17
+updated: 2026-11-21
 tags: [lessons, debugging]
 ---
 # Lessons Learned
@@ -47,6 +47,13 @@ Most recent first.
 | 27 | 2026-08-02 | EOF spam on X death | No connection-dead guard for goroutines | `xDead atomic.Bool` |
 | 28 | 2026-08-02 | Build fails (undefined atoms) | Atoms not pre-defined in xgb | `internAtom()` at startup |
 | 29 | 2026-08-02 | Config partial override breaks new keys | New keys missing defaults in existing configs | Additive config: `json.Unmarshal` on top of `DefaultConfig()` |
+| 30 | 2026-10-16 | Nil `Exec` interface panic at startup | Struct literal in `main.go` omitted `Exec` | `newWM()` constructor initializes `OSExecutor{}` |
+| 31 | 2026-10-16 | Client windows destroyed on WM crash | Reparented clients not added to X11 save-set | `ChangeSaveSet` insert in `createFrame`, delete in `destroyFrame` |
+| 32 | 2026-10-16 | 32-bit ARGB client frame `BadMatch` | Depth-32 frame missing `CwBorderPixel` | Pass `CwBorderPixel: 0` in `CreateWindowChecked` |
+| 33 | 2026-10-16 | Concurrent IPC map read/write data race | Event loop didn't acquire `stateMu.Lock()` | Removed `stateMu`; publish immutable `ipcSnapshot` via `atomic.Pointer` |
+| 34 | 2026-10-17 | Theme reload `BadPixmap` in stipple GC | GC value array not in ascending mask-bit order | Order background, fill style, stipple; clear bitmap first |
+| 35 | 2026-10-17 | Theme geometry & fullscreen/minimize drift | Shared extents & unmap suppression edge cases | Track client map transitions; prepare fonts before live commit |
+| 36 | 2026-10-17 | Copy-pasted tables drift silently | Duplicated colour tables, pixel decoders, bindings | Single source of truth (`internal/mockcolors`, binding tables, shared helpers) |
 
 ---
 

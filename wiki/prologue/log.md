@@ -7,6 +7,25 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-21] lint | sync wiki reference pages with current codebase
+
+- Audited all wiki pages against `main` and fixed drift:
+  - [repo-map.md](repo-map.md): added `workspace.go`, `workspace_ops.go`, and
+    `wm_*.go` files, updated `session.go` description, and added `make check` /
+    `make test-integration-race`.
+  - [phases.md](phases.md): marked Phase 2 (`First ingest cycle`) completed.
+  - [ipc_plan.md](../ipc_plan.md): documented implemented `workspace` /
+    `move-to-workspace` commands, optional `"arg"`, and `list-windows` workspace
+    fields.
+  - [keyboard-mappings.md](../keyboard-mappings.md): added workspace bindings
+    (`Mod4-1..0`, `Mod4-Shift-1..0`), updated `save_session` / `clear_session`
+    descriptions, and fixed the contradictory mouse-bindings design note.
+  - [colors.md](../colors.md): fixed lesson cross-reference (lesson 7).
+  - [cyclic-width.md](../cyclic-width.md): added `workspace.go` to `Files`.
+  - [dependencies.md](../dependencies.md): updated launcher config key to
+    `runners` list.
+  - [lessons.md](../lessons.md): added entries #30–#36 to the summary table.
+
 ## [2026-11-21] feature | implement per-workspace session save and restore
 
 - Implemented [per_workspace_session_plan.md](../per_workspace_session_plan.md)

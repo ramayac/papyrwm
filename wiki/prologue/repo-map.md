@@ -18,16 +18,18 @@ WM with retro (Windows 3.11 / Window Maker) frames.
 |---|---|
 | `cmd/papyrwm/main.go` | Entry point: X connection, flags, event loop startup |
 | `cmd/papyr-mock/` | Coloured test client used by integration tests and Docker demos |
-| `internal/wm/main.go` | Core `PapyrWM` state, keybinding wiring, IPC command dispatch |
-| `internal/wm/layout.go` | Ribbon geometry, camera, `Relayout()`, EWMH hints |
+| `internal/wm/main.go` | Core `PapyrWM` state, event-loop dispatch, window management |
+| `internal/wm/workspace.go`, `workspace_ops.go` | Pure X11-free `Workspace` ribbon core, placement math, multi-workspace ops |
+| `internal/wm/layout.go` | Camera math, `ApplyPlacements` diffing, `Relayout()`, EWMH hints |
 | `internal/wm/frame.go` | Reparenting frames, control events, `_NET_FRAME_EXTENTS` |
 | `internal/wm/theme.go`, `theme_draw.go`, `title.go` | Theme resolution, per-style layout, native rendering, titles |
 | `internal/wm/text.go` | Font config/resolution, core vs TrueType backends, rasterization, ZPixmap encoding, `PutImage` upload, font lifecycle |
 | `internal/wm/theme_picker.go`, `theme_selection.go` | Live theme picker popup (owns its own font) and transactional selection |
 | `theme/*.json` | Built-in themes (embedded); all colours live here |
-| `internal/wm/config.go`, `config_reload.go` | Config schema, defaults, hot reload |
+| `internal/wm/config.go`, `config_reload.go` | Config schema, defaults, key/mouse binding tables, hot reload |
+| `internal/wm/wm_animation.go`, `wm_fullscreen.go`, `wm_lifecycle.go`, `wm_spawn.go` | Camera tweening, fullscreen state, quit/clear-session teardown, process spawning |
 | `internal/wm/ipc.go`, `papyrwm-ctl` | Unix-socket IPC and its CLI |
-| `internal/wm/session.go` | Session save/restore |
+| `internal/wm/session.go` | Per-workspace v2 session save/restore (with legacy v1 fallback) |
 | `anim/` | Zero-dependency tween engine |
 | `docker/`, `Dockerfile*` | noVNC/VNC desktop and test images |
 | `testdata/config-matrix/` | Gap/width/animation configs for the matrix tests |
@@ -41,12 +43,14 @@ WM with retro (Windows 3.11 / Window Maker) frames.
 ## Build and Run Path
 
 ```bash
-make build              # bin/papyrwm
-make test               # unit tests (no X server)
-make test-integration   # Xvfb integration tests
-make theme-snapshots    # screenshots for every theme/*.json
-make lint               # golangci-lint in Docker
-make dev                # build + Xephyr + run on :1
+make check                 # verify, vet, CGO=0 build, race unit tests, wiki lint
+make build                 # bin/papyrwm
+make test                  # unit tests (no X server)
+make test-integration      # Xvfb integration tests
+make test-integration-race # Xvfb integration tests with -race
+make theme-snapshots       # screenshots for every theme/*.json
+make lint                  # golangci-lint in Docker
+make dev                   # build + Xephyr + run on :1
 ```
 
 ## Ignored Paths (from .wikirc)
