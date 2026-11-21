@@ -559,7 +559,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		wm.restoreOrderByWin[winID] = restoredOrder
 	}
 
-	if frame, err := wm.createFrameWithAttrs(winID, 0, 0, wm.windowWidth(insertAt), wm.windowHeight(), attrs); err == nil {
+	if frame, err := wm.createFrame(winID, 0, 0, wm.windowWidth(insertAt), wm.windowHeight(), attrs); err == nil {
 		if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 {
 			frame.CanInput = hints.Input != 0
 		}
@@ -740,19 +740,6 @@ func (wm *PapyrWM) runAutostart() {
 		wm.debugf("Autostart: read error: %v", err)
 		log.Printf("autostart: error reading file: %v", err)
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-// internAtom interns a single X atom by name and returns its identifier.
-func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
-	reply, err := xproto.InternAtom(X.Conn(), false, uint16(len(name)), name).Reply()
-	if err != nil {
-		log.Fatalf("Failed to intern atom %q: %v", name, err)
-	}
-	return reply.Atom
 }
 
 // ---------------------------------------------------------------------------

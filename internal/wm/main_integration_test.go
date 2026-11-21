@@ -330,7 +330,7 @@ func TestIntegration_FrameCreation(t *testing.T) {
 
 	wm.Windows = append(wm.Windows, clientWin.Id)
 
-	frame, err := wm.createFrame(clientWin.Id, 10, 20, 400, 300)
+	frame, err := wm.createFrame(clientWin.Id, 10, 20, 400, 300, nil)
 	if err != nil {
 		t.Fatalf("failed to create frame: %v", err)
 	}
@@ -385,7 +385,7 @@ func TestIntegration_FrameResize(t *testing.T) {
 
 	wm.Windows = append(wm.Windows, clientWin.Id)
 
-	frame, err := wm.createFrame(clientWin.Id, 10, 20, 400, 300)
+	frame, err := wm.createFrame(clientWin.Id, 10, 20, 400, 300, nil)
 	if err != nil {
 		t.Fatalf("failed to create frame: %v", err)
 	}

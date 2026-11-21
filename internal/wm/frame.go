@@ -39,11 +39,7 @@ type Frame struct {
 // createFrame wraps a client window with the configured decorations.
 // Buttons are drawn directly onto the frame — no sub-windows are created.
 // Button hits are detected via coordinate check in the ButtonPress handler.
-func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, error) {
-	return wm.createFrameWithAttrs(clientID, x, y, w, h, nil)
-}
-
-func (wm *PapyrWM) createFrameWithAttrs(clientID xproto.Window, x, y, w, h int, attrs *xproto.GetWindowAttributesReply) (*Frame, error) {
+func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int, attrs *xproto.GetWindowAttributesReply) (*Frame, error) {
 	t := wm.decorationTheme()
 	font, err := wm.prepareTitleFont(t)
 	if err != nil {
@@ -330,10 +326,10 @@ func (wm *PapyrWM) redrawFrame(f *Frame, active bool, fw, fh int) {
 		{X: 1, Y: 5, Width: 6, Height: 2}, // minimize dash (top-left)
 	})
 	xproto.PolySegment(wm.X.Conn(), drawable, gc, []xproto.Segment{
-		{X1: rx + 1, Y1: 1, X2: rx + 6, Y2: 6},          // close X (top-right)
-		{X1: rx + 6, Y1: 1, X2: rx + 1, Y2: 6},          // close X
-		{X1: 6, Y1: by + 2, X2: 1, Y2: by + 4},          // left arrow (bottom-left)
-		{X1: 1, Y1: by + 4, X2: 6, Y2: by + 6},          // left arrow
+		{X1: rx + 1, Y1: 1, X2: rx + 6, Y2: 6},           // close X (top-right)
+		{X1: rx + 6, Y1: 1, X2: rx + 1, Y2: 6},           // close X
+		{X1: 6, Y1: by + 2, X2: 1, Y2: by + 4},           // left arrow (bottom-left)
+		{X1: 1, Y1: by + 4, X2: 6, Y2: by + 6},           // left arrow
 		{X1: rx + 1, Y1: by + 2, X2: rx + 6, Y2: by + 4}, // right arrow (bottom-right)
 		{X1: rx + 6, Y1: by + 4, X2: rx + 1, Y2: by + 6}, // right arrow
 	})
