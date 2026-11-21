@@ -26,6 +26,18 @@ Append-only timeline of wiki maintenance activity.
     `runners` list.
   - [lessons.md](../lessons.md): added entries #30–#36 to the summary table.
 
+## [2026-11-21] test | add Moving Squares behavioral oracle, X11 protocol tests, and CI fuzzing
+
+- Added `internal/wm/behavior_oracle_integration_test.go` with the 4-oracle
+  `TestIntegration_MovingSquares` scenario test (geometry, visibility,
+  framebuffer pixel, and EWMH verification after every step), plus Xvfb tests
+  for override-redirect/transient dialogs, `_NET_WM_STATE` fullscreen messages,
+  `WM_DELETE_WINDOW` vs `KillClient` fallback, RandR screen resize, and
+  multi-window `papyrwm-ctl` E2E.
+- Added 5-second CI fuzz smoke tests (`FuzzWorkspaceStateMachine` and
+  `FuzzImageTiles`) to `.github/workflows/ci.yml` and added `socat` to the
+  Docker `test` stage so `papyrwm-ctl` E2E runs in Docker CI too.
+
 ## [2026-11-21] feature | implement per-workspace session save and restore
 
 - Implemented [per_workspace_session_plan.md](../per_workspace_session_plan.md)
