@@ -184,6 +184,5 @@ func (wm *PapyrWM) switchWorkspace(n int) {
 
 - [audit003.md](audit003.md) — revised 1.0 scope and source-backed niri comparison
 - [niri-comparison.md](niri-comparison.md) — detailed pinned-source notes
-- [mega_plan.md](mega_plan.md) — roadmap phases A1/A6 referenced above
 - [paperwm-concepts.md](paperwm-concepts.md) — PaperWM concepts behind workspaces
 - [ipc_plan.md](ipc_plan.md) — IPC commands workspaces would extend

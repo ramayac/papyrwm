@@ -102,9 +102,8 @@ func (wm *PapyrWM) Quit() {
 	log.Println("Quitting PapyrWM...")
 
 	// Stop the IPC server — no new control connections accepted.
-	ipcPath := ipcSocketPath()
 	if wm.ipcServer != nil {
-		wm.ipcServer.Stop(ipcPath)
+		wm.ipcServer.Stop()
 	}
 
 	// Close all managed windows gracefully.
@@ -114,25 +113,26 @@ func (wm *PapyrWM) Quit() {
 	}
 
 	if len(wm.Windows) == 0 {
-		wm.debugf("Quit: no windows, closing X connection now")
-		wm.xDead.Store(true)
-		if wm.X != nil {
-			wm.X.Conn().Close()
-		}
+		wm.finishQuit("no windows")
 		return
 	}
 
 	// Schedule forced shutdown after grace period.
 	// The event loop continues running, so DestroyNotify events from windows
-	// that close promptly will be processed normally.
-	time.AfterFunc(2*time.Second, func() {
-		wm.debugf("Quit: grace period expired — force shutdown")
-		wm.xDead.Store(true)
-		if wm.X != nil {
-			wm.X.Conn().Close()
-		}
-		wm.debugf("Quit: connection closed")
+	// that close promptly will trigger finishQuit early.
+	wm.quitTimer = time.AfterFunc(2*time.Second, func() {
+		wm.finishQuit("grace period expired — force shutdown")
 	})
+}
+
+func (wm *PapyrWM) finishQuit(reason string) {
+	if !wm.xDead.CompareAndSwap(false, true) {
+		return
+	}
+	wm.debugf("Quit: %s — closing X connection", reason)
+	if wm.X != nil {
+		wm.X.Conn().Close()
+	}
 }
 
 // ClearSession closes all managed windows, deletes the saved session file,
@@ -144,10 +144,27 @@ func (wm *PapyrWM) ClearSession() {
 	for _, winID := range wm.Windows {
 		wm.sendDeleteWindow(winID)
 	}
-	wm.FullscreenWin = 0
-	wm.FocusIdx = 0
-	// Reset per-window ratio tracking so stale entries don't accumulate.
-	wm.winWidthRatioIdx = make(map[xproto.Window]int)
+	if wm.FullscreenWin != 0 {
+		if wm.X != nil {
+			wm.setFullscreen(wm.FullscreenWin, false)
+		} else {
+			wm.FullscreenWin = 0
+		}
+	}
+	if len(wm.Windows) == 0 {
+		wm.FocusIdx = 0
+	}
+	// Prune stale ratio entries for windows no longer managed; live windows
+	// retain their ratios until they actually close (via removeWindow).
+	live := make(map[xproto.Window]bool, len(wm.Windows))
+	for _, w := range wm.Windows {
+		live[w] = true
+	}
+	for w := range wm.winWidthRatioIdx {
+		if !live[w] {
+			delete(wm.winWidthRatioIdx, w)
+		}
+	}
 
 	sessionPath := filepath.Join(configDir(), "session.json")
 	if err := os.Remove(sessionPath); err == nil {

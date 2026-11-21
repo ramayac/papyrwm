@@ -43,7 +43,9 @@ type Tween struct {
 
 	C    <-chan struct{} // ticks once per frame (~16ms)
 	done chan struct{}
+	stop chan struct{}
 
+	stopOnce sync.Once
 	mu       sync.Mutex
 	elapsed  time.Duration
 	finished bool
@@ -51,7 +53,8 @@ type Tween struct {
 
 // New creates and starts a Tween. It ticks approximately every 16ms (~60 fps).
 // The caller should range over t.C and call t.Value() to get the current
-// interpolated value. After the channel closes, the final value equals End.
+// interpolated value. Call Stop to cancel an in-flight tween early. After the
+// channel closes, if the tween completed naturally, the final value equals End.
 func New(start, end float64, d time.Duration, easing Easing) *Tween {
 	ch := make(chan struct{})
 	t := &Tween{
@@ -61,9 +64,18 @@ func New(start, end float64, d time.Duration, easing Easing) *Tween {
 		Easing:   easing,
 		C:        ch,
 		done:     make(chan struct{}),
+		stop:     make(chan struct{}),
 	}
 	go t.run(ch)
 	return t
+}
+
+// Stop cancels the tween early, stopping its ticker and releasing its goroutine.
+// Safe to call multiple times or after the tween has already finished.
+func (t *Tween) Stop() {
+	t.stopOnce.Do(func() {
+		close(t.stop)
+	})
 }
 
 func (t *Tween) run(ch chan struct{}) {
@@ -76,6 +88,8 @@ func (t *Tween) run(ch chan struct{}) {
 	started := time.Now()
 	for {
 		select {
+		case <-t.stop:
+			return
 		case <-ticker.C:
 			durSince := time.Since(started)
 			t.mu.Lock()
@@ -87,6 +101,7 @@ func (t *Tween) run(ch chan struct{}) {
 				// Send one final tick.
 				select {
 				case ch <- struct{}{}:
+				case <-t.stop:
 				default:
 				}
 				return
@@ -94,6 +109,8 @@ func (t *Tween) run(ch chan struct{}) {
 			t.mu.Unlock()
 			select {
 			case ch <- struct{}{}:
+			case <-t.stop:
+				return
 			default:
 				// Consumer is slow — skip this frame.
 			}

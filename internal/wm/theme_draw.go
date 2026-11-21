@@ -1,18 +1,20 @@
 package wm
 
 import (
-	"github.com/jezek/xgb/xproto"
 	"log"
+
+	"github.com/jezek/xgb/xproto"
 )
 
 func (wm *PapyrWM) frameBackground(active bool) uint32 {
-	if wm.decorationTheme().Style != stylePapyr {
-		return wm.decorationTheme().Palette.Face
+	t := wm.decorationTheme()
+	if t.Style != stylePapyr {
+		return t.Palette.Face
 	}
 	if active {
-		return wm.BorderActive
+		return t.Palette.BorderActive
 	}
-	return wm.BorderInactive
+	return t.Palette.BorderInactive
 }
 func (wm *PapyrWM) isFrameActive(f *Frame) bool {
 	return wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) && wm.Windows[wm.FocusIdx] == f.ClientID
@@ -22,31 +24,36 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 	t := wm.decorationTheme()
 	l := t.layout(f.W, f.H, f.Minimized)
 	gc, err := xproto.NewGcontextId(wm.X.Conn())
-	if err == nil {
-		err = xproto.CreateGCChecked(wm.X.Conn(), gc, xproto.Drawable(f.FrameID), 0, nil).Check()
-	}
 	if err != nil {
 		log.Printf("Create decoration GC for 0x%x: %v", f.ClientID, err)
 		return
 	}
+	drawable := xproto.Drawable(f.FrameID)
+	xproto.CreateGC(wm.X.Conn(), gc, drawable, 0, nil)
 	defer xproto.FreeGC(wm.X.Conn(), gc)
-	fill := func(r frameRect, color uint32) {
-		if r.W <= 0 || r.H <= 0 {
+
+	fillRects := func(color uint32, rects ...frameRect) {
+		var xr [8]xproto.Rectangle
+		out := xr[:0]
+		for _, r := range rects {
+			if r.W > 0 && r.H > 0 {
+				out = append(out, xproto.Rectangle{X: int16(r.X), Y: int16(r.Y), Width: uint16(r.W), Height: uint16(r.H)})
+			}
+		}
+		if len(out) == 0 {
 			return
 		}
 		xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground, []uint32{color})
-		xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(f.FrameID), gc, []xproto.Rectangle{{X: int16(r.X), Y: int16(r.Y), Width: uint16(r.W), Height: uint16(r.H)}})
+		xproto.PolyFillRectangle(wm.X.Conn(), drawable, gc, out)
 	}
 	bevel := func(r frameRect, down bool) {
 		hi, lo := t.Palette.Highlight, t.Palette.Shadow
 		if down {
 			hi, lo = lo, hi
 		}
-		fill(r, t.Palette.Face)
-		fill(frameRect{r.X, r.Y, r.W, 1}, hi)
-		fill(frameRect{r.X, r.Y, 1, r.H}, hi)
-		fill(frameRect{r.X, r.Y + r.H - 1, r.W, 1}, lo)
-		fill(frameRect{r.X + r.W - 1, r.Y, 1, r.H}, lo)
+		fillRects(t.Palette.Face, r)
+		fillRects(hi, frameRect{r.X, r.Y, r.W, 1}, frameRect{r.X, r.Y, 1, r.H})
+		fillRects(lo, frameRect{r.X, r.Y + r.H - 1, r.W, 1}, frameRect{r.X + r.W - 1, r.Y, 1, r.H})
 	}
 	caption, text := t.Palette.TitleInactive, t.Palette.TextInactive
 	if active {
@@ -56,38 +63,39 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 	e := t.Extents
 	if t.Style == styleWindowMaker {
 		// Black outline and separators, flat beveled title bar, resize bar with corner grips.
-		fill(frameRect{0, 0, f.W, e.Top}, t.Palette.Outline)
-		fill(frameRect{0, f.H - e.Bottom, f.W, e.Bottom}, t.Palette.Outline)
-		fill(frameRect{0, e.Top, e.Left, f.H - e.Top - e.Bottom}, t.Palette.Outline)
-		fill(frameRect{f.W - e.Right, e.Top, e.Right, f.H - e.Top - e.Bottom}, t.Palette.Outline)
+		fillRects(t.Palette.Outline,
+			frameRect{0, 0, f.W, e.Top},
+			frameRect{0, f.H - e.Bottom, f.W, e.Bottom},
+			frameRect{0, e.Top, e.Left, f.H - e.Top - e.Bottom},
+			frameRect{f.W - e.Right, e.Top, e.Right, f.H - e.Top - e.Bottom},
+		)
 		c := l.Caption
-		fill(c, caption)
-		fill(frameRect{c.X, c.Y, c.W, 1}, t.Palette.Highlight)
-		fill(frameRect{c.X, c.Y, 1, c.H}, t.Palette.Highlight)
-		fill(frameRect{c.X, c.Y + c.H - 1, c.W, 1}, t.Palette.Shadow)
-		fill(frameRect{c.X + c.W - 1, c.Y, 1, c.H}, t.Palette.Shadow)
+		fillRects(caption, c)
+		fillRects(t.Palette.Highlight, frameRect{c.X, c.Y, c.W, 1}, frameRect{c.X, c.Y, 1, c.H})
+		fillRects(t.Palette.Shadow, frameRect{c.X, c.Y + c.H - 1, c.W, 1}, frameRect{c.X + c.W - 1, c.Y, 1, c.H})
 		bar := frameRect{1, f.H - e.Bottom + 1, f.W - 2, e.Bottom - 2}
 		bevel(bar, false)
 		if grip := 28; f.W > 4*grip && !t.Buttons.hasBottom() {
-			for _, x := range []int{grip, f.W - grip - 2} {
-				fill(frameRect{x, bar.Y, 1, bar.H}, t.Palette.Shadow)
-				fill(frameRect{x + 1, bar.Y, 1, bar.H}, t.Palette.Highlight)
-			}
+			x1, x2 := grip, f.W-grip-2
+			fillRects(t.Palette.Shadow, frameRect{x1, bar.Y, 1, bar.H}, frameRect{x2, bar.Y, 1, bar.H})
+			fillRects(t.Palette.Highlight, frameRect{x1 + 1, bar.Y, 1, bar.H}, frameRect{x2 + 1, bar.Y, 1, bar.H})
 		}
 	} else {
-		fill(frameRect{0, 0, f.W, e.Top}, t.Palette.Face)
-		fill(frameRect{0, f.H - e.Bottom, f.W, e.Bottom}, t.Palette.Face)
-		fill(frameRect{0, e.Top, e.Left, f.H - e.Top - e.Bottom}, t.Palette.Face)
-		fill(frameRect{f.W - e.Right, e.Top, e.Right, f.H - e.Top - e.Bottom}, t.Palette.Face)
-		fill(frameRect{0, 0, f.W, 1}, t.Palette.Outline)
-		fill(frameRect{0, 0, 1, f.H}, t.Palette.Outline)
-		fill(frameRect{0, f.H - 1, f.W, 1}, t.Palette.Outline)
-		fill(frameRect{f.W - 1, 0, 1, f.H}, t.Palette.Outline)
-		fill(frameRect{1, 1, f.W - 2, 1}, t.Palette.Highlight)
-		fill(frameRect{1, 1, 1, f.H - 2}, t.Palette.Highlight)
-		fill(frameRect{1, f.H - 2, f.W - 2, 1}, t.Palette.Shadow)
-		fill(frameRect{f.W - 2, 1, 1, f.H - 2}, t.Palette.Shadow)
-		fill(l.Caption, caption)
+		fillRects(t.Palette.Face,
+			frameRect{0, 0, f.W, e.Top},
+			frameRect{0, f.H - e.Bottom, f.W, e.Bottom},
+			frameRect{0, e.Top, e.Left, f.H - e.Top - e.Bottom},
+			frameRect{f.W - e.Right, e.Top, e.Right, f.H - e.Top - e.Bottom},
+		)
+		fillRects(t.Palette.Outline,
+			frameRect{0, 0, f.W, 1},
+			frameRect{0, 0, 1, f.H},
+			frameRect{0, f.H - 1, f.W, 1},
+			frameRect{f.W - 1, 0, 1, f.H},
+		)
+		fillRects(t.Palette.Highlight, frameRect{1, 1, f.W - 2, 1}, frameRect{1, 1, 1, f.H - 2})
+		fillRects(t.Palette.Shadow, frameRect{1, f.H - 2, f.W - 2, 1}, frameRect{f.W - 2, 1, 1, f.H - 2})
+		fillRects(caption, l.Caption)
 	}
 	for _, b := range l.Buttons {
 		down := f.Pressed == b.Action && f.PressInside
@@ -97,19 +105,21 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 			x++
 			y++
 		}
-		xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground, []uint32{t.Palette.Outline})
 		var seg []xproto.Segment
 		switch b.Action {
 		case collapseAction:
 			if t.Style == styleWindowMaker {
 				// Miniaturize: a small hollow window.
-				fill(frameRect{x + 1, y + 1, 6, 6}, t.Palette.Outline)
-				fill(frameRect{x + 2, y + 3, 4, 3}, t.Palette.Face)
+				fillRects(t.Palette.Outline, frameRect{x + 1, y + 1, 6, 6})
+				fillRects(t.Palette.Face, frameRect{x + 2, y + 3, 4, 3})
 				break
 			}
-			for i := 0; i < 4; i++ {
-				fill(frameRect{x + i, y + 2 + i, 7 - 2*i, 1}, t.Palette.Outline)
-			}
+			fillRects(t.Palette.Outline,
+				frameRect{x, y + 2, 7, 1},
+				frameRect{x + 1, y + 3, 5, 1},
+				frameRect{x + 2, y + 4, 3, 1},
+				frameRect{x + 3, y + 5, 1, 1},
+			)
 		case closeAction:
 			seg = []xproto.Segment{{X1: int16(x + 1), Y1: int16(y + 1), X2: int16(x + 6), Y2: int16(y + 6)}, {X1: int16(x + 6), Y1: int16(y + 1), X2: int16(x + 1), Y2: int16(y + 6)}}
 		case leftAction:
@@ -118,7 +128,8 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 			seg = []xproto.Segment{{X1: int16(x + 2), Y1: int16(y + 1), X2: int16(x + 6), Y2: int16(y + 4)}, {X1: int16(x + 6), Y1: int16(y + 4), X2: int16(x + 2), Y2: int16(y + 7)}}
 		}
 		if len(seg) > 0 {
-			xproto.PolySegment(wm.X.Conn(), xproto.Drawable(f.FrameID), gc, seg)
+			xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground, []uint32{t.Palette.Outline})
+			xproto.PolySegment(wm.X.Conn(), drawable, gc, seg)
 		}
 	}
 	if wm.titleFont == nil || l.Title.W <= 0 {
@@ -132,5 +143,5 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 	if t.Style == styleWindowMaker {
 		tx += max(0, (l.Title.W-wm.titleFont.measure(s))/2)
 	}
-	wm.drawText(wm.titleFont, textTarget{xproto.Drawable(f.FrameID), f.depth, f.visual}, gc, l.Title, tx, s, text, caption)
+	wm.drawText(wm.titleFont, textTarget{drawable, f.depth, f.visual}, gc, l.Title, tx, s, text, caption)
 }

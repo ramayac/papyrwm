@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -21,9 +22,10 @@ import (
 
 // IPCServer listens on a Unix domain socket for control commands.
 type IPCServer struct {
-	listener net.Listener
-	wm       *PapyrWM
-	quitting atomic.Bool
+	listener   net.Listener
+	socketPath string
+	wm         *PapyrWM
+	quitting   atomic.Bool
 }
 
 // ipcRequest is the JSON structure for incoming IPC commands.
@@ -72,8 +74,9 @@ func StartIPC(wm *PapyrWM, socketPath string) (*IPCServer, error) {
 	}
 
 	s := &IPCServer{
-		listener: listener,
-		wm:       wm,
+		listener:   listener,
+		socketPath: socketPath,
+		wm:         wm,
 	}
 	go s.acceptLoop()
 
@@ -82,12 +85,17 @@ func StartIPC(wm *PapyrWM, socketPath string) (*IPCServer, error) {
 }
 
 // Stop shuts down the IPC server and removes the socket file.
-func (s *IPCServer) Stop(socketPath string) {
-	s.quitting.Store(true)
+// Safe to call multiple times.
+func (s *IPCServer) Stop() {
+	if !s.quitting.CompareAndSwap(false, true) {
+		return
+	}
 	if s.listener != nil {
 		s.listener.Close()
 	}
-	os.Remove(socketPath)
+	if s.socketPath != "" {
+		os.Remove(s.socketPath)
+	}
 }
 
 // acceptLoop accepts incoming connections and spawns handlers.
@@ -197,9 +205,52 @@ func marshalResp(ok bool, errMsg string, data json.RawMessage) string {
 	return string(b)
 }
 
+type winInfo struct {
+	ID         xproto.Window `json:"id"`
+	Focused    bool          `json:"focused"`
+	WidthRatio float64       `json:"width_ratio"`
+}
+
+type ipcSnapshot struct {
+	Windows  []winInfo
+	FocusIdx int
+}
+
+type ipcResult struct {
+	ok  bool
+	err string
+}
+
+type ipcCall struct {
+	cmd   string
+	reply chan ipcResult
+}
+
+// publishIPCSnapshot publishes an immutable snapshot of window state
+// to be safely consumed by concurrent IPC reader queries without locks.
+func (wm *PapyrWM) publishIPCSnapshot() {
+	ratios := wm.widthRatios()
+	wins := make([]winInfo, 0, len(wm.Windows))
+	for i, winID := range wm.Windows {
+		ratioIdx := 0
+		if len(ratios) > 0 {
+			ratioIdx = wm.windowRatioIdx(i) % len(ratios)
+		}
+		wins = append(wins, winInfo{
+			ID:         winID,
+			Focused:    i == wm.FocusIdx,
+			WidthRatio: ratios[ratioIdx],
+		})
+	}
+	wm.ipcSnap.Store(&ipcSnapshot{
+		Windows:  wins,
+		FocusIdx: wm.FocusIdx,
+	})
+}
+
 // postIPCCommand sends a mutating IPC command to the main event loop
-// via a PAPYRWM_IPC_COMMAND ClientMessage, and waits up to 2 seconds for
-// the event loop to execute the command and return its result.
+// via a PAPYRWM_IPC_COMMAND ClientMessage carrying only the request ID,
+// and waits up to 2 seconds for the event loop to execute it.
 func (wm *PapyrWM) postIPCCommand(cmd string) (bool, string) {
 	if wm.xDead.Load() || wm.X == nil || wm.ipcCommandAtom == 0 {
 		return false, "window manager is shutting down"
@@ -211,22 +262,10 @@ func (wm *PapyrWM) postIPCCommand(cmd string) (bool, string) {
 	}
 
 	replyCh := make(chan ipcResult, 1)
-	wm.ipcPending.Store(reqID, replyCh)
+	wm.ipcPending.Store(reqID, ipcCall{cmd: cmd, reply: replyCh})
 	defer wm.ipcPending.Delete(reqID)
 
-	// Pack command name into data32[1..4] as byte sequence (up to 16 bytes).
-	cmdBytes := []byte(cmd)
-	if len(cmdBytes) > 16 {
-		cmdBytes = cmdBytes[:16]
-	}
-	data := [5]uint32{reqID}
-	for i, b := range cmdBytes {
-		shift := (i % 4) * 8
-		data[1+i/4] |= uint32(b) << shift
-	}
-
-	cm, err := xevent.NewClientMessage(32, wm.X.RootWin(), wm.ipcCommandAtom,
-		int(data[0]), int(data[1]), int(data[2]), int(data[3]), int(data[4]))
+	cm, err := xevent.NewClientMessage(32, wm.X.RootWin(), wm.ipcCommandAtom, int(reqID))
 	if err != nil {
 		return false, err.Error()
 	}
@@ -242,5 +281,59 @@ func (wm *PapyrWM) postIPCCommand(cmd string) (bool, string) {
 		return res.ok, res.err
 	case <-time.After(2 * time.Second):
 		return false, "timeout waiting for event loop execution"
+	}
+}
+
+// handleIPCCommand looks up the pending IPC call by request ID in data32[0]
+// and executes the mutating command on the main event loop thread.
+func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
+	reqID := e.Data.Data32[0]
+	callVal, ok := wm.ipcPending.Load(reqID)
+	if !ok {
+		return
+	}
+	call, ok := callVal.(ipcCall)
+	if !ok {
+		return
+	}
+	wm.debugf("IPC command: %s (reqID=%d)", call.cmd, reqID)
+
+	var cmdErr error
+	switch call.cmd {
+	case "focus-left":
+		wm.ScrollLeft()
+	case "focus-right":
+		wm.ScrollRight()
+	case "cycle-width":
+		wm.CycleWidth()
+	case "close-window":
+		wm.CloseFocusedWindow()
+	case "quit":
+		wm.Quit()
+	case "reload":
+		newCfg, err := reloadConfig()
+		if err != nil {
+			cmdErr = err
+			break
+		}
+		if err := wm.applyConfig(newCfg); err != nil {
+			log.Printf("Config reload FAILED: %v — keeping old config", err)
+			cmdErr = err
+		}
+	case "save-session":
+		if err := wm.SaveSession(); err != nil {
+			cmdErr = err
+		}
+	case "clear-session":
+		wm.ClearSession()
+	default:
+		wm.debugf("IPC: unknown command: %s", call.cmd)
+		cmdErr = fmt.Errorf("unknown command: %s", call.cmd)
+	}
+
+	if cmdErr != nil {
+		call.reply <- ipcResult{ok: false, err: cmdErr.Error()}
+	} else {
+		call.reply <- ipcResult{ok: true}
 	}
 }

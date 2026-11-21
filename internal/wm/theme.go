@@ -354,12 +354,9 @@ func resolveThemeWith(cfg Config, load func(string) (themeFile, error)) (Theme, 
 	return t, nil
 }
 
-// setTheme commits a resolved theme and the legacy colour fields derived from it.
+// setTheme commits a resolved theme.
 func (wm *PapyrWM) setTheme(t Theme) {
 	wm.Theme = t
-	wm.BgColor = t.Palette.Background
-	wm.BorderActive = t.Palette.BorderActive
-	wm.BorderInactive = t.Palette.BorderInactive
 }
 
 func (wm *PapyrWM) decorationTheme() Theme {

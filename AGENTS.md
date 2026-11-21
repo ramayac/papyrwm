@@ -183,7 +183,9 @@ PapyrWM/
     ├── prologue/                 # schema, repo-map, phases, log (append-only)
     ├── operations/               # ingest / query / lint workflows
     ├── screenshots/              # theme preview PNGs
-    ├── audit001.md
+    ├── audit003.md
+    ├── audit004.md
+    ├── audit005.md
     ├── colors.md
     ├── config_and_session_plan.md
     ├── cursor.md
@@ -191,17 +193,17 @@ PapyrWM/
     ├── dependencies.md
     ├── docker.md
     ├── docker_audit_plan.md
-    ├── fixplan.md
     ├── frame-decorations.md
     ├── ipc_plan.md
     ├── keyboard-mappings.md
     ├── lessons.md
     ├── margins.md
-    ├── mega_plan.md
     ├── minimap.md
-    ├── original-idea.md
+    ├── niri-comparison.md
     ├── paperwm-concepts.md
     ├── retro-ui-plan.md
+    ├── test001.md
+    ├── truetype-font-plan.md
     ├── wontdo.md
     └── workspaces_plan.md
 ```

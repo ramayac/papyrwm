@@ -128,6 +128,20 @@ func TestEasingBoundaries(t *testing.T) {
 	}
 }
 
+func TestTweenStop(t *testing.T) {
+	tw := New(0, 100, 10*time.Second, Linear)
+	tw.Stop()
+	tw.Stop() // idempotent
+	select {
+	case <-tw.Done():
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("tween did not stop promptly")
+	}
+	if tw.Finished() {
+		t.Error("stopped tween should not report Finished()")
+	}
+}
+
 func BenchmarkTween(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		tw := New(0, 1000, 1*time.Millisecond, EaseOutCubic)

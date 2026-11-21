@@ -145,8 +145,14 @@ func (wm *PapyrWM) titleProperty(win xproto.Window, atom, expected xproto.Atom) 
 }
 
 func (wm *PapyrWM) refreshTitle(f *Frame) {
-	name := wm.titleProperty(f.ClientID, wm.netWMNameAtom, wm.utf8StringAtom)
-	legacy := wm.titleProperty(f.ClientID, xproto.AtomWmName, xproto.AtomString)
+	if name := normalizeTitle(wm.titleProperty(f.ClientID, wm.netWMNameAtom, wm.utf8StringAtom)); name != "" {
+		f.Title = name
+		return
+	}
+	if legacy := normalizeTitle(wm.titleProperty(f.ClientID, xproto.AtomWmName, xproto.AtomString)); legacy != "" {
+		f.Title = legacy
+		return
+	}
 	class := wm.titleProperty(f.ClientID, xproto.AtomWmClass, xproto.AtomString)
 	parts := strings.Split(class, "\x00")
 	if len(parts) > 1 && parts[1] != "" {
@@ -154,7 +160,7 @@ func (wm *PapyrWM) refreshTitle(f *Frame) {
 	} else {
 		class = parts[0]
 	}
-	f.Title = titleFromProperties(name, legacy, class, f.ClientID)
+	f.Title = titleFromProperties("", "", class, f.ClientID)
 }
 
 func (wm *PapyrWM) watchTitle(f *Frame) {

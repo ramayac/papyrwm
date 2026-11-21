@@ -64,11 +64,7 @@ func (wm *PapyrWM) SaveSession() error {
 		return err
 	}
 	sessionPath := filepath.Join(configDir(), "session.json")
-	tmp := sessionPath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, sessionPath); err != nil {
+	if err := writeFileAtomic(sessionPath, data, 0600); err != nil {
 		return err
 	}
 	wm.debugf("SaveSession: wrote %s (%d bytes)", sessionPath, len(data))
