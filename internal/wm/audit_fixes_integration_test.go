@@ -120,7 +120,7 @@ func TestIntegration_CreateFrameUnmappedAndCachedGC(t *testing.T) {
 	}
 	client.Sync()
 
-	f, err := wm.createFrameMapped(w.Id, 0, 0, 300, 300, nil, false)
+	f, err := wm.createFrame(w.Id, 0, 0, 300, 300, nil, false)
 	if err != nil {
 		t.Fatalf("createFrameMapped: %v", err)
 	}

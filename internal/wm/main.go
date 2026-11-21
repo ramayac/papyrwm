@@ -567,7 +567,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	}
 
 	initW := targetWS.WindowWidth(insertAt, wm.layoutParams())
-	if frame, err := wm.createFrameMapped(winID, 0, 0, initW, wm.windowHeight(), attrs, targetWSIdx == wm.ActiveWS); err == nil {
+	if frame, err := wm.createFrame(winID, 0, 0, initW, wm.windowHeight(), attrs, targetWSIdx == wm.ActiveWS); err == nil {
 		if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 {
 			frame.CanInput = hints.Input != 0
 		}
