@@ -13,7 +13,7 @@ references: ["source:anim/anim.go", "source:internal/wm/main.go", "source:intern
 A full Go and X11 audit of PapyrWM (~4,200 LOC production code) focused on
 eliminating subtle concurrency/X11 bugs, reducing 60fps panning traffic and
 synchronous round-trips, and simplifying internal structure ahead of 1.0
-workspaces ([audit003.md](audit003.md)). All four phases below are implemented
+workspaces ([functional_core_plan.md](functional_core_plan.md)). All four phases below are implemented
 and verified with `go vet`, `-race` unit tests, and the Xvfb integration suite.
 
 ## Delivered Changes
@@ -84,5 +84,5 @@ and verified with `go vet`, `-race` unit tests, and the Xvfb integration suite.
 
 ## Related Pages
 
-- [audit003.md](audit003.md) — PapyrWM 1.0 workspace and minimap roadmap.
+- [functional_core_plan.md](functional_core_plan.md) — Functional Core / Imperative Shell architecture and multi-workspaces.
 - [lessons.md](lessons.md) — Historical bugs and X11 lessons learned.

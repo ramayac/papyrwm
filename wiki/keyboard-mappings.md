@@ -175,8 +175,7 @@ Common combinations:
 - **Bare scroll works without Super** — matches PaperWM's philosophy of
   fluid, input-agnostic navigation. You can pan with just the scroll wheel
   on empty desktop space.
-- **No touchpad gesture support** — requires XInput2 extension (see
-  [`paperwm-concepts.md`](paperwm-concepts.md), section 4). Deferred indefinitely.
+- **No touchpad gesture support** — requires XInput2 extension; deferred indefinitely.
 - **No remapping of modifier keys** — `Mod4` is always Super. If your
   keyboard layout uses a different modifier, you'd need to change it at
   the X11 level (`xmodmap`/`setxkbmap`), not in PapyrWM config.
@@ -184,5 +183,4 @@ Common combinations:
 ## See also
 
 - [`cyclic-width.md`](cyclic-width.md) — cycle width keybinding details
-- [`cursor.md`](cursor.md) — mouse cursor configuration
 - [`frame-decorations.md`](frame-decorations.md) — frame button design

@@ -95,6 +95,5 @@ docker/demo.sh red green -- -depth 32 yellow
 
 ## Related
 
-- [docker_audit_plan.md](docker_audit_plan.md) — how the images were built and audited
 - [dependencies.md](dependencies.md) — runtime and test dependencies
 - [frame-decorations.md](frame-decorations.md) — what the frames in the desktop look like
