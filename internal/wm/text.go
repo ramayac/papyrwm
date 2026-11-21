@@ -414,7 +414,18 @@ func (wm *PapyrWM) rootTextTarget(d xproto.Drawable) textTarget {
 	return textTarget{d, wm.X.Screen().RootDepth, wm.X.Screen().RootVisual}
 }
 
+type pixelFormatKey struct {
+	depth  byte
+	visual xproto.Visualid
+}
+
 func (wm *PapyrWM) pixelFormatFor(depth byte, visual xproto.Visualid) (pixelFormat, error) {
+	key := pixelFormatKey{depth: depth, visual: visual}
+	if wm.pixelFormatCache != nil {
+		if pf, ok := wm.pixelFormatCache[key]; ok {
+			return pf, nil
+		}
+	}
 	setup := wm.X.Setup()
 	pf := pixelFormat{Depth: int(depth), MSBFirst: setup.ImageByteOrder == xproto.ImageOrderMSBFirst}
 	for _, f := range setup.PixmapFormats {
@@ -438,7 +449,14 @@ func (wm *PapyrWM) pixelFormatFor(depth byte, visual xproto.Visualid) (pixelForm
 	if !found {
 		return pf, fmt.Errorf("visual 0x%x not found at depth %d", visual, depth)
 	}
-	return pf, pf.validate()
+	if err := pf.validate(); err != nil {
+		return pf, err
+	}
+	if wm.pixelFormatCache == nil {
+		wm.pixelFormatCache = make(map[pixelFormatKey]pixelFormat)
+	}
+	wm.pixelFormatCache[key] = pf
+	return pf, nil
 }
 
 func (wm *PapyrWM) putImage(t textTarget, gc xproto.Gcontext, img *image.RGBA, x, y int) error {

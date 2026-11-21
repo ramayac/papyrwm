@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 
 	"github.com/jezek/xgb/xproto"
+	"github.com/jezek/xgbutil/ewmh"
 )
 
 const (
@@ -158,6 +159,12 @@ func (wm *PapyrWM) MoveFocusedToWorkspace(targetIdx int) bool {
 	}
 
 	dst := wm.Workspaces[targetIdx]
+	if dst.FullscreenWin != 0 {
+		if wm.X != nil && !wm.xDead.Load() {
+			_ = ewmh.WmStateSet(wm.X, dst.FullscreenWin, nil)
+		}
+		dst.FullscreenWin = 0
+	}
 	dst.Insert(win, len(dst.Windows), ratioIdx)
 	dst.FocusIdx = len(dst.Windows) - 1
 	wm.setWindowDesktop(win, targetIdx)
@@ -186,7 +193,14 @@ func (wm *PapyrWM) resizeWorkspaces(count int) {
 		}
 	} else {
 		last := count - 1
+		activeMoved := wm.ActiveWS >= count
 		for i := count; i < len(wm.Workspaces); i++ {
+			if fsWin := wm.Workspaces[i].FullscreenWin; fsWin != 0 {
+				if wm.X != nil && !wm.xDead.Load() {
+					_ = ewmh.WmStateSet(wm.X, fsWin, nil)
+				}
+				wm.Workspaces[i].FullscreenWin = 0
+			}
 			for idx, win := range wm.Workspaces[i].Windows {
 				ratioIdx := wm.Workspaces[i].RatioIdx(idx)
 				wm.Workspaces[last].Insert(win, len(wm.Workspaces[last].Windows), ratioIdx)
@@ -194,9 +208,13 @@ func (wm *PapyrWM) resizeWorkspaces(count int) {
 			}
 		}
 		wm.Workspaces = wm.Workspaces[:count]
-		if wm.ActiveWS >= count {
+		if activeMoved {
 			wm.ActiveWS = last
 			wm.Workspace = wm.Workspaces[last]
+			wm.lastFocusedWindow = 0
+			wm.mapUnframedWorkspace(wm.Workspace)
+		} else if wm.ActiveWS == last {
+			wm.mapUnframedWorkspace(wm.Workspace)
 		}
 	}
 	wm.setNumberOfDesktopsHint()

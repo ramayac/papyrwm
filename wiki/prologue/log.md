@@ -7,6 +7,27 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-21] audit | fix logic, performance, and test/CI gaps across codebase
+
+- Fixed workspace-aware `_NET_WM_STATE_FULLSCREEN` handling (`wm_fullscreen.go`)
+  so inactive-workspace and unmanaged windows cannot blank the active workspace.
+- Fixed live config reload for `terminals`/`runners` (`config_reload.go`),
+  shrinking `resizeWorkspaces` fullscreen/unframed handling (`workspace_ops.go`),
+  `MoveFocusedToWorkspace` into a fullscreened workspace (`workspace_ops.go`),
+  `unmanage` remapping unframed siblings (`main.go`), `ClearSession` clearing
+  `wmRestoreState` (`wm_lifecycle.go`), `Quit` clearing fullscreen across all
+  workspaces (`wm_lifecycle.go`), and `createFrameMapped` avoiding 1-frame flash
+  when restoring onto inactive workspaces (`frame.go`, `main.go`).
+- Performance improvements: per-frame cached GC (`frame.go`, `theme_draw.go`),
+  `Frame.needsRedraw` diffing (`frame.go`, `layout.go`), `pixelFormatFor` cache
+  (`text.go`), pipelined `refreshTitle` property queries (`title.go`), O(N)
+  `findExactWindowIndexAt` (`layout.go`), and EWMH desktop hints moved to
+  startup + RandR resize (`main.go`, `layout.go`).
+- Automation & docs: added `sh -n` checks to `make check` and CI, enabled
+  `-race` in `make docker-test`, removed `test-matric-ci` typo, updated
+  `README.md`, and added unit + Xvfb regression tests (`audit_fixes_test.go`,
+  `audit_fixes_integration_test.go`).
+
 ## [2026-11-21] lint | sync wiki reference pages with current codebase
 
 - Audited all wiki pages against `main` and fixed drift:

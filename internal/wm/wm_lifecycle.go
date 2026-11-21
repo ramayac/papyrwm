@@ -92,9 +92,11 @@ func (wm *PapyrWM) Quit() {
 	wm.quitting = true
 	wm.releaseDecorationResources()
 	wm.debugf("Quit: saving session then shutting down")
-	// Clear fullscreen state first so all windows are remapped before close.
-	if wm.FullscreenWin != 0 {
-		wm.setFullscreen(wm.FullscreenWin, false)
+	// Clear fullscreen state across all workspaces so windows are remapped before close.
+	for _, ws := range wm.Workspaces {
+		if ws.FullscreenWin != 0 {
+			wm.setFullscreen(ws.FullscreenWin, false)
+		}
 	}
 	if err := wm.SaveSession(); err != nil {
 		log.Printf("SaveSession FAILED during quit: %v", err)
@@ -183,6 +185,7 @@ func (wm *PapyrWM) ClearSession() {
 		}
 	}
 
+	wm.wmRestoreState = wmRestoreState{}
 	sessionPath := filepath.Join(configDir(), "session.json")
 	if err := os.Remove(sessionPath); err == nil {
 		wm.debugf("ClearSession: deleted %s", sessionPath)

@@ -11,6 +11,17 @@ import (
 	"github.com/jezek/xgbutil/xwindow"
 )
 
+type frameDrawState struct {
+	valid       bool
+	active      bool
+	w, h        int
+	title       string
+	theme       Theme
+	pressed     frameAction
+	pressInside bool
+	minimized   bool
+}
+
 // Frame wraps a client window with decorations.
 // Buttons are drawn directly on the frame window — no sub-windows.
 type Frame struct {
@@ -31,16 +42,52 @@ type Frame struct {
 	WantsTakeFocus bool
 	depth          byte // Frame depth/visual match the client (may be ARGB).
 	visual         xproto.Visualid
+	gc             xproto.Gcontext // Cached per-frame drawing GC (freed in destroyFrame)
+	drawn          frameDrawState
+}
+
+func (f *Frame) needsRedraw(active bool, w, h int, t Theme) bool {
+	if !f.drawn.valid {
+		return true
+	}
+	return f.drawn.active != active ||
+		f.drawn.w != w ||
+		f.drawn.h != h ||
+		f.drawn.title != f.Title ||
+		f.drawn.theme != t ||
+		f.drawn.pressed != f.Pressed ||
+		f.drawn.pressInside != f.PressInside ||
+		f.drawn.minimized != f.Minimized
+}
+
+func (f *Frame) markDrawn(active bool, w, h int, t Theme) {
+	f.drawn = frameDrawState{
+		valid:       true,
+		active:      active,
+		w:           w,
+		h:           h,
+		title:       f.Title,
+		theme:       t,
+		pressed:     f.Pressed,
+		pressInside: f.PressInside,
+		minimized:   f.Minimized,
+	}
 }
 
 // ---------------------------------------------------------------------------
 // Frame lifecycle
 // ---------------------------------------------------------------------------
 
-// createFrame wraps a client window with the configured decorations.
+// createFrame wraps a client window with the configured decorations and maps it.
+func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int, attrs *xproto.GetWindowAttributesReply) (*Frame, error) {
+	return wm.createFrameMapped(clientID, x, y, w, h, attrs, true)
+}
+
+// createFrameMapped wraps a client window with the configured decorations,
+// optionally leaving the frame unmapped (e.g. when restoring onto an inactive workspace).
 // Buttons are drawn directly onto the frame — no sub-windows are created.
 // Button hits are detected via coordinate check in the ButtonPress handler.
-func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int, attrs *xproto.GetWindowAttributesReply) (*Frame, error) {
+func (wm *PapyrWM) createFrameMapped(clientID xproto.Window, x, y, w, h int, attrs *xproto.GetWindowAttributesReply, initiallyMapped bool) (*Frame, error) {
 	t := wm.decorationTheme()
 	font, err := wm.prepareTitleFont(t)
 	if err != nil {
@@ -98,6 +145,12 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int, attrs *xp
 	clientRect := t.layout(frameW, frameH, false).Client
 	xwindow.New(wm.X, clientID).MoveResize(clientRect.X, clientRect.Y, clientRect.W, clientRect.H)
 
+	var gc xproto.Gcontext
+	if gcID, err := xproto.NewGcontextId(wm.X.Conn()); err == nil {
+		xproto.CreateGC(wm.X.Conn(), gcID, xproto.Drawable(frameID), 0, nil)
+		gc = gcID
+	}
+
 	frame := &Frame{
 		FrameID:      frameID,
 		ClientID:     clientID,
@@ -107,14 +160,17 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int, attrs *xp
 		W:            frameW,
 		H:            frameH,
 		CanInput:     true,
-		frameMapped:  true,
+		frameMapped:  initiallyMapped,
 		clientMapped: attrs.MapState != xproto.MapStateUnmapped,
 		depth:        depth,
 		visual:       visual,
+		gc:           gc,
 	}
 
-	// 4. Map the frame (client is mapped separately via Relayout).
-	xproto.MapWindow(wm.X.Conn(), frameID)
+	// 4. Map the frame if it belongs to the active workspace (client is mapped via Relayout).
+	if initiallyMapped {
+		xproto.MapWindow(wm.X.Conn(), frameID)
+	}
 
 	f := frame
 	wm.wireFrameControls(f)
@@ -155,6 +211,10 @@ func (wm *PapyrWM) destroyFrame(f *Frame) {
 	_ = xproto.ChangeSaveSetChecked(wm.X.Conn(), xproto.SetModeDelete, f.ClientID).Check()
 	xevent.Detach(wm.X, f.FrameID)
 	xevent.Detach(wm.X, f.ClientID)
+	if f.gc != 0 {
+		xproto.FreeGC(wm.X.Conn(), f.gc)
+		f.gc = 0
+	}
 	xproto.DestroyWindow(wm.X.Conn(), f.FrameID)
 }
 
@@ -292,13 +352,19 @@ func (wm *PapyrWM) redrawFrame(f *Frame, active bool, fw, fh int) {
 	rx := int16(fw16) - bsI
 	by := int16(fh16) - bsI
 
-	gc, err := xproto.NewGcontextId(wm.X.Conn())
-	if err != nil {
-		return
-	}
 	drawable := xproto.Drawable(f.FrameID)
-	xproto.CreateGC(wm.X.Conn(), gc, drawable, xproto.GcForeground, []uint32{pal.Background})
-	defer xproto.FreeGC(wm.X.Conn(), gc)
+	gc := f.gc
+	if gc == 0 {
+		var err error
+		gc, err = xproto.NewGcontextId(wm.X.Conn())
+		if err != nil {
+			return
+		}
+		xproto.CreateGC(wm.X.Conn(), gc, drawable, xproto.GcForeground, []uint32{pal.Background})
+		defer xproto.FreeGC(wm.X.Conn(), gc)
+	} else {
+		xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground|xproto.GcFillStyle, []uint32{pal.Background, xproto.FillStyleSolid})
+	}
 
 	// Checkerboard on all four border strips in a single X11 stipple fill.
 	if wm.stipplePixmap != 0 {
@@ -335,6 +401,7 @@ func (wm *PapyrWM) redrawFrame(f *Frame, active bool, fw, fh int) {
 		{X1: rx + 1, Y1: by + 2, X2: rx + 6, Y2: by + 4}, // right arrow (bottom-right)
 		{X1: rx + 6, Y1: by + 4, X2: rx + 1, Y2: by + 6}, // right arrow
 	})
+	f.markDrawn(active, fw, fh, t)
 }
 
 // toggleMinimize switches the minimization state and triggers relayout.
@@ -468,6 +535,7 @@ func (wm *PapyrWM) setFrameMapped(f *Frame, mapped bool) {
 		return
 	}
 	f.frameMapped = mapped
+	f.drawn.valid = false
 	if mapped {
 		xproto.MapWindow(wm.X.Conn(), f.FrameID)
 	} else {
