@@ -196,3 +196,40 @@ func TestSpawnWithMockError(t *testing.T) {
 		t.Error("expected error from mock Exec")
 	}
 }
+
+func TestSplitCommandLine(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    []string
+		wantErr bool
+	}{
+		{in: `rofi -show "run mode"`, want: []string{"rofi", "-show", "run mode"}},
+		{in: `sh -c 'echo hello world'`, want: []string{"sh", "-c", "echo hello world"}},
+		{in: `echo foo\ bar`, want: []string{"echo", "foo bar"}},
+		{in: `   `, wantErr: true},
+		{in: `echo "unterminated`, wantErr: true},
+		{in: `echo trailing\`, wantErr: true},
+	}
+	for _, tc := range tests {
+		got, err := splitCommandLine(tc.in)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("splitCommandLine(%q): expected error, got %v", tc.in, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("splitCommandLine(%q): unexpected error: %v", tc.in, err)
+			continue
+		}
+		if len(got) != len(tc.want) {
+			t.Errorf("splitCommandLine(%q) = %v, want %v", tc.in, got, tc.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Errorf("splitCommandLine(%q)[%d] = %q, want %q", tc.in, i, got[i], tc.want[i])
+			}
+		}
+	}
+}

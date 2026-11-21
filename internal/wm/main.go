@@ -140,6 +140,12 @@ func (wm *PapyrWM) debugf(format string, args ...interface{}) {
 }
 
 func Run(version, commit, buildTime string) {
+	if err := run(os.Args[1:], version, commit, buildTime); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(args []string, version, commit, buildTime string) error {
 	Version = version
 	Commit = commit
 	BuildTime = buildTime
@@ -154,18 +160,21 @@ func Run(version, commit, buildTime string) {
 		}
 	}()
 
-	debugFlag := flag.Bool("debug", false, "Log all WM actions to ~/.config/papyrwm/debug.log")
-	versionFlag := flag.Bool("version", false, "Print version and exit")
-	flag.Parse()
+	fs := flag.NewFlagSet("papyrwm", flag.ContinueOnError)
+	debugFlag := fs.Bool("debug", false, "Log all WM actions to ~/.config/papyrwm/debug.log")
+	versionFlag := fs.Bool("version", false, "Print version and exit")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
 
 	if *versionFlag {
 		fmt.Printf("PapyrWM %s (commit %s, built %s)\n", Version, Commit, BuildTime)
-		os.Exit(0)
+		return nil
 	}
 
 	X, err := xgbutil.NewConn()
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	defer X.Conn().Close()
 
@@ -238,6 +247,7 @@ func Run(version, commit, buildTime string) {
 	wm.xDead.Store(true)
 	wm.debugf("Event loop: xevent.Main returned — X connection closed")
 	log.Println("X connection closed — shutting down.")
+	return nil
 }
 
 func (wm *PapyrWM) initEWMH() {
@@ -291,6 +301,10 @@ func (wm *PapyrWM) connectRootEvents() {
 		case wm.animTickAtom:
 			wm.applyGeometry(false)
 		case wm.ipcCommandAtom:
+			if len(e.Data.Data32) > 0 && e.Data.Data32[0] == 0 && wm.quitting {
+				wm.finishQuit("grace period expired — force shutdown")
+				return
+			}
 			wm.handleIPCCommand(e)
 		case wm.netWMStateAtom:
 			wm.handleNetWMState(e)
