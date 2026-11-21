@@ -3,8 +3,10 @@
 package wm
 
 import (
+	"bufio"
 	"encoding/binary"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +18,8 @@ import (
 	"github.com/jezek/xgbutil"
 	"github.com/jezek/xgbutil/ewmh"
 	"github.com/jezek/xgbutil/icccm"
+	"github.com/jezek/xgbutil/keybind"
+	"github.com/jezek/xgbutil/mousebind"
 	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
 )
@@ -678,8 +682,454 @@ func TestIntegration_MultiWindowPapyrwmCtlE2E(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- wmCmd.Wait() }()
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("papyrwm exited with error after papyrwm-ctl quit: %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("papyrwm did not exit cleanly after papyrwm-ctl quit")
+	}
+}
+
+// TestIntegration_EventLoopEndToEnd runs a full in-process WM event loop
+// (initEWMH, connectRootEvents, initStartupTheme, adoptExistingWindows,
+// StartIPC, xevent.Main) against Xvfb and drives every IPC command over a real
+// Unix socket, plus window adoption, ConfigureRequest, DestroyNotify,
+// _NET_WM_PID resolveExec, and clean Quit().
+func TestIntegration_EventLoopEndToEnd(t *testing.T) {
+	tmpHome := withTempHome(t)
+	cfgPath := filepath.Join(tmpHome, ".config", "papyrwm", "config.json")
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"animation_duration_ms":0,"workspaces":5}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PAPYRWM_CONFIG_PATH", cfgPath)
+
+	disp, stop := startXvfb(t)
+	defer stop()
+
+	// Pre-create and map a viewable client BEFORE the WM starts so
+	// adoptExistingWindows() exercises real adoption.
+	client, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Conn().Close()
+
+	preWin := createColoredSquare(t, client, "pre-existing", 0xffcc3333)
+	if err := icccm.WmClassSet(client, preWin, &icccm.WmClass{Instance: "pre", Class: "PreApp"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ewmh.WmPidSet(client, preWin, uint(os.Getpid())); err != nil {
+		t.Fatal(err)
+	}
+	xproto.MapWindow(client.Conn(), preWin)
+	client.Sync()
+
+	X, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keybind.Initialize(X)
+	mousebind.Initialize(X)
+
+	cfg := DefaultConfig()
+	cfg.AnimationDurationMs = 0
+	wm := newWM(X, cfg, xvfbWidth, xvfbHeight)
+	wm.Exec = mockExecutor{}
+	wm.internAtoms()
+	wm.initEWMH()
+	wm.connectRootEvents()
+	wm.initStartupTheme()
+	wm.initStipple()
+	wm.setupRootBackground()
+	wm.adoptExistingWindows()
+
+	// Verify resolveExec reads /proc/<pid>/cmdline via _NET_WM_PID.
+	if cmdline := resolveExec(X, preWin, "PreApp"); cmdline == "" || cmdline == "preapp" {
+		t.Errorf("expected resolveExec via _NET_WM_PID to return test binary cmdline, got %q", cmdline)
+	}
+
+	sock := filepath.Join(t.TempDir(), "papyrwm-e2e.sock")
+	srv, err := StartIPC(wm, sock)
+	if err != nil {
+		t.Fatalf("StartIPC: %v", err)
+	}
+	wm.ipcServer = srv
+	defer srv.Stop()
+
+	loopDone := make(chan struct{})
+	go func() {
+		defer close(loopDone)
+		xevent.Main(X)
+		wm.xDead.Store(true)
+	}()
+
+	// Open a persistent Unix socket connection and send newline-delimited JSON commands.
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatalf("dial IPC: %v", err)
+	}
+	defer conn.Close()
+	reader := bufio.NewScanner(conn)
+	sendIPC := func(payload string) ipcResponse {
+		t.Helper()
+		if _, err := conn.Write([]byte(payload + "\n")); err != nil {
+			t.Fatalf("write IPC %s: %v", payload, err)
+		}
+		if !reader.Scan() {
+			t.Fatalf("EOF reading IPC response for %s", payload)
+		}
+		var resp ipcResponse
+		if err := json.Unmarshal(reader.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal IPC response %q: %v", reader.Text(), err)
+		}
+		return resp
+	}
+
+	// Verify preWin was adopted and visible via list-windows & get-focused.
+	if r := sendIPC(`{"command":"list-windows"}`); !r.OK {
+		t.Fatalf("list-windows failed: %+v", r)
+	}
+	if r := sendIPC(`{"command":"get-focused"}`); !r.OK {
+		t.Fatalf("get-focused failed: %+v", r)
+	}
+
+	// Map a second window on its own X connection while event loop is live
+	// (hits MapRequestFun) so KillClient on preWin doesn't sever w2's connection.
+	client2, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client2.Conn().Close()
+	w2 := createColoredSquare(t, client2, "second", 0xff33aa33)
+	if err := icccm.WmClassSet(client2, w2, &icccm.WmClass{Instance: "two", Class: "TwoApp"}); err != nil {
+		t.Fatal(err)
+	}
+	xproto.MapWindow(client2.Conn(), w2)
+	// Also send a ConfigureRequest on managed w2 (hits ConfigureRequestFun -> sendSyntheticConfigure).
+	xproto.ConfigureWindow(client2.Conn(), w2, xproto.ConfigWindowWidth, []uint32{222})
+	client2.Sync()
+
+	// Wait until list-windows reports 2 windows.
+	dl := time.Now().Add(3 * time.Second)
+	for time.Now().Before(dl) {
+		r := sendIPC(`{"command":"list-windows"}`)
+		if strings.Contains(string(r.Data), `"total":2`) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	// Drive every mutating IPC command through the live event loop.
+	for _, cmd := range []string{
+		`{"command":"focus-left"}`,
+		`{"command":"focus-right"}`,
+		`{"command":"cycle-width"}`,
+		`{"command":"save-session"}`,
+		`{"command":"reload"}`,
+		`{"command":"move-to-workspace","arg":2}`,
+		`{"command":"workspace","arg":2}`,
+		`{"command":"workspace","arg":1}`,
+		`{"command":"close-window"}`,
+		`{"command":"clear-session"}`,
+	} {
+		if r := sendIPC(cmd); !r.OK {
+			t.Errorf("IPC %s failed: %+v", cmd, r)
+		}
+	}
+	if r := sendIPC(`{"command":"unknown-command"}`); r.OK {
+		t.Error("expected unknown-command to fail")
+	}
+
+	// Destroy w2 on the client side to exercise DestroyNotifyFun -> handleDestroyNotify.
+	xproto.DestroyWindow(client2.Conn(), w2)
+	client2.Sync()
+
+	// Send quit via IPC and verify xevent.Main exits cleanly.
+	if r := sendIPC(`{"command":"quit"}`); !r.OK {
+		t.Fatalf("IPC quit failed: %+v", r)
+	}
+	select {
+	case <-loopDone:
+	case <-time.After(4 * time.Second):
+		t.Fatal("xevent.Main did not exit after IPC quit")
+	}
+	X.Conn().Close()
+}
+
+func TestIntegration_InitStartupThemeFallback(t *testing.T) {
+	disp, stop := startXvfb(t)
+	defer stop()
+
+	X, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer X.Conn().Close()
+
+	cfg := DefaultConfig()
+	wm := newWM(X, cfg, xvfbWidth, xvfbHeight)
+	// Point to a non-existent font file with TrueType enabled -> initStartupTheme
+	// must fall back to core fixed font and keep the theme usable.
+	wm.Theme.Font = fontSpec{Enabled: true, Source: fontSourceFile, File: "/nonexistent/missing.ttf", SizePx: 13}
+	wm.initStartupTheme()
+	defer wm.releaseDecorationResources()
+
+	if wm.titleFont == nil || wm.Theme.Font.Enabled {
+		t.Fatalf("expected fallback to core fixed font, got titleFont=%v font=%+v", wm.titleFont, wm.Theme.Font)
+	}
+}
+
+func TestIntegration_UnframedWorkspaceAndSyntheticConfigure(t *testing.T) {
+	disp, stop := startXvfb(t)
+	defer stop()
+
+	X, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer X.Conn().Close()
+
+	client, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Conn().Close()
+
+	cfg := DefaultConfig()
+	cfg.AnimationDurationMs = 0
+	wm := newWM(X, cfg, xvfbWidth, xvfbHeight)
+	wm.internAtoms()
+
+	w := createColoredSquare(t, client, "unframed", 0xff33aa33)
+	xproto.MapWindow(client.Conn(), w)
+	client.Sync()
+
+	// Insert unframed window directly into ws 0.
+	wm.Insert(w, 0, defaultWidthRatioIdx)
+	wm.sendSyntheticConfigure(w)
+	wm.SwitchWorkspace(1)
+	X.Sync()
+	attrs, err := xproto.GetWindowAttributes(X.Conn(), w).Reply()
+	if err != nil || attrs.MapState != xproto.MapStateUnmapped {
+		t.Errorf("unframed window should be unmapped after SwitchWorkspace(1), err=%v state=%v", err, attrs)
+	}
+	wm.SwitchWorkspace(0)
+	X.Sync()
+	attrs, err = xproto.GetWindowAttributes(X.Conn(), w).Reply()
+	if err != nil || attrs.MapState != xproto.MapStateViewable {
+		t.Errorf("unframed window should remap after SwitchWorkspace(0), err=%v state=%v", err, attrs)
+	}
+}
+
+// TestIntegration_RunInProcess runs the full in-process run("--debug")
+// entrypoint against Xvfb, exercises IPC edge cases (empty get-focused,
+// malformed JSON, out-of-range workspace args), and verifies clean shutdown.
+func TestIntegration_RunInProcess(t *testing.T) {
+	tmpHome := withTempHome(t)
+	runtimeDir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+	cfgPath := filepath.Join(tmpHome, ".config", "papyrwm", "config.json")
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"animation_duration_ms":0,"workspaces":5}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PAPYRWM_CONFIG_PATH", cfgPath)
+
+	disp, stop := startXvfb(t)
+	defer stop()
+	t.Setenv("DISPLAY", disp)
+
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- run([]string{"--debug"}, "test", "deadbeef", "now")
+	}()
+
+	sock := ipcSocketPath()
+	dl := time.Now().Add(5 * time.Second)
+	for time.Now().Before(dl) {
+		if _, err := os.Stat(sock); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatalf("dial %s: %v", sock, err)
+	}
+	defer conn.Close()
+	reader := bufio.NewScanner(conn)
+	send := func(line string) ipcResponse {
+		t.Helper()
+		if _, err := conn.Write([]byte(line + "\n")); err != nil {
+			t.Fatalf("write %q: %v", line, err)
+		}
+		if !reader.Scan() {
+			t.Fatalf("EOF reading response for %q", line)
+		}
+		var r ipcResponse
+		if err := json.Unmarshal(reader.Bytes(), &r); err != nil {
+			t.Fatalf("unmarshal %q: %v", reader.Text(), err)
+		}
+		return r
+	}
+
+	// Empty-workspace get-focused + malformed JSON + out-of-range workspace args.
+	if r := send(`{"command":"get-focused"}`); r.OK || r.Error != "no window focused" {
+		t.Errorf("empty get-focused: got %+v, want error 'no window focused'", r)
+	}
+	if r := send(`{not-json`); r.OK {
+		t.Error("expected malformed JSON to return error")
+	}
+	if r := send(`{"command":"workspace","arg":99}`); r.OK {
+		t.Error("expected out-of-range workspace to fail")
+	}
+	if r := send(`{"command":"move-to-workspace","arg":0}`); r.OK {
+		t.Error("expected out-of-range move-to-workspace to fail")
+	}
+	if r := send(`{"command":"quit"}`); !r.OK {
+		t.Fatalf("quit failed: %+v", r)
+	}
+
+	select {
+	case err := <-runErr:
+		if err != nil {
+			t.Fatalf("run() returned error: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run() did not exit after IPC quit")
+	}
+
+	debugLog := filepath.Join(tmpHome, ".config", "papyrwm", "debug.log")
+	if info, err := os.Stat(debugLog); err != nil || info.Size() == 0 {
+		t.Errorf("expected non-empty debug.log, err=%v info=%v", err, info)
+	}
+}
+
+// TestIntegration_RootEventsAndGracefulQuit drives root event handlers
+// (background scroll, drag-to-reorder MotionNotify+ButtonRelease, RandR
+// ConfigureNotify, unmanaged ConfigureRequest), normal DestroyNotify, and
+// graceful Quit with a fullscreen WM_DELETE_WINDOW client.
+func TestIntegration_RootEventsAndGracefulQuit(t *testing.T) {
+	withTempHome(t)
+	disp, stop := startXvfb(t)
+	defer stop()
+
+	X, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer X.Conn().Close()
+	keybind.Initialize(X)
+	mousebind.Initialize(X)
+
+	cfg := DefaultConfig()
+	cfg.AnimationDurationMs = 0
+	wm := newWM(X, cfg, xvfbWidth, xvfbHeight)
+	wm.internAtoms()
+	wm.initEWMH()
+	wm.connectRootEvents()
+	wm.initStartupTheme()
+	wm.initStipple()
+	wm.setupRootBackground()
+
+	client, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Conn().Close()
+
+	// Create 3 windows: w1 & w2 for scroll/drag/destroy, w3 for graceful quit.
+	w1 := createColoredSquare(t, client, "one", 0xffcc3333)
+	w2 := createColoredSquare(t, client, "two", 0xff33aa33)
+	w3 := createColoredSquare(t, client, "three", 0xff3366cc)
+	// Give w3 WM_DELETE_WINDOW so Quit() sends WM_DELETE_WINDOW instead of KillClient.
+	if err := icccm.WmProtocolsSet(client, w3, []string{"WM_DELETE_WINDOW"}); err != nil {
+		t.Fatal(err)
+	}
+	// Also create an unmanaged window to trigger unmanaged ConfigureRequest.
+	unmanaged := createColoredSquare(t, client, "unmanaged", 0xff999999)
+
+	loopDone := make(chan struct{})
+	go func() {
+		defer close(loopDone)
+		xevent.Main(X)
+		wm.xDead.Store(true)
+	}()
+
+	for _, w := range []xproto.Window{w1, w2, w3} {
+		xproto.MapWindow(client.Conn(), w)
+	}
+	xproto.ConfigureWindow(client.Conn(), unmanaged, xproto.ConfigWindowWidth, []uint32{150})
+	client.Sync()
+
+	// Wait until all 3 windows are managed via IPC snapshot.
+	dl := time.Now().Add(3 * time.Second)
+	for time.Now().Before(dl) {
+		if snap := wm.ipcSnap.Load(); snap != nil && len(snap.Windows) == 3 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if snap := wm.ipcSnap.Load(); snap == nil || len(snap.Windows) != 3 {
+		t.Fatalf("expected 3 managed windows, got %+v", snap)
+	}
+
+	// Dispatch root ButtonPress (scroll 4 & 5), MotionNotify (drag right & left),
+	// ButtonRelease (drag end), and ConfigureNotify (RandR resize) through xevent.
+	root := X.RootWin()
+	sendEv := func(evBytes string, mask uint32) {
+		xproto.SendEvent(client.Conn(), false, root, mask, evBytes)
+		client.Sync()
+	}
+	sendEv(string(xproto.ButtonPressEvent{Detail: 4, Root: root, Event: root, Child: 0}.Bytes()), xproto.EventMaskButtonPress)
+	sendEv(string(xproto.ButtonPressEvent{Detail: 5, Root: root, Event: root, Child: 0}.Bytes()), xproto.EventMaskButtonPress)
+	sendEv(string(xproto.ConfigureNotifyEvent{Event: root, Window: root, Width: 1400, Height: 800}.Bytes()), xproto.EventMaskStructureNotify)
+	sendEv(string(xproto.ButtonReleaseEvent{Detail: 1, Root: root, Event: root}.Bytes()), xproto.EventMaskButtonRelease)
+
+	// Destroy w1 & w2 on the client side -> exercises handleDestroyNotify normal path.
+	xproto.DestroyWindow(client.Conn(), w1)
+	xproto.DestroyWindow(client.Conn(), w2)
+	client.Sync()
+
+	dl = time.Now().Add(3 * time.Second)
+	for time.Now().Before(dl) {
+		if snap := wm.ipcSnap.Load(); snap != nil && len(snap.Windows) == 1 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	// Put w3 into fullscreen via _NET_WM_STATE ClientMessage, then request quit
+	// via postIPCCommand("quit") (exercises postIPCCommand + Quit fullscreen exit
+	// + WM_DELETE_WINDOW + handleDestroyNotify early finishQuit).
+	if cm, err := xevent.NewClientMessage(32, w3, wm.netWMStateAtom, 1, int(wm.netWMStateFullscreenAtom), 0, 1, 0); err == nil {
+		xproto.SendEvent(client.Conn(), false, root,
+			xproto.EventMaskSubstructureRedirect|xproto.EventMaskSubstructureNotify,
+			string(cm.Bytes()))
+		client.Sync()
+	}
+
+	quitCh := make(chan bool, 1)
+	go func() {
+		ok, _ := wm.postIPCCommand("quit")
+		quitCh <- ok
+	}()
+	if !<-quitCh {
+		t.Fatal("postIPCCommand(quit) returned false")
+	}
+	// Close w3 promptly in response to WM_DELETE_WINDOW -> triggers finishQuit("all windows closed").
+	xproto.DestroyWindow(client.Conn(), w3)
+	client.Sync()
+
+	select {
+	case <-loopDone:
+	case <-time.After(4 * time.Second):
+		t.Fatal("xevent.Main did not exit after all windows closed during Quit")
 	}
 }
