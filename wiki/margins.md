@@ -24,8 +24,11 @@ PapyrWM separates **gap**, fallback X11 **border width**, and theme-owned
   Frames have no X border, so it does not affect framed geometry. It is
   **not** the retro frame thickness.
 - Theme extents determine visible decoration thickness and client offset.
-  Default `win31`: left/right 4px, top/bottom `titlebar_height + 4px`.
-  Explicit `papyr`: 8px on each side.
+  Default `win31`: left/right 4px, top/bottom `titlebar_height + 4px` (4px if no
+  control sits in a bottom zone). `windowmaker`: left/right 1px, top
+  `titlebar_height + 2px`, bottom an 8px resize bar (`titlebar_height + 2px` if
+  a control sits in a bottom zone). Explicit `papyr`: 8px on each side.
+  `dark-plus` and `motif` use the `win31` style, so they have the `win31` extents.
 
 ## Geometry
 

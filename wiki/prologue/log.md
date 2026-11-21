@@ -7,6 +7,16 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-20] themes | port motif theme and PR #6/#7 updates to main
+
+- Ported `theme/motif.json` and `wiki/screenshots/motif.png` from PR #7 onto
+  current `main`, updating `internal/wm/theme.go`, `theme_selection_test.go`,
+  [colors.md](../colors.md), [margins.md](../margins.md), `README.md`, and
+  `CHANGELOG.md`.
+- Adapted non-superseded PR #6 fixes: anchored `/papyrwm` and `/papyrwm-ctl` in
+  `.gitignore`, added `jezek/xgb` and `jezek/xgbutil` to `THIRD_PARTY_NOTICES`,
+  and synced `README.md` / `CHANGELOG.md` drift.
+
 ## [2026-11-20] feature | implement Functional Core, workspaces, and automated testing
 
 - Marked [functional_core_plan.md](../functional_core_plan.md) `current`
