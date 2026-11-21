@@ -7,6 +7,19 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-21] feature | implement per-workspace session save and restore
+
+- Implemented [per_workspace_session_plan.md](../per_workspace_session_plan.md)
+  (now `current`): v2 `session.json` saving all workspaces, ribbon order,
+  per-window width ratios, per-workspace focus, and `active_workspace`, with
+  pure `normalizeSession` upgrading legacy v1 files and clamping shrunk
+  workspace counts.
+- Updated `manageWindow` to route arriving clients to their saved target
+  workspace (keeping inactive-workspace frames unmapped) and updated
+  `ClearSession` to close `wm.allWindows()` across all workspaces.
+- Added unit tests in `session_test.go` and Xvfb round-trip + legacy v1 restore
+  tests in `workspace_integration_test.go`.
+
 ## [2026-11-21] plan | add workspace indicator and per-workspace session plans
 
 - Added [workspace_indicator_plan.md](../workspace_indicator_plan.md) detailing

@@ -1,10 +1,10 @@
 ---
-status: planned
-description: "Implementation and test plan for backwards-compatible per-workspace session save and restore."
+status: current
+description: "Backwards-compatible v2 per-workspace session save and restore (implemented)."
 created: 2026-11-21
 updated: 2026-11-21
-tags: [session, workspaces, persistence, plan]
-references: ["source:internal/wm/session.go", "source:internal/wm/main.go", "source:internal/wm/workspace.go", "source:internal/wm/workspace_ops.go", "source:internal/wm/wm_lifecycle.go", "source:internal/wm/session_test.go"]
+tags: [session, workspaces, persistence, implemented]
+references: ["source:internal/wm/session.go", "source:internal/wm/main.go", "source:internal/wm/workspace.go", "source:internal/wm/workspace_ops.go", "source:internal/wm/wm_lifecycle.go", "source:internal/wm/session_test.go", "source:internal/wm/workspace_integration_test.go"]
 ---
 # Per-Workspace Session Save & Restore Plan
 
