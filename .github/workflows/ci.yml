@@ -25,8 +25,8 @@ jobs:
       - name: Run unit tests (race detector)
         run: go test -v -count=1 -race ./...
 
-      - name: Run integration tests
-        run: go test -v -count=1 -tags=integration -timeout=60s ./...
+      - name: Run integration tests (race detector)
+        run: go test -v -count=1 -race -tags=integration -timeout=120s ./...
 
       - name: Run config matrix integration tests (with screenshots)
         run: make test-matrix-artifacts
@@ -39,8 +39,10 @@ jobs:
           path: test-artifacts/screenshots
           if-no-files-found: ignore
 
-      - name: Build
-        run: go build -o bin/papyrwm ./cmd/papyrwm
+      - name: Build (CGO_ENABLED=0)
+        run: |
+          CGO_ENABLED=0 go build -o bin/papyrwm ./cmd/papyrwm
+          CGO_ENABLED=0 go build -o bin/papyr-mock ./cmd/papyr-mock
 
   lint:
     runs-on: ubuntu-latest
@@ -54,6 +56,9 @@ jobs:
       - uses: golangci/golangci-lint-action@v7
         with:
           version: v2.15.0
+
+      - name: Vulnerability check
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
   docker:
     runs-on: ubuntu-latest

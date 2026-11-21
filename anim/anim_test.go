@@ -1,9 +1,24 @@
 package anim
 
 import (
+	"runtime"
 	"testing"
 	"time"
 )
+
+func assertNoGoroutineLeak(t *testing.T, before int) {
+	t.Helper()
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if runtime.NumGoroutine() <= before {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	buf := make([]byte, 16*1024)
+	n := runtime.Stack(buf, true)
+	t.Fatalf("goroutine leak: before=%d after=%d\n%s", before, runtime.NumGoroutine(), buf[:n])
+}
 
 func TestTweenLinear(t *testing.T) {
 	tw := New(0, 100, 100*time.Millisecond, Linear)
@@ -129,6 +144,7 @@ func TestEasingBoundaries(t *testing.T) {
 }
 
 func TestTweenStop(t *testing.T) {
+	before := runtime.NumGoroutine()
 	tw := New(0, 100, 10*time.Second, Linear)
 	tw.Stop()
 	tw.Stop() // idempotent
@@ -140,6 +156,7 @@ func TestTweenStop(t *testing.T) {
 	if tw.Finished() {
 		t.Error("stopped tween should not report Finished()")
 	}
+	assertNoGoroutineLeak(t, before)
 }
 
 func BenchmarkTween(b *testing.B) {

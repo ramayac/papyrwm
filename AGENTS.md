@@ -194,6 +194,7 @@ PapyrWM/
     ├── docker.md
     ├── docker_audit_plan.md
     ├── frame-decorations.md
+    ├── functional_core_plan.md
     ├── ipc_plan.md
     ├── keyboard-mappings.md
     ├── lessons.md
@@ -221,6 +222,7 @@ make dev-debug          # Build + Xephyr + run in debug mode
 make clean              # Remove bin/
 
 # Testing & quality
+make check              # Full local guardrail suite (verify, vet, CGO_ENABLED=0 build, race tests, wiki lint)
 make test               # Unit tests (no X needed)
 make race               # Run tests with Go data race detector
 make lint               # Run golangci-lint v2 using Docker test image
@@ -228,6 +230,7 @@ make verify             # Verify go.mod integrity
 make coverage           # Unit test coverage report
 make cover-html         # Open coverage in browser
 make test-integration   # Xvfb integration tests (needs xvfb)
+make test-integration-race # Xvfb integration tests with Go race detector
 make test-matrix        # Config matrix integration tests
 make test-matrix-ci     # Reduced matrix checks for fast CI feedback
 make test-matrix-artifacts # Matrix tests + viewport/panorama screenshot artifacts
@@ -263,11 +266,11 @@ sudo make uninstall     # Remove installation
 
 ### Adding a new IPC command
 
-1. Add the command to the `switch` in `internal/wm/ipc.go`'s `dispatch()` method (read-only) or `internal/wm/main.go`'s `handleIPCCommand()` (mutating)
+1. Add the command to the `switch` in `internal/wm/ipc.go`'s `dispatch()` method (read-only) or `handleIPCCommand()` (mutating)
 2. For read-only commands: add a handler method on `IPCServer`, read from `wm.ipcSnap.Load()`, marshal JSON response
-3. For mutating commands: pack the command and request ID into `PAPYRWM_IPC_COMMAND` via `postIPCCommand()` — the main event loop executes it safely and returns results
+3. For mutating commands: `postIPCCommand()` stores `ipcCall{cmd, reply}` in `wm.ipcPending` and sends only `reqID` in `PAPYRWM_IPC_COMMAND` — the main event loop executes it safely and returns results
 4. Add the command to `papyrwm-ctl`'s help text and case statement
-5. Add a test in `internal/wm/ipc_test.go` (or `internal/wm/main_test.go` for event-loop commands)
+5. Add a test in `internal/wm/ipc_test.go`
 
 ### Adding a new config option (with hot-reload support)
 
@@ -357,6 +360,17 @@ substitution happens when drawing. Theme choice never rewrites toolkit settings.
 2. Set default in `DefaultConfig()`
 3. Read from `cfg` in the relevant function
 4. Document in README.md
+
+## Guardrails & Harness
+
+Keep these active guardrails green before every push:
+
+- **`make check`**: runs `go mod verify`, `go vet ./...`, `CGO_ENABLED=0 go build ./...`, `go test -count=1 -race ./...`, and `wiki-engine lint`.
+- **Race-detected integration tests**: CI and `make test-integration-race` run Xvfb integration tests with `-race` (`go test -race -tags=integration -timeout=120s ./...`).
+- **Static zero-CGo builds**: `Makefile` (`build`, `mock`, `check`) and CI enforce `CGO_ENABLED=0`; `TestGuardrail_ZeroCGo` rejects any `import "C"`.
+- **Dependency budget**: `TestGuardrail_DependencyBudget` (`internal/wm/guardrails_test.go`) enforces ≤ 3 direct Go modules in `go.mod`.
+- **Goroutine & resource leak checks**: `assertNoGoroutineLeak` (in `anim/anim_test.go` and `internal/wm/testhelpers_test.go`) and `assertCleanWMState` (`internal/wm/testhelpers_test.go`) verify background goroutines, IPC sockets, decoration resources, and per-window maps are cleanly released.
+- **CI static & security checks**: `.github/workflows/ci.yml` runs `golangci-lint` v2 and `govulncheck` on every PR.
 
 ## Testing philosophy
 
