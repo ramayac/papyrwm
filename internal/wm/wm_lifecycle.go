@@ -106,13 +106,14 @@ func (wm *PapyrWM) Quit() {
 		wm.ipcServer.Stop()
 	}
 
-	// Close all managed windows gracefully.
-	wm.debugf("Quit: closing %d windows", len(wm.Windows))
-	for _, winID := range wm.Windows {
+	// Close all managed windows across all workspaces gracefully.
+	allWins := wm.allWindows()
+	wm.debugf("Quit: closing %d windows", len(allWins))
+	for _, winID := range allWins {
 		wm.sendDeleteWindow(winID)
 	}
 
-	if len(wm.Windows) == 0 {
+	if len(allWins) == 0 {
 		wm.finishQuit("no windows")
 		return
 	}
@@ -138,6 +139,7 @@ func (wm *PapyrWM) finishQuit(reason string) {
 // ClearSession closes all managed windows, deletes the saved session file,
 // and resets to a blank slate. Does not exit PapyrWM.
 func (wm *PapyrWM) ClearSession() {
+	wm.activeWS()
 	wm.debugf("ClearSession: closing %d windows", len(wm.Windows))
 	log.Println("Clearing session — closing all windows...")
 

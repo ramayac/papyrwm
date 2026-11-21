@@ -50,6 +50,9 @@ func (wm *PapyrWM) prepareConfig(newCfg Config) (preparedConfig, error) {
 	if err := validateWidthRatios(newCfg.WidthRatios); err != nil {
 		return preparedConfig{}, err
 	}
+	if err := validateWorkspaces(newCfg.Workspaces); err != nil {
+		return preparedConfig{}, err
+	}
 	if newCfg.AnimationDurationMs < 0 || newCfg.AnimationDurationMs > 5000 {
 		return preparedConfig{}, fmt.Errorf("animation_duration_ms out of range [0, 5000]")
 	}
@@ -76,7 +79,7 @@ func (wm *PapyrWM) commitConfig(prepared preparedConfig) {
 	newCfg, theme, font := prepared.cfg, prepared.theme, prepared.font
 	// Phase 2: Check if keybindings changed (requires re-grab).
 	oldCfg := wm.Cfg
-	keysChanged := oldCfg.Keys != newCfg.Keys || oldCfg.Mouse != newCfg.Mouse
+	keysChanged := oldCfg.Keys != newCfg.Keys || oldCfg.Mouse != newCfg.Mouse || oldCfg.Workspaces != newCfg.Workspaces
 
 	// Phase 3: Apply non-keybinding changes.
 	wm.cancelFramePress()
@@ -96,15 +99,12 @@ func (wm *PapyrWM) commitConfig(prepared preparedConfig) {
 		wm.closeTextFont(oldFont)
 	}
 
-	// Clamp per-window ratio indices if the new ratio list is shorter.
+	// Resize workspace list if configured workspace count changed, and clamp
+	// per-window ratio indices across all workspaces.
+	wm.resizeWorkspaces(newCfg.Workspaces)
 	maxIdx := len(newCfg.WidthRatios) - 1
-	for win, idx := range wm.winWidthRatioIdx {
-		if idx > maxIdx {
-			wm.winWidthRatioIdx[win] = maxIdx
-		}
-	}
-	if wm.widthRatioIdx > maxIdx {
-		wm.widthRatioIdx = maxIdx
+	for _, ws := range wm.Workspaces {
+		ws.ClampRatios(maxIdx)
 	}
 
 	// Phase 4: Re-grab keys if bindings changed.
@@ -180,6 +180,30 @@ func (wm *PapyrWM) registerBindings() {
 			k.run()
 		}).Connect(wm.X, root, k.key, true); err != nil {
 			log.Printf("Register %s shortcut %q: %v", k.name, k.key, err)
+		}
+	}
+
+	// Workspace switching (Mod4-1..9, Mod4-0) and moving focused window (Mod4-Shift-1..9, Mod4-Shift-0).
+	wsKeys := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"}
+	wsCount := len(wm.Workspaces)
+	if wsCount == 0 {
+		wsCount = cfg.Workspaces
+	}
+	for i := 0; i < wsCount && i < len(wsKeys); i++ {
+		idx := i
+		switchKey := "Mod4-" + wsKeys[i]
+		if err := keybind.KeyPressFun(func(_ *xgbutil.XUtil, _ xevent.KeyPressEvent) {
+			wm.debugf("Key: SwitchWorkspace %d (%s)", idx+1, switchKey)
+			wm.SwitchWorkspace(idx)
+		}).Connect(wm.X, root, switchKey, true); err != nil {
+			log.Printf("Register SwitchWorkspace %d shortcut %q: %v", idx+1, switchKey, err)
+		}
+		moveKey := "Mod4-Shift-" + wsKeys[i]
+		if err := keybind.KeyPressFun(func(_ *xgbutil.XUtil, _ xevent.KeyPressEvent) {
+			wm.debugf("Key: MoveToWorkspace %d (%s)", idx+1, moveKey)
+			wm.MoveFocusedToWorkspace(idx)
+		}).Connect(wm.X, root, moveKey, true); err != nil {
+			log.Printf("Register MoveToWorkspace %d shortcut %q: %v", idx+1, moveKey, err)
 		}
 	}
 
