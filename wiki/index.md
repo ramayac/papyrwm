@@ -22,6 +22,8 @@ superseded_by: ""
 ## Architecture & Behaviour
 
 - [functional_core_plan.md](functional_core_plan.md) | Functional Core / Imperative Shell architecture, multi-workspaces, and automated testing.
+- [workspace_indicator_plan.md](workspace_indicator_plan.md) | Planned minimalist, theme-aware X11 workspace indicator overlay.
+- [per_workspace_session_plan.md](per_workspace_session_plan.md) | Planned backwards-compatible v2 per-workspace session save and restore.
 - [audit005.md](audit005.md) | Go and X11 optimization and simplicity audit.
 - [frame-decorations.md](frame-decorations.md) | Frame geometry, controls, button placement and renderers for win31, windowmaker, papyr.
 - [colors.md](colors.md) | Colour roles, JSON theme files, precedence and theme previews.

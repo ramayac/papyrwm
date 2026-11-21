@@ -7,6 +7,17 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-21] plan | add workspace indicator and per-workspace session plans
+
+- Added [workspace_indicator_plan.md](../workspace_indicator_plan.md) detailing
+  a minimalist, theme-aware X11 workspace indicator overlay (pure geometry core,
+  auto-hide `ClientMessage`, core/TrueType rendering, unit + Xvfb visual tests).
+- Added [per_workspace_session_plan.md](../per_workspace_session_plan.md)
+  detailing backwards-compatible v2 per-workspace session save/restore,
+  out-of-order client routing, `ClearSession` multi-workspace fix, and unit +
+  Xvfb round-trip tests.
+- Listed both plans in [index.md](../index.md).
+
 ## [2026-11-20] themes | port motif theme and PR #6/#7 updates to main
 
 - Ported `theme/motif.json` and `wiki/screenshots/motif.png` from PR #7 onto
