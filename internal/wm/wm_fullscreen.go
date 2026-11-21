@@ -41,12 +41,11 @@ func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 		wm.debugf("Fullscreen: enabling on 0x%x", winID)
 		wm.cancelFramePress()
 		wm.FullscreenWin = winID
-		// Hide all other windows.
+		// Hide all other windows on the active workspace.
 		for _, w := range wm.Windows {
 			if w != winID {
 				if f, ok := wm.Frames[w]; ok {
-					// Unmapping the parent frame does not emit UnmapNotify for ClientID.
-					xproto.UnmapWindow(wm.X.Conn(), f.FrameID)
+					wm.setFrameMapped(f, false)
 				} else {
 					if wm.suppressUnmap == nil {
 						wm.suppressUnmap = make(map[xproto.Window]int)
@@ -61,11 +60,11 @@ func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 	} else if !enable && wm.FullscreenWin == winID {
 		wm.debugf("Fullscreen: disabling on 0x%x", winID)
 		wm.FullscreenWin = 0
-		// Remap all other windows.
+		// Remap all other windows on the active workspace.
 		for _, w := range wm.Windows {
 			if w != winID {
 				if f, ok := wm.Frames[w]; ok {
-					xproto.MapWindow(wm.X.Conn(), f.FrameID)
+					wm.setFrameMapped(f, true)
 				} else {
 					xproto.MapWindow(wm.X.Conn(), w)
 				}

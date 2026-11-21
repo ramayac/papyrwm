@@ -75,4 +75,4 @@ Reuse existing helpers instead of duplicating:
 
 ## Known Limitations
 
-Single monitor only; no workspaces yet (planned in [wiki/functional_core_plan.md](wiki/functional_core_plan.md) & [wiki/audit003.md](wiki/audit003.md)); no compositing; no complex text shaping/bidi/CJK fallback in Go Regular; theme frame extents subtract from `windowHeight()` (52px for default `win31`, 16px for `papyr`).
+Single monitor only; no compositing; no complex text shaping/bidi/CJK fallback in Go Regular; theme frame extents subtract from `windowHeight()` (52px for default `win31`, 16px for `papyr`). Workspaces (default 5, configurable 1–10) live on the pure `Workspace` core ([wiki/functional_core_plan.md](wiki/functional_core_plan.md)).

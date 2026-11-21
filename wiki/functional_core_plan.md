@@ -1,10 +1,10 @@
 ---
-status: planned
-description: "Architecture plan to refactor PapyrWM into a Functional Core, Imperative Shell ahead of 1.0 workspaces, paired with automated state-machine, E2E CLI, and visual testing."
+status: current
+description: "Functional Core, Imperative Shell architecture for PapyrWM workspaces, plus invariant-driven fuzzing, E2E CLI, and X11 regression tests (implemented)."
 created: 2026-11-20
 updated: 2026-11-20
-tags: [architecture, plan, workspaces, testing]
-references: ["source:internal/wm/main.go", "source:internal/wm/layout.go", "source:internal/wm/frame.go", "source:internal/wm/ipc.go", "source:papyrwm-ctl"]
+tags: [architecture, workspaces, testing, implemented]
+references: ["source:internal/wm/workspace.go", "source:internal/wm/workspace_ops.go", "source:internal/wm/workspace_test.go", "source:internal/wm/workspace_integration_test.go", "source:internal/wm/main.go", "source:internal/wm/layout.go", "source:internal/wm/frame.go", "source:internal/wm/ipc.go", "source:papyrwm-ctl"]
 ---
 # Functional Core & Automated Testing Plan
 
@@ -12,8 +12,8 @@ references: ["source:internal/wm/main.go", "source:internal/wm/layout.go", "sour
 
 PapyrWM's codebase is compact (~4,200 LOC production Go), zero-CGo, and
 single-threaded on the X11 event loop. After the P1–P4 optimizations in
-[audit005.md](audit005.md), two structural opportunities remain before
-implementing 1.0 workspaces ([audit003.md](audit003.md)):
+[audit005.md](audit005.md), two structural upgrades bring 1.0 workspaces and
+automated testing cleanly into the codebase:
 
 1. **Functional Core, Imperative Shell:** Separate pure ribbon/workspace state
    and layout calculation from X11 protocol mutations so 1.0 workspaces drop in
@@ -103,7 +103,7 @@ flowchart LR
   behavior or screenshot changes.
 
 ### Phase F2 — Invariant-Driven State-Machine & Fuzz Testing
-Follow [test001.md](test001.md) using Go's built-in `testing.F`:
+Using Go's built-in `testing.F`:
 - Define a central `assertWorkspaceInvariants(t, ws, placements)`:
   - `FocusIdx` in bounds (`0` when empty, `[0, len-1]` otherwise)
   - No duplicate window IDs
@@ -137,13 +137,12 @@ Follow [test001.md](test001.md) using Go's built-in `testing.F`:
 
 ### Phase F4 — Multi-Workspace 1.0 Rollout
 - Replace single `wm.ws` with `wm.Workspaces []*Workspace` + `wm.ActiveWS int`
-  (configurable count, default 5, per [audit003.md](audit003.md)).
+  (configurable count, default 5, range 1–10).
 - Add workspace switch, move-focused-window, `_NET_WM_DESKTOP`, IPC snapshot
   fields, and multi-workspace invariants to `FuzzWorkspaceStateMachine`.
 
 ## Related Pages
 
-- [audit003.md](audit003.md) — PapyrWM 1.0 workspace, fullscreen, and minimap scope.
 - [audit005.md](audit005.md) — Completed Go & X11 optimization and simplicity audit.
-- [test001.md](test001.md) — Invariant-driven test plan.
-- [workspaces_plan.md](workspaces_plan.md) — Earlier workspace notes.
+- [ipc_plan.md](ipc_plan.md) — Unix-socket IPC and `papyrwm-ctl` commands.
+- [lessons.md](lessons.md) — Historical bugs and X11 lessons learned.

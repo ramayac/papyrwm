@@ -7,6 +7,24 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-20] feature | implement Functional Core, workspaces, and automated testing
+
+- Marked [functional_core_plan.md](../functional_core_plan.md) `current`
+  (implemented across Phases F1–F4).
+- Extracted pure X11-free `Workspace` and `WindowPlacement` (`workspace.go`),
+  added `ApplyPlacements` diffing (`layout.go`, `frame.go`), and implemented
+  configurable multi-workspaces (default 5, `Mod4-1..0` / `Mod4-Shift-1..0`,
+  `_NET_WM_DESKTOP`, `papyrwm-ctl workspace` / `move-to-workspace`).
+- Added `FuzzWorkspaceStateMachine` (`workspace_test.go`), Xvfb workspace /
+  fullscreen / pan-traffic / `papyrwm-ctl` E2E tests
+  (`workspace_integration_test.go`), and split `main_test.go` into
+  `config_test.go`, `layout_test.go`, `spawn_test.go`, and `main_test.go`.
+- Pruned 12 superseded/redundant wiki docs (`docker_audit_plan.md`,
+  `config_and_session_plan.md`, `retro-ui-plan.md`, `truetype-font-plan.md`,
+  `workspaces_plan.md`, `audit003.md`, `audit004.md`, `niri-comparison.md`,
+  `test001.md`, `paperwm-concepts.md`, `minimap.md`, `cursor.md`) to keep only
+  essential current reference docs.
+
 ## [2026-11-20] audit | implement Go & X11 optimization and simplicity audit
 
 - Added [audit005.md](../audit005.md) documenting the implemented P1–P4 audit:
@@ -25,7 +43,7 @@ Append-only timeline of wiki maintenance activity.
 
 ## [2026-10-24] audit | document interaction polish and evidence
 
-- Added [audit004.md](../audit004.md) to distinguish existing PapyrWM
+- Added `audit004.md` (later pruned) to distinguish existing PapyrWM
   interactions from optional polish and to prioritize workspace correctness.
 - Recorded conditional candidates for reverse width cycling, focus-pan policy
   and drag edge auto-scroll, with trade-offs and evidence to gather first.
@@ -34,28 +52,26 @@ Append-only timeline of wiki maintenance activity.
 
 ## [2026-10-24] plan | add invariant-driven test plan
 
-- Added [test001.md](../test001.md) with staged recommendations for geometry
+- Added `test001.md` (later superseded by [functional_core_plan.md](../functional_core_plan.md)) with staged recommendations for geometry
   fuzzing, workspace operation sequences, centralized invariants, Xvfb
   visibility/EWMH checks, fullscreen messages, minimap lifecycle, IPC and
   session compatibility.
-- Linked the plan from [audit003.md](../audit003.md) and the wiki catalog.
+- Linked the plan from `audit003.md` and the wiki catalog.
 - Documentation only; no tests or runtime behavior changed.
 
 ## [2026-10-24] audit | record niri concepts for PapyrWM 1.0
 
-- Added [audit003.md](../audit003.md) with a comparison table, current-state
-  findings and recommendations reflecting the confirmed 1.0 scope.
-- Kept [niri-comparison.md](../niri-comparison.md) as the detailed pinned-source
-  companion and linked both from the catalog.
+- Added `audit003.md` and `niri-comparison.md` (later pruned after 1.0
+  workspaces landed in [functional_core_plan.md](../functional_core_plan.md)).
 - Marked the older workspace-count and move-window choices as superseded in
-  [workspaces_plan.md](../workspaces_plan.md); no runtime code changed.
+  `workspaces_plan.md`; no runtime code changed.
 
 ## [2026-10-23] feature | implement opt-in TrueType text
 
-- [truetype-font-plan](../truetype-font-plan.md) is now `current` with delivered
+- `truetype-font-plan.md` reached `current` with delivered
   scope, deviations (13px default, startup core-font fallback, text-band upload)
   and measurements (+0.69 MB binary, 0.3–0.6 ms per caption raster).
-- Updated [frame decorations](../frame-decorations.md), [retro UI](../retro-ui-plan.md),
+- Updated [frame decorations](../frame-decorations.md), `retro-ui-plan.md`,
   [colours](../colors.md), [margins](../margins.md), [dependencies](../dependencies.md),
   [docker](../docker.md) and the [repo map](repo-map.md); picker artifacts are now
   `theme-picker-<name>-truetype-{off,on}`.
@@ -82,10 +98,10 @@ Append-only timeline of wiki maintenance activity.
 
 - Added three keyboard-driven picker screenshot cases and
   `make theme-picker-snapshots`; documented PNG/JSON outputs in
-  [retro-ui-plan](../retro-ui-plan.md).
+  `retro-ui-plan.md`.
 
 - Preserved both live-picker behavior and screenshot fixture guidance in
-  [retro-ui-plan](../retro-ui-plan.md).
+  `retro-ui-plan.md`.
 - Included picker tests in the shared matrix selector and migrated their
   captures to the shared pixel helpers and same-name JSON layout sidecars.
 - Restored the shell CLI client referenced by [IPC documentation](../ipc_plan.md).

@@ -65,4 +65,3 @@ After 75%, the cycle wraps back to 25%.
 
 - [`keyboard-mappings.md`](keyboard-mappings.md) — keybinding reference
 - [`margins.md`](margins.md) — width × gap interaction
-- [`paperwm-concepts.md`](paperwm-concepts.md) — "Freedom of Width" design principle
