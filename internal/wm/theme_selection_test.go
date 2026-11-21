@@ -30,7 +30,7 @@ func TestAvailableThemes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"dark-plus", "papyr", "win31", "windowmaker"} {
+	for _, name := range []string{"dark-plus", "motif", "papyr", "win31", "windowmaker"} {
 		if !slices.Contains(base, name) {
 			t.Fatalf("missing built-in %q: %v", name, base)
 		}
