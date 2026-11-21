@@ -304,24 +304,37 @@ func (pf pixelFormat) validate() error {
 	return nil
 }
 
-func scaleChannel(v uint8, mask uint32) uint32 {
+type channelMask struct {
+	mask  uint32
+	shift uint
+	bits  uint
+}
+
+func makeChannelMask(mask uint32) channelMask {
 	if mask == 0 {
-		return 0
+		return channelMask{}
 	}
-	shift, bits := 0, 0
+	var shift, bits uint
 	for mask>>shift&1 == 0 {
 		shift++
 	}
 	for shift+bits < 32 && mask>>(shift+bits)&1 == 1 {
 		bits++
 	}
-	x := uint32(v)
-	if bits < 8 {
-		x >>= 8 - bits
-	} else {
-		x <<= bits - 8
+	return channelMask{mask: mask, shift: shift, bits: bits}
+}
+
+func (cm channelMask) scale(v uint8) uint32 {
+	if cm.mask == 0 {
+		return 0
 	}
-	return x << shift & mask
+	x := uint32(v)
+	if cm.bits < 8 {
+		x >>= 8 - cm.bits
+	} else {
+		x <<= cm.bits - 8
+	}
+	return x << cm.shift & cm.mask
 }
 
 // encodeZPixmap converts img into the server's ZPixmap layout. Bits inside the
@@ -341,6 +354,7 @@ func encodeZPixmap(img *image.RGBA, pf pixelFormat) ([]byte, error) {
 		depthMask = 1<<pf.Depth - 1
 	}
 	extra := depthMask &^ (pf.RedMask | pf.GreenMask | pf.BlueMask)
+	rm, gm, bm := makeChannelMask(pf.RedMask), makeChannelMask(pf.GreenMask), makeChannelMask(pf.BlueMask)
 	var order binary.ByteOrder = binary.LittleEndian
 	if pf.MSBFirst {
 		order = binary.BigEndian
@@ -351,7 +365,7 @@ func encodeZPixmap(img *image.RGBA, pf pixelFormat) ([]byte, error) {
 		row := out[y*stride:]
 		for x := 0; x < w; x++ {
 			c := img.RGBAAt(b.Min.X+x, b.Min.Y+y)
-			p := scaleChannel(c.R, pf.RedMask) | scaleChannel(c.G, pf.GreenMask) | scaleChannel(c.B, pf.BlueMask) | extra
+			p := rm.scale(c.R) | gm.scale(c.G) | bm.scale(c.B) | extra
 			px := row[x*bpp:]
 			switch bpp {
 			case 2:

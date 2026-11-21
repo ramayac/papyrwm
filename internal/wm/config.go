@@ -110,7 +110,9 @@ func userConfigDir() string {
 // configDir returns ~/.config/papyrwm, creating it with user-only permissions (0700) if needed.
 func configDir() string {
 	d := userConfigDir()
-	_ = os.MkdirAll(d, 0700)
+	if d != "" {
+		_ = os.MkdirAll(d, 0700)
+	}
 	return d
 }
 
@@ -177,29 +179,30 @@ func parseConfig(data []byte) (Config, error) {
 }
 
 func fillConfigDefaults(cfg *Config) {
+	d := DefaultConfig()
 	if cfg.Keys.ThemePicker == "" {
-		cfg.Keys.ThemePicker = "Mod4-t"
+		cfg.Keys.ThemePicker = d.Keys.ThemePicker
 	}
 	if len(cfg.WidthRatios) == 0 {
-		cfg.WidthRatios = append([]float64(nil), defaultWidthRatios...)
+		cfg.WidthRatios = d.WidthRatios
 	}
 	if cfg.Mouse.ScrollRight == "" {
-		cfg.Mouse.ScrollRight = "Mod4-5"
+		cfg.Mouse.ScrollRight = d.Mouse.ScrollRight
 	}
 	if cfg.Mouse.ScrollLeft == "" {
-		cfg.Mouse.ScrollLeft = "Mod4-4"
+		cfg.Mouse.ScrollLeft = d.Mouse.ScrollLeft
 	}
 	if cfg.Mouse.DragReorder == "" {
-		cfg.Mouse.DragReorder = "Mod4-1"
+		cfg.Mouse.DragReorder = d.Mouse.DragReorder
 	}
 	if cfg.Mouse.ClickToFocus == "" {
-		cfg.Mouse.ClickToFocus = "1"
+		cfg.Mouse.ClickToFocus = d.Mouse.ClickToFocus
 	}
 	if len(cfg.Runners) == 0 {
-		cfg.Runners = append([]string(nil), defaultRunners...)
+		cfg.Runners = d.Runners
 	}
 	if len(cfg.Terminals) == 0 {
-		cfg.Terminals = append([]string(nil), defaultTerminals...)
+		cfg.Terminals = d.Terminals
 	}
 }
 

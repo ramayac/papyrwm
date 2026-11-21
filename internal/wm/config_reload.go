@@ -132,19 +132,16 @@ func (wm *PapyrWM) registerBindings() {
 	root := wm.X.RootWin()
 	cfg := wm.Cfg
 
-	if err := (keybind.KeyPressFun(func(_ *xgbutil.XUtil, _ xevent.KeyPressEvent) {
-		if err := wm.openThemePicker(); err != nil {
-			log.Printf("Theme picker: %v", err)
-		}
-	})).Connect(wm.X, root, cfg.Keys.ThemePicker, true); err != nil {
-		log.Printf("Register theme picker shortcut %q: %v", cfg.Keys.ThemePicker, err)
-	}
-
 	// Re-attach keyboard bindings.
 	keys := []struct {
 		name, key string
 		run       func()
 	}{
+		{"ThemePicker", cfg.Keys.ThemePicker, func() {
+			if err := wm.openThemePicker(); err != nil {
+				log.Printf("Theme picker: %v", err)
+			}
+		}},
 		{"Terminal", cfg.Keys.Terminal, func() {
 			for _, term := range cfg.Terminals {
 				err := wm.launch(term)
@@ -178,10 +175,12 @@ func (wm *PapyrWM) registerBindings() {
 		{"CloseWindow", cfg.Keys.CloseWindow, wm.CloseFocusedWindow},
 	}
 	for _, k := range keys {
-		keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
+		if err := keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
 			wm.debugf("Key: %s (%s)", k.name, k.key)
 			k.run()
-		}).Connect(wm.X, root, k.key, true)
+		}).Connect(wm.X, root, k.key, true); err != nil {
+			log.Printf("Register %s shortcut %q: %v", k.name, k.key, err)
+		}
 	}
 
 	// Re-attach mouse bindings.

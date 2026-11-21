@@ -10,7 +10,7 @@ tags: [lessons, debugging]
 Bugs discovered, root causes, and fixes during PapyrWM development.
 Most recent first.
 
-> **Related:** [`fixplan.md`](fixplan.md) — planned fixes and enhancements · [`frame-decorations.md`](frame-decorations.md) — frame decoration design · [`colors.md`](colors.md) — colour parsing fix
+> **Related:** [`docker_audit_plan.md`](docker_audit_plan.md) — audit fixes · [`frame-decorations.md`](frame-decorations.md) — frame decoration design · [`colors.md`](colors.md) — colour parsing fix
 
 ---
 

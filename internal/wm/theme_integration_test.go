@@ -22,6 +22,14 @@ import (
 )
 
 // Dispatch queued X events on the test goroutine, including replayed input.
+func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
+	reply, err := xproto.InternAtom(X.Conn(), false, uint16(len(name)), name).Reply()
+	if err != nil {
+		panic("Failed to intern atom " + name + ": " + err.Error())
+	}
+	return reply.Atom
+}
+
 func themePump(t *testing.T, X *xgbutil.XUtil) {
 	t.Helper()
 	atom := internAtom(X, "PAPYRWM_TEST_DRAIN")
@@ -489,7 +497,7 @@ func TestIntegration_ThemeDestroyCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := wm.createFrame(win.Id, 10, 20, 400, 300)
+	f, err := wm.createFrame(win.Id, 10, 20, 400, 300, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

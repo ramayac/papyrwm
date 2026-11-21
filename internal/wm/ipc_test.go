@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jezek/xgb/xproto"
+	"github.com/jezek/xgbutil/xevent"
 )
 
 // TestIPC_HelpCommand verifies finding #44:
@@ -96,33 +97,30 @@ func TestIPC_HammerListWindowsRace(t *testing.T) {
 	wg.Wait()
 }
 
-// TestIPC_RequestReply verifies finding #38:
-// postIPCCommand returns the execution result from the event loop.
+// TestIPC_RequestReply verifies that handleIPCCommand resolves a pending
+// request ID stored in ipcPending without byte-packing limits.
 func TestIPC_RequestReply(t *testing.T) {
 	wm := newWM(nil, DefaultConfig(), 1280, 720)
 
-	// Simulate event loop handler resolving a request ID
-	go func() {
-		for i := 0; i < 50; i++ {
-			wm.ipcPending.Range(func(key, value interface{}) bool {
-				ch := value.(chan ipcResult)
-				ch <- ipcResult{ok: true}
-				return true
-			})
-			time.Sleep(10 * time.Millisecond)
-		}
-	}()
-
-	// Fake an entry in ipcPending
 	reqID := wm.ipcNextID.Add(1)
 	ch := make(chan ipcResult, 1)
-	wm.ipcPending.Store(reqID, ch)
+	wm.ipcPending.Store(reqID, ipcCall{cmd: "cycle-width", reply: ch})
 	defer wm.ipcPending.Delete(reqID)
 
-	ch <- ipcResult{ok: true}
-	res := <-ch
-	if !res.ok {
-		t.Fatalf("expected ok result")
+	ev := xevent.ClientMessageEvent{
+		ClientMessageEvent: &xproto.ClientMessageEvent{
+			Data: xproto.ClientMessageDataUnionData32New([]uint32{reqID, 0, 0, 0, 0}),
+		},
+	}
+	wm.handleIPCCommand(ev)
+
+	select {
+	case res := <-ch:
+		if !res.ok {
+			t.Fatalf("expected ok result, got err=%q", res.err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("timed out waiting for handleIPCCommand reply")
 	}
 }
 
