@@ -25,6 +25,7 @@ type Frame struct {
 	W              int
 	H              int
 	extents        frameExtents
+	frameMapped    bool
 	clientMapped   bool
 	CanInput       bool
 	WantsTakeFocus bool
@@ -106,6 +107,7 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int, attrs *xp
 		W:            frameW,
 		H:            frameH,
 		CanInput:     true,
+		frameMapped:  true,
 		clientMapped: attrs.MapState != xproto.MapStateUnmapped,
 		depth:        depth,
 		visual:       visual,
@@ -459,6 +461,19 @@ func (wm *PapyrWM) wireFrameControls(f *Frame) {
 			wm.redrawFrame(f, wm.isFrameActive(f), f.W, f.H)
 		}
 	}).Connect(wm.X, f.FrameID)
+}
+
+func (wm *PapyrWM) setFrameMapped(f *Frame, mapped bool) {
+	if wm.xDead.Load() || wm.X == nil || f.frameMapped == mapped {
+		return
+	}
+	f.frameMapped = mapped
+	if mapped {
+		xproto.MapWindow(wm.X.Conn(), f.FrameID)
+	} else {
+		// Unmapping the parent frame does not emit UnmapNotify for f.ClientID.
+		xproto.UnmapWindow(wm.X.Conn(), f.FrameID)
+	}
 }
 
 func (wm *PapyrWM) setClientMapped(f *Frame, mapped bool) {

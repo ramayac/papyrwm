@@ -31,6 +31,7 @@ type IPCServer struct {
 // ipcRequest is the JSON structure for incoming IPC commands.
 type ipcRequest struct {
 	Command string `json:"command"`
+	Arg     int    `json:"arg,omitempty"`
 }
 
 // ipcResponse is the JSON structure for IPC responses.
@@ -152,8 +153,9 @@ func (s *IPCServer) dispatch(raw []byte) string {
 
 	// Mutating commands — post to main event loop via ClientMessage and wait for result.
 	case "focus-left", "focus-right", "cycle-width", "close-window",
-		"quit", "reload", "save-session", "clear-session":
-		ok, errMsg := s.wm.postIPCCommand(req.Command)
+		"quit", "reload", "save-session", "clear-session",
+		"workspace", "move-to-workspace":
+		ok, errMsg := s.wm.postIPCCommandWithArg(req.Command, req.Arg)
 		return marshalResp(ok, errMsg, nil)
 
 	default:
@@ -172,9 +174,11 @@ func (s *IPCServer) handleListWindows() string {
 	}
 
 	data, _ := json.Marshal(map[string]interface{}{
-		"windows":     snap.Windows,
-		"total":       len(snap.Windows),
-		"focused_idx": snap.FocusIdx,
+		"windows":          snap.Windows,
+		"total":            len(snap.Windows),
+		"focused_idx":      snap.FocusIdx,
+		"active_workspace": snap.ActiveWorkspace,
+		"total_workspaces": snap.TotalWorkspaces,
 	})
 	return marshalResp(true, "", data)
 }
@@ -212,8 +216,10 @@ type winInfo struct {
 }
 
 type ipcSnapshot struct {
-	Windows  []winInfo
-	FocusIdx int
+	Windows         []winInfo
+	FocusIdx        int
+	ActiveWorkspace int
+	TotalWorkspaces int
 }
 
 type ipcResult struct {
@@ -223,35 +229,44 @@ type ipcResult struct {
 
 type ipcCall struct {
 	cmd   string
+	arg   int
 	reply chan ipcResult
 }
 
 // publishIPCSnapshot publishes an immutable snapshot of window state
 // to be safely consumed by concurrent IPC reader queries without locks.
 func (wm *PapyrWM) publishIPCSnapshot() {
+	ws := wm.activeWS()
 	ratios := wm.widthRatios()
-	wins := make([]winInfo, 0, len(wm.Windows))
-	for i, winID := range wm.Windows {
+	wins := make([]winInfo, 0, len(ws.Windows))
+	for i, winID := range ws.Windows {
 		ratioIdx := 0
 		if len(ratios) > 0 {
-			ratioIdx = wm.windowRatioIdx(i) % len(ratios)
+			ratioIdx = ws.RatioIdx(i) % len(ratios)
 		}
 		wins = append(wins, winInfo{
 			ID:         winID,
-			Focused:    i == wm.FocusIdx,
+			Focused:    i == ws.FocusIdx,
 			WidthRatio: ratios[ratioIdx],
 		})
 	}
 	wm.ipcSnap.Store(&ipcSnapshot{
-		Windows:  wins,
-		FocusIdx: wm.FocusIdx,
+		Windows:         wins,
+		FocusIdx:        ws.FocusIdx,
+		ActiveWorkspace: wm.ActiveWS + 1, // 1-based for user/CLI display
+		TotalWorkspaces: len(wm.Workspaces),
 	})
 }
 
-// postIPCCommand sends a mutating IPC command to the main event loop
+// postIPCCommand sends a mutating IPC command with no argument.
+func (wm *PapyrWM) postIPCCommand(cmd string) (bool, string) {
+	return wm.postIPCCommandWithArg(cmd, 0)
+}
+
+// postIPCCommandWithArg sends a mutating IPC command to the main event loop
 // via a PAPYRWM_IPC_COMMAND ClientMessage carrying only the request ID,
 // and waits up to 2 seconds for the event loop to execute it.
-func (wm *PapyrWM) postIPCCommand(cmd string) (bool, string) {
+func (wm *PapyrWM) postIPCCommandWithArg(cmd string, arg int) (bool, string) {
 	if wm.xDead.Load() || wm.X == nil || wm.ipcCommandAtom == 0 {
 		return false, "window manager is shutting down"
 	}
@@ -262,7 +277,7 @@ func (wm *PapyrWM) postIPCCommand(cmd string) (bool, string) {
 	}
 
 	replyCh := make(chan ipcResult, 1)
-	wm.ipcPending.Store(reqID, ipcCall{cmd: cmd, reply: replyCh})
+	wm.ipcPending.Store(reqID, ipcCall{cmd: cmd, arg: arg, reply: replyCh})
 	defer wm.ipcPending.Delete(reqID)
 
 	cm, err := xevent.NewClientMessage(32, wm.X.RootWin(), wm.ipcCommandAtom, int(reqID))
@@ -326,6 +341,20 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 		}
 	case "clear-session":
 		wm.ClearSession()
+	case "workspace":
+		target := call.arg - 1 // 1-based CLI argument -> 0-based index
+		if target < 0 || target >= len(wm.Workspaces) {
+			cmdErr = fmt.Errorf("workspace %d out of range [1, %d]", call.arg, len(wm.Workspaces))
+		} else {
+			wm.SwitchWorkspace(target)
+		}
+	case "move-to-workspace":
+		target := call.arg - 1
+		if target < 0 || target >= len(wm.Workspaces) {
+			cmdErr = fmt.Errorf("workspace %d out of range [1, %d]", call.arg, len(wm.Workspaces))
+		} else {
+			wm.MoveFocusedToWorkspace(target)
+		}
 	default:
 		wm.debugf("IPC: unknown command: %s", call.cmd)
 		cmdErr = fmt.Errorf("unknown command: %s", call.cmd)

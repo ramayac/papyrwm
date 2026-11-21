@@ -43,7 +43,7 @@ superseded_by: ""
 - [audit003.md](audit003.md) | Niri concept comparison and recommendations for PapyrWM 1.0 workspaces, fullscreen and minimap.
 - [audit004.md](audit004.md) | Existing interaction baseline, polish opportunities, prioritization, and privacy-respecting product evidence.
 - [audit005.md](audit005.md) | Go and X11 optimization and simplicity audit (implemented).
-- [functional_core_plan.md](functional_core_plan.md) | Functional Core / Imperative Shell refactor and automated testing roadmap (planned).
+- [functional_core_plan.md](functional_core_plan.md) | Functional Core / Imperative Shell architecture, workspaces, and automated testing (implemented).
 - [niri-comparison.md](niri-comparison.md) | Detailed source-backed comparison with pinned niri implementation references.
 - [test001.md](test001.md) | Test plan for generated state transitions, invariants, layout fuzzing, Xvfb integration, IPC and sessions.
 

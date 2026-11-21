@@ -1,0 +1,234 @@
+package wm
+
+import (
+	"encoding/binary"
+
+	"github.com/jezek/xgb/xproto"
+)
+
+const (
+	defaultWorkspaceCount = 5
+	minWorkspaceCount     = 1
+	maxWorkspaceCount     = 10
+)
+
+// activeWS returns the active Workspace, lazily initializing a default one
+// for hand-built test structs that bypass newWM.
+func (wm *PapyrWM) activeWS() *Workspace {
+	if wm.Workspace == nil {
+		if len(wm.Workspaces) == 0 {
+			n := wm.Cfg.Workspaces
+			if n < minWorkspaceCount || n > maxWorkspaceCount {
+				n = defaultWorkspaceCount
+			}
+			wm.Workspaces = make([]*Workspace, n)
+			for i := range wm.Workspaces {
+				wm.Workspaces[i] = newWorkspace()
+			}
+			wm.ActiveWS = 0
+		}
+		if wm.ActiveWS < 0 || wm.ActiveWS >= len(wm.Workspaces) {
+			wm.ActiveWS = 0
+		}
+		wm.Workspace = wm.Workspaces[wm.ActiveWS]
+	}
+	return wm.Workspace
+}
+
+// findWorkspaceOf locates the workspace index and *Workspace owning win,
+// checking all workspaces so background client events still resolve cleanly.
+func (wm *PapyrWM) findWorkspaceOf(win xproto.Window) (int, *Workspace) {
+	wm.activeWS()
+	for i, ws := range wm.Workspaces {
+		if ws.IndexOf(win) >= 0 {
+			return i, ws
+		}
+	}
+	return -1, nil
+}
+
+// allWindows returns every managed window across all workspaces (active first
+// or in workspace order) for EWMH _NET_CLIENT_LIST and Quit.
+func (wm *PapyrWM) allWindows() []xproto.Window {
+	wm.activeWS()
+	total := 0
+	for _, ws := range wm.Workspaces {
+		total += len(ws.Windows)
+	}
+	out := make([]xproto.Window, 0, total)
+	for _, ws := range wm.Workspaces {
+		out = append(out, ws.Windows...)
+	}
+	return out
+}
+
+// unmapWorkspace hides all windows belonging to ws when switching away from it.
+func (wm *PapyrWM) unmapWorkspace(ws *Workspace) {
+	if wm.xDead.Load() || wm.X == nil {
+		return
+	}
+	for _, w := range ws.Windows {
+		if f, ok := wm.Frames[w]; ok {
+			wm.setFrameMapped(f, false)
+		} else {
+			if wm.suppressUnmap == nil {
+				wm.suppressUnmap = make(map[xproto.Window]int)
+			}
+			wm.suppressUnmap[w]++
+			xproto.UnmapWindow(wm.X.Conn(), w)
+		}
+	}
+}
+
+// mapUnframedWorkspace remaps unframed windows on ws when switching to it
+// (framed windows are mapped via applyPlacements -> setFrameMapped).
+func (wm *PapyrWM) mapUnframedWorkspace(ws *Workspace) {
+	if wm.xDead.Load() || wm.X == nil {
+		return
+	}
+	for _, w := range ws.Windows {
+		if _, ok := wm.Frames[w]; !ok {
+			if ws.FullscreenWin == 0 || w == ws.FullscreenWin {
+				xproto.MapWindow(wm.X.Conn(), w)
+			}
+		}
+	}
+}
+
+// SwitchWorkspace switches the active workspace to targetIdx (0-based).
+func (wm *PapyrWM) SwitchWorkspace(targetIdx int) bool {
+	wm.activeWS()
+	if targetIdx < 0 || targetIdx >= len(wm.Workspaces) || targetIdx == wm.ActiveWS {
+		return false
+	}
+	wm.debugf("SwitchWorkspace: %d -> %d", wm.ActiveWS, targetIdx)
+	wm.cancelFramePress()
+	wm.IsDragging = false
+	wm.invalidateAnimation()
+
+	oldWS := wm.Workspaces[wm.ActiveWS]
+	wm.unmapWorkspace(oldWS)
+
+	wm.ActiveWS = targetIdx
+	wm.Workspace = wm.Workspaces[targetIdx]
+	wm.lastFocusedWindow = 0
+
+	wm.mapUnframedWorkspace(wm.Workspace)
+	wm.setCurrentDesktopHint()
+	wm.Relayout()
+	return true
+}
+
+// MoveFocusedToWorkspace moves the currently focused window to targetIdx (0-based).
+func (wm *PapyrWM) MoveFocusedToWorkspace(targetIdx int) bool {
+	ws := wm.activeWS()
+	if targetIdx < 0 || targetIdx >= len(wm.Workspaces) || targetIdx == wm.ActiveWS {
+		return false
+	}
+	if len(ws.Windows) == 0 || ws.FocusIdx < 0 || ws.FocusIdx >= len(ws.Windows) {
+		return false
+	}
+
+	win := ws.Windows[ws.FocusIdx]
+	ratioIdx := ws.RatioIdx(ws.FocusIdx)
+	if win == ws.FullscreenWin {
+		if wm.X != nil {
+			wm.setFullscreen(win, false)
+		} else {
+			ws.FullscreenWin = 0
+		}
+	}
+
+	wm.debugf("MoveFocusedToWorkspace: 0x%x ws %d -> %d", win, wm.ActiveWS, targetIdx)
+	wm.cancelFramePress()
+	wm.IsDragging = false
+	wm.invalidateAnimation()
+
+	ws.Remove(win)
+	if wm.X != nil && !wm.xDead.Load() {
+		if f, ok := wm.Frames[win]; ok {
+			wm.setFrameMapped(f, false)
+		} else {
+			if wm.suppressUnmap == nil {
+				wm.suppressUnmap = make(map[xproto.Window]int)
+			}
+			wm.suppressUnmap[win]++
+			xproto.UnmapWindow(wm.X.Conn(), win)
+		}
+	}
+
+	dst := wm.Workspaces[targetIdx]
+	dst.Insert(win, len(dst.Windows), ratioIdx)
+	dst.FocusIdx = len(dst.Windows) - 1
+	wm.setWindowDesktop(win, targetIdx)
+
+	wm.lastFocusedWindow = 0
+	wm.Relayout()
+	return true
+}
+
+// resizeWorkspaces adjusts the workspace slice to count workspaces. If shrunk,
+// windows on removed workspaces are migrated to the last remaining workspace.
+func (wm *PapyrWM) resizeWorkspaces(count int) {
+	wm.activeWS()
+	if count < minWorkspaceCount {
+		count = minWorkspaceCount
+	}
+	if count > maxWorkspaceCount {
+		count = maxWorkspaceCount
+	}
+	if count == len(wm.Workspaces) {
+		return
+	}
+	if count > len(wm.Workspaces) {
+		for len(wm.Workspaces) < count {
+			wm.Workspaces = append(wm.Workspaces, newWorkspace())
+		}
+	} else {
+		last := count - 1
+		for i := count; i < len(wm.Workspaces); i++ {
+			for idx, win := range wm.Workspaces[i].Windows {
+				ratioIdx := wm.Workspaces[i].RatioIdx(idx)
+				wm.Workspaces[last].Insert(win, len(wm.Workspaces[last].Windows), ratioIdx)
+				wm.setWindowDesktop(win, last)
+			}
+		}
+		wm.Workspaces = wm.Workspaces[:count]
+		if wm.ActiveWS >= count {
+			wm.ActiveWS = last
+			wm.Workspace = wm.Workspaces[last]
+		}
+	}
+	wm.setNumberOfDesktopsHint()
+	wm.setCurrentDesktopHint()
+}
+
+func (wm *PapyrWM) setWindowDesktop(win xproto.Window, wsIdx int) {
+	if wm.xDead.Load() || wm.X == nil || wm.netWMDesktopAtom == 0 {
+		return
+	}
+	var data [4]byte
+	binary.LittleEndian.PutUint32(data[:], uint32(wsIdx))
+	_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, win,
+		wm.netWMDesktopAtom, xproto.AtomCardinal, 32, 1, data[:])
+}
+
+func (wm *PapyrWM) setNumberOfDesktopsHint() {
+	if wm.xDead.Load() || wm.X == nil || wm.netNumberOfDesktopsAtom == 0 {
+		return
+	}
+	var data [4]byte
+	binary.LittleEndian.PutUint32(data[:], uint32(len(wm.Workspaces)))
+	_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, wm.X.RootWin(),
+		wm.netNumberOfDesktopsAtom, xproto.AtomCardinal, 32, 1, data[:])
+}
+
+func (wm *PapyrWM) setCurrentDesktopHint() {
+	if wm.xDead.Load() || wm.X == nil || wm.netCurrentDesktopAtom == 0 {
+		return
+	}
+	var data [4]byte
+	binary.LittleEndian.PutUint32(data[:], uint32(wm.ActiveWS))
+	_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, wm.X.RootWin(),
+		wm.netCurrentDesktopAtom, xproto.AtomCardinal, 32, 1, data[:])
+}

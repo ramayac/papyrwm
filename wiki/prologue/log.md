@@ -7,6 +7,19 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-20] feature | implement Functional Core, workspaces, and automated testing
+
+- Marked [functional_core_plan.md](../functional_core_plan.md) `current`
+  (implemented across Phases F1–F4).
+- Extracted pure X11-free `Workspace` and `WindowPlacement` (`workspace.go`),
+  added `ApplyPlacements` diffing (`layout.go`, `frame.go`), and implemented
+  configurable multi-workspaces (default 5, `Mod4-1..0` / `Mod4-Shift-1..0`,
+  `_NET_WM_DESKTOP`, `papyrwm-ctl workspace` / `move-to-workspace`).
+- Added `FuzzWorkspaceStateMachine` (`workspace_test.go`), Xvfb workspace /
+  fullscreen / pan-traffic / `papyrwm-ctl` E2E tests
+  (`workspace_integration_test.go`), and split `main_test.go` into
+  `config_test.go`, `layout_test.go`, `spawn_test.go`, and `main_test.go`.
+
 ## [2026-11-20] audit | implement Go & X11 optimization and simplicity audit
 
 - Added [audit005.md](../audit005.md) documenting the implemented P1–P4 audit:

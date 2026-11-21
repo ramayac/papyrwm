@@ -47,6 +47,7 @@ type ConfigMouse struct {
 // Config is the top-level configuration loaded from config.json.
 type Config struct {
 	Appearance          ConfigAppearance `json:"appearance"`
+	Workspaces          int              `json:"workspaces,omitempty"`
 	Gap                 int              `json:"gap"`
 	BorderWidth         int              `json:"border_width"`
 	WidthRatios         []float64        `json:"width_ratios"`
@@ -67,6 +68,7 @@ var (
 func DefaultConfig() Config {
 	return Config{
 		Appearance:          ConfigAppearance{Theme: defaultThemeName},
+		Workspaces:          defaultWorkspaceCount,
 		Gap:                 16,
 		BorderWidth:         3,
 		WidthRatios:         append([]float64(nil), defaultWidthRatios...),
@@ -169,6 +171,9 @@ func parseConfig(data []byte) (Config, error) {
 	if err := validateWidthRatios(cfg.WidthRatios); err != nil {
 		return Config{}, err
 	}
+	if err := validateWorkspaces(cfg.Workspaces); err != nil {
+		return Config{}, err
+	}
 	if cfg.AnimationDurationMs < 0 {
 		cfg.AnimationDurationMs = 0
 	}
@@ -180,6 +185,9 @@ func parseConfig(data []byte) (Config, error) {
 
 func fillConfigDefaults(cfg *Config) {
 	d := DefaultConfig()
+	if cfg.Workspaces == 0 {
+		cfg.Workspaces = d.Workspaces
+	}
 	if cfg.Keys.ThemePicker == "" {
 		cfg.Keys.ThemePicker = d.Keys.ThemePicker
 	}
@@ -211,6 +219,13 @@ func validateWidthRatios(ratios []float64) error {
 		if r <= 0.0 || r > 1.0 {
 			return fmt.Errorf("invalid width_ratios[%d]=%.2f — must be in (0.0, 1.0]", i, r)
 		}
+	}
+	return nil
+}
+
+func validateWorkspaces(n int) error {
+	if n < minWorkspaceCount || n > maxWorkspaceCount {
+		return fmt.Errorf("workspaces=%d out of range [%d, %d]", n, minWorkspaceCount, maxWorkspaceCount)
 	}
 	return nil
 }
