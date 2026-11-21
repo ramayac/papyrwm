@@ -26,7 +26,7 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Retro frame themes** — Windows 3.11-inspired (default) and Window Maker-inspired frames, plus the legacy checkerboard; every theme is a JSON file
 - **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
 - **Optional antialiased fonts** — bundled Go Regular or your own `.ttf`/`.otf`, rendered in pure Go (off by default)
-- **0 C dependencies** — pure Go, only `jezek/xgb`, `jezek/xgbutil` and `golang.org/x/image`
+- **0 C dependencies** — pure Go; direct modules are only `jezek/xgb`, `jezek/xgbutil` and `golang.org/x/image`
 
 ## Quick start
 
@@ -41,7 +41,7 @@ DISPLAY=:1 firefox --new-instance &
 
 ## Installation
 
-Installing system-wide to `/usr/local/bin` and `/usr/share/xsessions` requires `sudo`:
+Installing system-wide to `/usr/local/bin`, `/usr/share/xsessions` and `/usr/local/share/doc/papyrwm` (license notices) requires `sudo`:
 
 ```bash
 # Production session ("PapyrWM")
@@ -72,9 +72,10 @@ make build
 | `Super + H` | Focus previous window (left) |
 | `Super + L` | Focus next window (right) |
 | `Super + W` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
-| `Super + F` | Same as Super+W (deprecated alias) |
+| `Super + 1..9 / 0` | Switch to workspace 1..10 (default 5 workspaces) |
+| `Super + Shift + 1..9 / 0` | Move focused window to workspace 1..10 |
 | `Super + Mouse Scroll` | Pan left/right |
-| `Mouse Scroll` (no modifier) | Pan left/right |
+| `Mouse Scroll` (no modifier, on the empty desktop) | Pan left/right |
 | `Super + Click Drag` | Drag window to reorder in ribbon |
 | `Click` (no modifier) | Click-to-focus — click a window to focus it |
 | `Super + Shift + S` | Save session to disk |
@@ -143,6 +144,7 @@ Themes are JSON files. The built-in ones live in the repo's
 | `windowmaker` | Window Maker/NeXTSTEP-inspired: `#505075` desktop, black focused title bar with centered title, raised grey title-bar buttons, bottom resize bar with grips |
 | `papyr` | The original 8px gold checkerboard frame |
 | `dark-plus` | VS Code Dark+-inspired charcoal desktop and controls, blue focused caption, light text; uses win31 geometry |
+| `motif` | Sun OpenWindows/Motif-era: `#3FA0C0` desktop, light-grey faces, black outlines, darker grey focused caption with black text; uses win31 geometry |
 
 ```json
 {"appearance": {"theme": "windowmaker"}}
@@ -176,7 +178,10 @@ error in the picker and log details, leaving the last working theme intact.
 Only the theme name is patched on disk; unrelated settings and unknown JSON
 fields are preserved, though formatting may normalize. Unrelated external
 config edits are not applied until a normal reload. Malformed or incompatible
-on-disk config is not overwritten. `PAPYRWM_CONFIG_PATH` is respected.
+on-disk config is not overwritten. `PAPYRWM_CONFIG_PATH` is respected. If the
+config file does not exist, the picker creates it from the defaults. Saves
+replace the file atomically, so it ends up with mode `0600` and a symlinked
+`config.json` becomes a regular file.
 
 Set `keys.theme_picker` to customize the shortcut. New user themes are
 discovered when the picker is opened again. Selection affects WM decorations

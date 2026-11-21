@@ -178,7 +178,7 @@ func decodeThemeFile(data []byte) (themeFile, error) {
 func builtinThemeFile(name string) (themeFile, error) {
 	data, err := builtinthemes.Files.ReadFile(name + ".json")
 	if err != nil {
-		return themeFile{}, fmt.Errorf("unsupported appearance.theme %q (built-in: papyr, win31, windowmaker; custom themes go in %s/<name>.json)", name, userThemeDir())
+		return themeFile{}, fmt.Errorf("unsupported appearance.theme %q (built-in: dark-plus, motif, papyr, win31, windowmaker; custom themes go in %s/<name>.json)", name, userThemeDir())
 	}
 	tf, err := decodeThemeFile(data)
 	if err != nil {

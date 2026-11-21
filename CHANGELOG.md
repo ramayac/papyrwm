@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Functional Core & Multi-Workspaces:** Extracted pure X11-free `Workspace`
+  and `WindowPlacement` (`workspace.go`) with `applyPlacements` diffing,
+  configurable workspaces (default 5, range 1–10), `Super+1..0` /
+  `Super+Shift+1..0` bindings, `_NET_WM_DESKTOP`, `papyrwm-ctl workspace` /
+  `move-to-workspace`, `FuzzWorkspaceStateMachine`, and `papyrwm-ctl` E2E tests.
+  See [`wiki/functional_core_plan.md`](wiki/functional_core_plan.md).
+- **Go & X11 optimizations and guardrails (`audit005`):** Fixed fullscreen
+  `ignoreUnmap` leak, added `anim.Tween.Stop()`, O(N) tear-free panning with
+  move-only `resizeFrame`, batched frame drawing, hoisted TrueType pixel masks,
+  pipelined `internAtoms`, `reqID`-only IPC, collapsed `Theme.Palette` colors,
+  and `make check` / `-race` integration / `govulncheck` guardrails. See
+  [`wiki/audit005.md`](wiki/audit005.md).
+- **Added `motif` theme:** Sun OpenWindows/Motif-era palette (`#3FA0C0` desktop,
+  light-grey faces, black outlines, darker grey focused caption) on the `win31`
+  renderer (`theme/motif.json`).
+- **Live theme picker** (Super+T, `keys.theme_picker`): Up/Down applies and
+  saves `appearance.theme`; Enter/Escape closes without undoing. Invalid themes
+  and failed saves keep the last working theme. `make theme-picker-snapshots`
+  captures it in every built-in theme.
 - **Opt-in TrueType text** for frame captions and the theme picker. Set
   `appearance.font` (or a theme's `font`) to `{"enabled": true}` for the
   bundled Go Regular face, or give an absolute `.ttf`/`.otf` `file` and
@@ -60,9 +79,12 @@
   and in-place theme reload with preserved clients and fullscreen state.
 - Unified frame geometry and client extents; corrected stipple GC ordering and
   minimized-client mapping transitions. Added managed-frame and 32-bit rendering
-  tests. See [the delivery report](wiki/retro-ui-plan.md).
-
-- In-flight audit execution and wave tracking: [`wiki/docker_audit_plan.md`](wiki/docker_audit_plan.md).
+  tests.
+- **Graceful shutdown on SIGINT/SIGTERM:** both signals post `quit` to the
+  event loop (session saved, windows asked to close, 2 s grace period with
+  immediate exit once all windows close).
+- **Fixed a jump at the end of a camera pan:** unified static and animated
+  camera targets under `cameraTarget` and removed dead global `WinWidth` state.
 - Removed deprecated `toggle_wider` key alias; use `cycle_width` (`Mod4-w`) for width cycling.
 - Bumped toolchain references to Go 1.27 (`go.mod`, CI, Docker build image, docs).
 
@@ -70,4 +92,4 @@ All notable changes to PapyrWM are documented in the project wiki.
 See [`wiki/lessons.md`](wiki/lessons.md) for a detailed history of bug fixes,
 root cause analyses, and architectural decisions.
 
-For planned work and feature roadmaps, see [`wiki/fixplan.md`](wiki/fixplan.md).
+For current architecture and plans, see [`wiki/functional_core_plan.md`](wiki/functional_core_plan.md).
