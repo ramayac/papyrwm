@@ -10,7 +10,7 @@ tags: [layout, width]
 **Feature:** PaperWM-style cyclic window width cycling  
 **Implemented:** 2026-08-02  
 **Updated:** 2026-08-04 (Per-window ratio index mapping)  
-**Files:** `layout.go`, `config.go`, `main.go`
+**Files:** `workspace.go`, `layout.go`, `config.go`, `main.go`
 
 ## Overview
 

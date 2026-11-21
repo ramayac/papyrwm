@@ -25,6 +25,11 @@ jobs:
       - name: Run unit tests (race detector)
         run: go test -v -count=1 -race ./...
 
+      - name: Run fuzz smoke tests
+        run: |
+          go test -fuzz=FuzzWorkspaceStateMachine -fuzztime=5s ./internal/wm
+          go test -fuzz=FuzzImageTiles -fuzztime=5s ./internal/wm
+
       - name: Run integration tests (race detector)
         run: go test -v -count=1 -race -tags=integration -timeout=120s ./...
 
@@ -56,6 +61,9 @@ jobs:
       - uses: golangci/golangci-lint-action@v7
         with:
           version: v2.15.0
+
+      - name: Shell script syntax check
+        run: sh -n papyrwm-ctl docker/*.sh
 
       - name: Vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

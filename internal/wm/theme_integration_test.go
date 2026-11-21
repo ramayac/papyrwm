@@ -497,7 +497,7 @@ func TestIntegration_ThemeDestroyCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := wm.createFrame(win.Id, 10, 20, 400, 300, nil)
+	f, err := wm.createFrame(win.Id, 10, 20, 400, 300, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

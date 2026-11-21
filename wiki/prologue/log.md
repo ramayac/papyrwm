@@ -7,6 +7,58 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-21] audit | fix logic, performance, and test/CI gaps across codebase
+
+- Fixed workspace-aware `_NET_WM_STATE_FULLSCREEN` handling (`wm_fullscreen.go`)
+  so inactive-workspace and unmanaged windows cannot blank the active workspace.
+- Fixed live config reload for `terminals`/`runners` (`config_reload.go`),
+  shrinking `resizeWorkspaces` fullscreen/unframed handling (`workspace_ops.go`),
+  `MoveFocusedToWorkspace` into a fullscreened workspace (`workspace_ops.go`),
+  `unmanage` remapping unframed siblings (`main.go`), `ClearSession` clearing
+  `wmRestoreState` (`wm_lifecycle.go`), `Quit` clearing fullscreen across all
+  workspaces (`wm_lifecycle.go`), and `createFrameMapped` avoiding 1-frame flash
+  when restoring onto inactive workspaces (`frame.go`, `main.go`).
+- Performance improvements: per-frame cached GC (`frame.go`, `theme_draw.go`),
+  `Frame.needsRedraw` diffing (`frame.go`, `layout.go`), `pixelFormatFor` cache
+  (`text.go`), pipelined `refreshTitle` property queries (`title.go`), O(N)
+  `findExactWindowIndexAt` (`layout.go`), and EWMH desktop hints moved to
+  startup + RandR resize (`main.go`, `layout.go`).
+- Automation & docs: added `sh -n` checks to `make check` and CI, enabled
+  `-race` in `make docker-test`, removed `test-matric-ci` typo, updated
+  `README.md`, and added unit + Xvfb regression tests (`audit_fixes_test.go`,
+  `audit_fixes_integration_test.go`).
+
+## [2026-11-21] lint | sync wiki reference pages with current codebase
+
+- Audited all wiki pages against `main` and fixed drift:
+  - [repo-map.md](repo-map.md): added `workspace.go`, `workspace_ops.go`, and
+    `wm_*.go` files, updated `session.go` description, and added `make check` /
+    `make test-integration-race`.
+  - [phases.md](phases.md): marked Phase 2 (`First ingest cycle`) completed.
+  - [ipc_plan.md](../ipc_plan.md): documented implemented `workspace` /
+    `move-to-workspace` commands, optional `"arg"`, and `list-windows` workspace
+    fields.
+  - [keyboard-mappings.md](../keyboard-mappings.md): added workspace bindings
+    (`Mod4-1..0`, `Mod4-Shift-1..0`), updated `save_session` / `clear_session`
+    descriptions, and fixed the contradictory mouse-bindings design note.
+  - [colors.md](../colors.md): fixed lesson cross-reference (lesson 7).
+  - [cyclic-width.md](../cyclic-width.md): added `workspace.go` to `Files`.
+  - [dependencies.md](../dependencies.md): updated launcher config key to
+    `runners` list.
+  - [lessons.md](../lessons.md): added entries #30–#36 to the summary table.
+
+## [2026-11-21] test | add Moving Squares behavioral oracle, X11 protocol tests, and CI fuzzing
+
+- Added `internal/wm/behavior_oracle_integration_test.go` with the 4-oracle
+  `TestIntegration_MovingSquares` scenario test (geometry, visibility,
+  framebuffer pixel, and EWMH verification after every step), plus Xvfb tests
+  for override-redirect/transient dialogs, `_NET_WM_STATE` fullscreen messages,
+  `WM_DELETE_WINDOW` vs `KillClient` fallback, RandR screen resize, and
+  multi-window `papyrwm-ctl` E2E.
+- Added 5-second CI fuzz smoke tests (`FuzzWorkspaceStateMachine` and
+  `FuzzImageTiles`) to `.github/workflows/ci.yml` and added `socat` to the
+  Docker `test` stage so `papyrwm-ctl` E2E runs in Docker CI too.
+
 ## [2026-11-21] feature | implement per-workspace session save and restore
 
 - Implemented [per_workspace_session_plan.md](../per_workspace_session_plan.md)
