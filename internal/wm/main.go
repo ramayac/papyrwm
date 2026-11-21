@@ -139,11 +139,6 @@ func (wm *PapyrWM) debugf(format string, args ...interface{}) {
 	fmt.Fprintf(wm.debugFile, "%s  %s\n", now, msg)
 }
 
-// ensureWinWidthMap initializes the active workspace's per-window width ratio map.
-func (wm *PapyrWM) ensureWinWidthMap() {
-	wm.activeWS().ensureWinWidthMap()
-}
-
 func Run(version, commit, buildTime string) {
 	Version = version
 	Commit = commit
