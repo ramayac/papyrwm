@@ -78,16 +78,11 @@ func (f *Frame) markDrawn(active bool, w, h int, t Theme) {
 // Frame lifecycle
 // ---------------------------------------------------------------------------
 
-// createFrame wraps a client window with the configured decorations and maps it.
-func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int, attrs *xproto.GetWindowAttributesReply) (*Frame, error) {
-	return wm.createFrameMapped(clientID, x, y, w, h, attrs, true)
-}
-
-// createFrameMapped wraps a client window with the configured decorations,
+// createFrame wraps a client window with the configured decorations,
 // optionally leaving the frame unmapped (e.g. when restoring onto an inactive workspace).
 // Buttons are drawn directly onto the frame — no sub-windows are created.
 // Button hits are detected via coordinate check in the ButtonPress handler.
-func (wm *PapyrWM) createFrameMapped(clientID xproto.Window, x, y, w, h int, attrs *xproto.GetWindowAttributesReply, initiallyMapped bool) (*Frame, error) {
+func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int, attrs *xproto.GetWindowAttributesReply, initiallyMapped bool) (*Frame, error) {
 	t := wm.decorationTheme()
 	font, err := wm.prepareTitleFont(t)
 	if err != nil {
@@ -140,6 +135,14 @@ func (wm *PapyrWM) createFrameMapped(clientID xproto.Window, x, y, w, h int, att
 	xproto.ConfigureWindow(wm.X.Conn(), clientID, xproto.ConfigWindowBorderWidth, []uint32{0})
 
 	// 3. Add to save-set so client survives WM crash/exit, then reparent and size client into frame.
+	// Reparenting an already-mapped client (e.g. during adoptExistingWindows) emits a
+	// synthetic UnmapNotify on the client; suppress it so the event loop doesn't unmanage it.
+	if attrs.MapState != xproto.MapStateUnmapped {
+		if wm.suppressUnmap == nil {
+			wm.suppressUnmap = make(map[xproto.Window]int)
+		}
+		wm.suppressUnmap[clientID]++
+	}
 	_ = xproto.ChangeSaveSetChecked(wm.X.Conn(), xproto.SetModeInsert, clientID).Check()
 	xproto.ReparentWindow(wm.X.Conn(), clientID, frameID, int16(e.Left), int16(e.Top))
 	clientRect := t.layout(frameW, frameH, false).Client
