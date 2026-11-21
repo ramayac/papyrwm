@@ -120,9 +120,18 @@ func (wm *PapyrWM) Quit() {
 
 	// Schedule forced shutdown after grace period.
 	// The event loop continues running, so DestroyNotify events from windows
-	// that close promptly will trigger finishQuit early.
+	// that close promptly will trigger finishQuit early. The timer routes back
+	// to xevent.Main() via a root ClientMessage (reqID=0) so xevent.Quit runs
+	// on the single event-loop thread.
 	wm.quitTimer = time.AfterFunc(2*time.Second, func() {
-		wm.finishQuit("grace period expired — force shutdown")
+		if wm.xDead.Load() || wm.X == nil || wm.ipcCommandAtom == 0 {
+			return
+		}
+		if cm, err := xevent.NewClientMessage(32, wm.X.RootWin(), wm.ipcCommandAtom, 0); err == nil {
+			xproto.SendEvent(wm.X.Conn(), false, wm.X.RootWin(),
+				xproto.EventMaskSubstructureNotify|xproto.EventMaskSubstructureRedirect,
+				string(cm.Bytes()))
+		}
 	})
 }
 
@@ -130,9 +139,12 @@ func (wm *PapyrWM) finishQuit(reason string) {
 	if !wm.xDead.CompareAndSwap(false, true) {
 		return
 	}
-	wm.debugf("Quit: %s — closing X connection", reason)
+	if wm.quitTimer != nil {
+		wm.quitTimer.Stop()
+	}
+	wm.debugf("Quit: %s — exiting event loop", reason)
 	if wm.X != nil {
-		wm.X.Conn().Close()
+		xevent.Quit(wm.X)
 	}
 }
 

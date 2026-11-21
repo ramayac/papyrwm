@@ -309,3 +309,90 @@ func TestConfigWorkspacesValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceEdgeCases(t *testing.T) {
+	ws := newWorkspace()
+	if ws.FocusRight() || ws.FocusLeft() {
+		t.Error("empty workspace focus moves must return false")
+	}
+	if ws.Swap(0, 1) || ws.Swap(-1, 0) || ws.Swap(0, 0) {
+		t.Error("invalid swaps must return false")
+	}
+	// Insert with negative and oversized indices clamps cleanly, duplicate rejected.
+	if at, ok := ws.Insert(1, -5, 2); !ok || at != 0 {
+		t.Fatalf("Insert(-5) = (%d, %v), want (0, true)", at, ok)
+	}
+	if _, ok := ws.Insert(1, 0, 2); ok {
+		t.Error("duplicate Insert must return false")
+	}
+	if at, ok := ws.Insert(2, 99, 5); !ok || at != 1 {
+		t.Fatalf("Insert(99) = (%d, %v), want (1, true)", at, ok)
+	}
+	ws.widthRatioIdx = 9
+	ws.ClampRatios(2)
+	if ws.widthRatioIdx != 2 || ws.winWidthRatioIdx[2] != 2 {
+		t.Fatalf("ClampRatios(2) failed: default=%d win2=%d", ws.widthRatioIdx, ws.winWidthRatioIdx[2])
+	}
+	ws.ClampRatios(-1) // negative maxIdx is a safe no-op
+
+	// defaultButtons covers both windowmaker and win31 styles.
+	if b := defaultButtons(styleWindowMaker); len(b.TitleLeft) != 2 || len(b.BottomLeft) != 0 {
+		t.Errorf("unexpected windowmaker default buttons: %+v", b)
+	}
+	if b := defaultButtons(styleWin31); len(b.TitleLeft) != 1 || len(b.BottomLeft) != 1 {
+		t.Errorf("unexpected win31 default buttons: %+v", b)
+	}
+	if p := (LayoutParams{}); len(p.ratios()) != len(defaultWidthRatios) {
+		t.Errorf("empty LayoutParams.ratios() len=%d, want %d", len(p.ratios()), len(defaultWidthRatios))
+	}
+}
+
+func TestRunVersionAndEdgeCases(t *testing.T) {
+	if err := run([]string{"--version"}, "1.2.3", "abc", "now"); err != nil {
+		t.Fatalf("run(--version) failed: %v", err)
+	}
+	if err := run([]string{"--unknown-flag"}, "1.2.3", "abc", "now"); err == nil {
+		t.Fatal("expected error for unknown flag")
+	}
+
+	// newWM falls back cleanly on invalid appearance config.
+	badCfg := DefaultConfig()
+	badCfg.Appearance.Theme = "no-such-theme-xyz"
+	wm := newWM(nil, badCfg, 1280, 720)
+	if wm.Theme.Name != defaultThemeName {
+		t.Fatalf("expected fallback theme %q, got %q", defaultThemeName, wm.Theme.Name)
+	}
+
+	// CloseFocusedWindow on empty workspace is a safe no-op.
+	wm.CloseFocusedWindow()
+
+	// Quit & finishQuit idempotency without X.
+	withTempHome(t)
+	wm.Quit()
+	wm.Quit() // second call hits already-quitting branch
+	wm.finishQuit("second call")
+
+	// prepareConfig validation errors.
+	badAnim := DefaultConfig()
+	badAnim.AnimationDurationMs = 9999
+	if _, err := wm.prepareConfig(badAnim); err == nil {
+		t.Error("expected error for animation_duration_ms > 5000")
+	}
+	badWS := DefaultConfig()
+	badWS.Workspaces = 99
+	if _, err := wm.prepareConfig(badWS); err == nil {
+		t.Error("expected error for workspaces=99")
+	}
+	badTheme := DefaultConfig()
+	badTheme.Appearance.Theme = "no-such-theme"
+	if _, err := wm.prepareConfig(badTheme); err == nil {
+		t.Error("expected error for unknown theme")
+	}
+
+	// ipcSocketPath fallback when XDG_RUNTIME_DIR and DISPLAY are unset.
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("DISPLAY", "")
+	if p := ipcSocketPath(); p == "" {
+		t.Error("expected non-empty ipcSocketPath fallback")
+	}
+}
