@@ -45,9 +45,12 @@ func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 		for _, w := range wm.Windows {
 			if w != winID {
 				if f, ok := wm.Frames[w]; ok {
-					f.ignoreUnmap++
+					// Unmapping the parent frame does not emit UnmapNotify for ClientID.
 					xproto.UnmapWindow(wm.X.Conn(), f.FrameID)
 				} else {
+					if wm.suppressUnmap == nil {
+						wm.suppressUnmap = make(map[xproto.Window]int)
+					}
 					wm.suppressUnmap[w]++
 					xproto.UnmapWindow(wm.X.Conn(), w)
 				}

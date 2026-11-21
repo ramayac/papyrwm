@@ -38,11 +38,11 @@ superseded_by: ""
 - [retro-ui-plan.md](retro-ui-plan.md) | Retro UI themes: implemented (win31 default, windowmaker, papyr, JSON themes, button placement).
 - [ipc_plan.md](ipc_plan.md) | IPC socket and papyrwm-ctl (implemented v1).
 - [docker_audit_plan.md](docker_audit_plan.md) | Docker images and audit fixes; execution source of truth.
-- [audit001.md](audit001.md) | Code reuse and simplicity audit (planned).
 - [config_and_session_plan.md](config_and_session_plan.md) | Config hot-reload and session reliability (partly delivered).
 - [workspaces_plan.md](workspaces_plan.md) | Virtual desktops/workspaces (planned).
 - [audit003.md](audit003.md) | Niri concept comparison and recommendations for PapyrWM 1.0 workspaces, fullscreen and minimap.
 - [audit004.md](audit004.md) | Existing interaction baseline, polish opportunities, prioritization, and privacy-respecting product evidence.
+- [audit005.md](audit005.md) | Go and X11 optimization and simplicity audit (implemented).
 - [niri-comparison.md](niri-comparison.md) | Detailed source-backed comparison with pinned niri implementation references.
 - [test001.md](test001.md) | Test plan for generated state transitions, invariants, layout fuzzing, Xvfb integration, IPC and sessions.
 
@@ -53,7 +53,4 @@ superseded_by: ""
 ## Historical (legacy)
 
 - [paperwm-concepts.md](paperwm-concepts.md) | PaperWM concept evaluation.
-- [mega_plan.md](mega_plan.md) | Earlier audit-driven roadmap.
-- [fixplan.md](fixplan.md) | Earlier fix and enhancement plan.
 - [minimap.md](minimap.md) | Removed minimap design.
-- [original-idea.md](original-idea.md) | Original v0 prompt.

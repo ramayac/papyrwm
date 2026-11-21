@@ -631,4 +631,4 @@ doc pages touched. The wiki/test audit that produced #43–#47 cost ≈ $2–4.
 
 - [docker.md](docker.md) — using the Docker desktop and test images
 - [lessons.md](lessons.md) — bugs found and their fixes
-- [mega_plan.md](mega_plan.md) — earlier roadmap this plan supersedes for execution
+- [audit005.md](audit005.md) — Go & X11 optimization and simplicity audit (implemented)

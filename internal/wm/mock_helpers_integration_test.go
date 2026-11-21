@@ -258,16 +258,8 @@ func TestIntegration_MockRibbonOrder(t *testing.T) {
 		}
 	}
 
-	wm := &PapyrWM{
-		X:              X,
-		Cfg:            DefaultConfig(),
-		ScreenWidth:    xvfbWidth,
-		ScreenHeight:   xvfbHeight,
-		BgColor:        0x000000,
-		BorderActive:   0xFFD700,
-		BorderInactive: 0x996515,
-		Windows:        orderedWins,
-	}
+	wm := newWM(X, DefaultConfig(), xvfbWidth, xvfbHeight)
+	wm.Windows = orderedWins
 
 	// Layout and position them
 	wm.Relayout()
