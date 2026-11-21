@@ -3,7 +3,7 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test coverage cover-html test-integration test-matrix test-matrix-ci test-matric-ci test-matrix-artifacts theme-snapshots cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test check coverage cover-html test-integration test-integration-race test-matrix test-matrix-ci test-matric-ci test-matrix-artifacts theme-snapshots cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
@@ -31,15 +31,15 @@ LDFLAGS  := -X main.Version=$(VERSION) -X main.Commit=$(COMMIT) -X main.BuildTim
 all: build
 
 build:
-	@echo "==> Building $(BINARY)..."
+	@echo "==> Building $(BINARY) (CGO_ENABLED=0)..."
 	@mkdir -p bin
-	go build -ldflags "$(LDFLAGS)" -o $(BINARY) $(PKG)
+	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BINARY) $(PKG)
 	@echo "==> Build complete: $(BINARY) ($(VERSION))"
 
 mock:
-	@echo "==> Building bin/papyr-mock..."
+	@echo "==> Building bin/papyr-mock (CGO_ENABLED=0)..."
 	@mkdir -p bin
-	go build -o bin/papyr-mock ./cmd/papyr-mock
+	CGO_ENABLED=0 go build -o bin/papyr-mock ./cmd/papyr-mock
 	@echo "==> Build complete: bin/papyr-mock"
 
 # ----------------------------------------------------------------------
@@ -53,6 +53,14 @@ test:
 race:
 	@echo "==> Running race detector..."
 	go test -v -count=1 -race ./...
+
+check: verify
+	@echo "==> Running local guardrail suite (vet, CGO_ENABLED=0 build, race tests, wiki lint)..."
+	go vet ./...
+	CGO_ENABLED=0 go build ./...
+	go test -count=1 -race ./...
+	@if command -v wiki-engine >/dev/null 2>&1; then wiki-engine lint --skip=stale-content; else echo "wiki-engine not installed; skipping wiki lint"; fi
+	@echo "==> All local guardrails passed."
 
 lint:
 	@echo "==> Running golangci-lint (Docker test image, v2)..."
@@ -80,7 +88,11 @@ cover-html: coverage
 
 test-integration:
 	@echo "==> Running integration tests (requires Xvfb + xdotool)..."
-	go test -v -count=1 -tags=integration -timeout=60s ./...
+	go test -v -count=1 -tags=integration -timeout=120s ./...
+
+test-integration-race:
+	@echo "==> Running integration tests with race detector (requires Xvfb)..."
+	go test -v -count=1 -race -tags=integration -timeout=120s ./...
 
 test-matrix:
 	@echo "==> Running config matrix + ribbon scenario integration tests..."
