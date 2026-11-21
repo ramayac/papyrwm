@@ -118,9 +118,7 @@ palette, so a broken theme fails the run.
 - **Colours in theme files** — one place per look, shippable/shareable as a
   single JSON file; tests read expected colours from the resolved palette so
   editing a theme file never requires a code change.
-- **No colour for scratch layer** — the scratch layer is deferred (see
-  [`paperwm-concepts.md`](paperwm-concepts.md)). When implemented, it would get its own
-  colour role.
+- **No colour for scratch layer** — no scratch layer is implemented; if added, it would get its own colour role.
 - **Exact 6-digit hex only** — optional `#` prefix accepted, but no 3-digit
   shorthand (`FFF`) and no named colours (`"gold"`). This keeps the parser
   strict and the config unambiguous.
@@ -134,7 +132,7 @@ palette, so a broken theme fails the run.
 ## Fonts are not colours
 
 A theme file may also carry a `font` object (see the README's Fonts section and
-[truetype-font-plan](truetype-font-plan.md)). It is resolved separately from the
+[frame-decorations.md](frame-decorations.md)). It is resolved separately from the
 palette: `appearance.font` fields override the theme's, and a user theme that
 omits `font` inherits the built-in theme's. TrueType text is antialiased
 against the caption/picker colour from the palette (`text_*` over `title_*`),

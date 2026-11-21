@@ -13,8 +13,7 @@ for the original 8px checkerboard surround, or `windowmaker` for a Window
 Maker/NeXTSTEP-inspired frame. Each theme is a JSON file in [`theme/`](../theme)
 (see [colors](colors.md)); its `style` picks one of the three renderers below.
 
-See [the implementation plan and results](retro-ui-plan.md),
-[colors](colors.md), [margins](margins.md), and [button actions](keyboard-mappings.md).
+See [colors](colors.md), [margins](margins.md), and [button actions](keyboard-mappings.md).
 
 ## Configuration and migration
 
@@ -149,7 +148,7 @@ measured, clipped between buttons, and shortened with `...` when it fits.
 
 [text.go](../internal/wm/text.go) owns both backends. The default core path uses
 the X server's `fixed` font with `ImageText8`, showing `?` outside printable
-ASCII. The opt-in TrueType path (see [truetype-font-plan](truetype-font-plan.md))
+ASCII. The opt-in TrueType path
 rasterizes with `golang.org/x/image` onto an opaque caption-colour image,
 encodes it for the frame's depth/visual and uploads it with `PutImage` tiles
 bounded by the maximum request length. Only the vertical text band is
@@ -178,5 +177,4 @@ client IDs, focus, order, width ratios, fullscreen/minimized state and sessions.
 Only the WM-owned surround is themed. GTK/Qt widgets, browser chrome, terminal
 colors and client-side decorations are separate. There are no system menus,
 maximize emulation, desktop icons, Dock/Clip, automatic DPI scaling or
-compositing effects. See [the delivery report](retro-ui-plan.md) for tests and
-deferred work.
+compositing effects.

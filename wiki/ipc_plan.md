@@ -209,6 +209,5 @@ exits non-zero when reply includes `"ok":false`.
 
 ## Related
 
-- [config_and_session_plan.md](config_and_session_plan.md) — reload and session commands
 - [keyboard-mappings.md](keyboard-mappings.md) — keyboard equivalents of IPC commands
-- [docker_audit_plan.md](docker_audit_plan.md) — IPC fixes #37–#40
+- [functional_core_plan.md](functional_core_plan.md) — workspace IPC commands and E2E tests
