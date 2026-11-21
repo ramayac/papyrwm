@@ -14,6 +14,7 @@ import (
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
+	"github.com/jezek/xgbutil/icccm"
 	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
 )
@@ -357,4 +358,205 @@ func TestIntegration_PapyrwmCtlE2E(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("papyrwm did not exit cleanly after papyrwm-ctl quit")
 	}
+}
+
+func createClassClient(t *testing.T, client *xgbutil.XUtil, class string) xproto.Window {
+	t.Helper()
+	w, err := xwindow.Create(client, client.RootWin())
+	if err != nil {
+		t.Fatalf("create client %s: %v", class, err)
+	}
+	if err := icccm.WmClassSet(client, w.Id, &icccm.WmClass{Instance: strings.ToLower(class), Class: class}); err != nil {
+		t.Fatalf("WmClassSet(%s): %v", class, err)
+	}
+	return w.Id
+}
+
+func TestIntegration_PerWorkspaceSessionRoundTrip(t *testing.T) {
+	withTempHome(t)
+	disp, stop := startXvfb(t)
+	defer stop()
+
+	X, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatalf("NewConnDisplay: %v", err)
+	}
+	defer X.Conn().Close()
+
+	client, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatalf("client NewConnDisplay: %v", err)
+	}
+	defer client.Conn().Close()
+
+	cfg := DefaultConfig()
+	cfg.AnimationDurationMs = 0
+
+	// Phase 1: create windows on ws 0 (2 windows with distinct ratios, focus=1)
+	// and ws 2 (1 window), leave active workspace on ws 2, and save session.
+	wm1 := newWM(X, cfg, xvfbWidth, xvfbHeight)
+	wm1.internAtoms()
+	wm1.initStipple()
+
+	wA := createClassClient(t, client, "AlphaApp")
+	wB := createClassClient(t, client, "BetaApp")
+	wC := createClassClient(t, client, "GammaApp")
+	client.Sync()
+
+	wm1.manageWindow(wA, true)
+	wm1.CycleWidth() // ratio 2 -> 3 for wA
+	wm1.manageWindow(wB, true)
+	wm1.CycleWidth() // ratio 2 -> 3
+	wm1.CycleWidth() // ratio 3 -> 0 for wB
+	wm1.FocusIdx = 1
+
+	wm1.SwitchWorkspace(2)
+	wm1.manageWindow(wC, true)
+	X.Sync()
+
+	if err := wm1.SaveSession(); err != nil {
+		t.Fatalf("SaveSession: %v", err)
+	}
+
+	// Verify v2 JSON structure on disk.
+	raw, err := os.ReadFile(filepath.Join(configDir(), "session.json"))
+	if err != nil {
+		t.Fatalf("read session.json: %v", err)
+	}
+	var saved SessionState
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatalf("unmarshal session.json: %v", err)
+	}
+	if saved.Version != 2 || saved.ActiveWorkspace != 2 || len(saved.Workspaces) != 2 {
+		t.Fatalf("unexpected v2 session: %+v", saved)
+	}
+
+	wm1.unmanage(wA)
+	wm1.unmanage(wB)
+	wm1.unmanage(wC)
+	wm1.releaseDecorationResources()
+	assertCleanWMState(t, wm1)
+	X.Sync()
+
+	// Phase 2: fresh WM loads session and receives windows in reverse order.
+	wm2 := newWM(X, cfg, xvfbWidth, xvfbHeight)
+	wm2.Exec = mockExecutor{}
+	wm2.internAtoms()
+	wm2.initStipple()
+	defer wm2.releaseDecorationResources()
+
+	wm2.LoadSession()
+	if wm2.ActiveWS != 2 {
+		t.Fatalf("expected LoadSession to switch immediately to ActiveWS=2, got %d", wm2.ActiveWS)
+	}
+
+	rB := createClassClient(t, client, "BetaApp")
+	rC := createClassClient(t, client, "GammaApp")
+	rA := createClassClient(t, client, "AlphaApp")
+	client.Sync()
+
+	// Map out of order: Beta (ws 0, idx 1), Gamma (ws 2, idx 0), Alpha (ws 0, idx 0).
+	wm2.manageWindow(rB, true)
+	wm2.manageWindow(rC, true)
+	wm2.manageWindow(rA, true)
+	X.Sync()
+
+	// Verify ws 2 (active): [rC], viewable, _NET_WM_DESKTOP=2.
+	if len(wm2.Workspaces[2].Windows) != 1 || wm2.Workspaces[2].Windows[0] != rC {
+		t.Fatalf("ws 2 windows = %v, want [%x]", wm2.Workspaces[2].Windows, rC)
+	}
+	attrsC, err := xproto.GetWindowAttributes(X.Conn(), wm2.Frames[rC].FrameID).Reply()
+	if err != nil || attrsC.MapState != xproto.MapStateViewable {
+		t.Fatalf("ws 2 restored window frame should be viewable, err=%v state=%v", err, attrsC)
+	}
+	if d := getCardinalProp(t, X, rC, wm2.netWMDesktopAtom); d != 2 {
+		t.Errorf("rC _NET_WM_DESKTOP = %d, want 2", d)
+	}
+
+	// Verify ws 0 (inactive): [rA, rB] in restored order, unmapped, ratios & focus preserved.
+	ws0 := wm2.Workspaces[0]
+	if len(ws0.Windows) != 2 || ws0.Windows[0] != rA || ws0.Windows[1] != rB {
+		t.Fatalf("ws 0 restored order = %v, want [%x %x]", ws0.Windows, rA, rB)
+	}
+	if ws0.FocusIdx != 1 {
+		t.Errorf("ws 0 FocusIdx = %d, want 1", ws0.FocusIdx)
+	}
+	if ws0.RatioIdx(0) != 3 || ws0.RatioIdx(1) != 0 {
+		t.Errorf("ws 0 ratios = (%d, %d), want (3, 0)", ws0.RatioIdx(0), ws0.RatioIdx(1))
+	}
+	for _, w := range []xproto.Window{rA, rB} {
+		attrs, err := xproto.GetWindowAttributes(X.Conn(), wm2.Frames[w].FrameID).Reply()
+		if err != nil || attrs.MapState != xproto.MapStateUnmapped {
+			t.Errorf("inactive ws 0 restored window 0x%x should be unmapped, err=%v state=%v", w, err, attrs)
+		}
+		if d := getCardinalProp(t, X, w, wm2.netWMDesktopAtom); d != 0 {
+			t.Errorf("0x%x _NET_WM_DESKTOP = %d, want 0", w, d)
+		}
+	}
+
+	// Switching to ws 0 maps rA and rB cleanly.
+	wm2.SwitchWorkspace(0)
+	X.Sync()
+	attrsA, err := xproto.GetWindowAttributes(X.Conn(), wm2.Frames[rA].FrameID).Reply()
+	if err != nil || attrsA.MapState != xproto.MapStateViewable {
+		t.Errorf("after SwitchWorkspace(0), rA should be viewable, err=%v state=%v", err, attrsA)
+	}
+
+	wm2.unmanage(rA)
+	wm2.unmanage(rB)
+	wm2.unmanage(rC)
+	wm2.releaseDecorationResources()
+	assertCleanWMState(t, wm2)
+}
+
+func TestIntegration_LegacyV1SessionRestore(t *testing.T) {
+	withTempHome(t)
+	disp, stop := startXvfb(t)
+	defer stop()
+
+	X, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatalf("NewConnDisplay: %v", err)
+	}
+	defer X.Conn().Close()
+
+	client, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatalf("client NewConnDisplay: %v", err)
+	}
+	defer client.Conn().Close()
+
+	v1 := `{"focused_idx":0,"windows":[{"class":"LegacyOne","exec":"one","index":0,"width_ratio_idx":1},{"class":"LegacyTwo","exec":"two","index":1,"width_ratio_idx":3}]}`
+	if err := os.WriteFile(filepath.Join(configDir(), "session.json"), []byte(v1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := DefaultConfig()
+	cfg.AnimationDurationMs = 0
+	wm := newWM(X, cfg, xvfbWidth, xvfbHeight)
+	wm.Exec = mockExecutor{}
+	wm.internAtoms()
+	wm.initStipple()
+	defer wm.releaseDecorationResources()
+
+	wm.LoadSession()
+	w2 := createClassClient(t, client, "LegacyTwo")
+	w1 := createClassClient(t, client, "LegacyOne")
+	client.Sync()
+
+	wm.manageWindow(w2, true)
+	wm.manageWindow(w1, true)
+	X.Sync()
+
+	if wm.ActiveWS != 0 || len(wm.Windows) != 2 || wm.Windows[0] != w1 || wm.Windows[1] != w2 {
+		t.Fatalf("legacy v1 restore mismatch: activeWS=%d windows=%v", wm.ActiveWS, wm.Windows)
+	}
+	if wm.FocusIdx != 0 || wm.windowRatioIdx(0) != 1 || wm.windowRatioIdx(1) != 3 {
+		t.Fatalf("legacy v1 focus/ratios mismatch: focus=%d ratios=(%d,%d)", wm.FocusIdx, wm.windowRatioIdx(0), wm.windowRatioIdx(1))
+	}
+
+	wm.unmanage(w1)
+	wm.unmanage(w2)
+	wm.releaseDecorationResources()
+	assertCleanWMState(t, wm)
 }
