@@ -2,12 +2,12 @@
 status: current
 description: "Unix-socket IPC and papyrwm-ctl commands (implemented v1)."
 created: 2026-08-08
-updated: 2026-10-16
+updated: 2026-11-21
 tags: [ipc, papyrwm-ctl]
 ---
 # IPC / Control Socket Plan
 
-**Status:** ✅ Implemented v1 | **Date:** 2026-10-16
+**Status:** ✅ Implemented | **Updated:** 2026-11-21
 
 ## Motivation
 
@@ -35,7 +35,7 @@ Protocol:    Newline-delimited JSON (one JSON object per line)
 ### Protocol Schema
 
 Every request is a single JSON object on one line:
-`{"command":"<cmd>"}`
+`{"command":"<cmd>"}` (or `{"command":"<cmd>","arg":<int>}` for workspace commands).
 
 Every response is a single JSON object on one line:
 `{"ok": <bool>, "error": "<string, optional>", "data": <object, optional>}`
@@ -45,8 +45,11 @@ Examples:
 → {"command":"focus-left"}
 ← {"ok":true}
 
+→ {"command":"workspace","arg":2}
+← {"ok":true}
+
 → {"command":"list-windows"}
-← {"ok":true,"data":{"windows":[{"id":2097156,"focused":true,"width_ratio":0.5}],"total":1,"focused_idx":0}}
+← {"ok":true,"data":{"active_workspace":1,"focused_idx":0,"total":1,"total_workspaces":5,"windows":[{"id":2097156,"focused":true,"width_ratio":0.5}]}}
 
 → {"command":"reload"}
 ← {"ok":false,"error":"config.json:12: invalid character '}'"}
@@ -58,7 +61,8 @@ Examples:
 |---|---|---|---|
 | `focus-left` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `focus-right` | — | `ok`, `error?` | Event loop (ClientMessage) |
-| `focus-workspace` | `n` (int) | `ok` | *(Future)* |
+| `workspace` | `arg` (1-based int) | `ok`, `error?` | Event loop (ClientMessage) |
+| `move-to-workspace` | `arg` (1-based int) | `ok`, `error?` | Event loop (ClientMessage) |
 | `cycle-width` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `set-width` | `ratio` (float) | `ok` | *(Future)* |
 | `close-window` | — | `ok`, `error?` | Event loop (ClientMessage) |
@@ -66,7 +70,7 @@ Examples:
 | `reload` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `save-session` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `clear-session` | — | `ok`, `error?` | Event loop (ClientMessage) |
-| `list-windows` | — | `ok`, `data: {windows, total, focused_idx}` | Lock-free atomic snapshot |
+| `list-windows` | — | `ok`, `data: {windows, total, focused_idx, active_workspace, total_workspaces}` | Lock-free atomic snapshot |
 | `list-workspaces` | — | `ok`, `data: {workspaces[]}` | *(Future)* |
 | `get-focused` | — | `ok`, `data: {id, idx, width_ratio}` | Lock-free atomic snapshot |
 

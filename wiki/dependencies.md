@@ -83,11 +83,11 @@ At least one of:
 
 | Tool | Package | Config key |
 |---|---|---|
-| **dmenu** | `suckless-tools` or `dmenu` | (hardcoded fallback) |
-| **rofi** | `rofi` | (hardcoded fallback) |
-| **wofi** | `wofi` | (hardcoded fallback) |
+| **dmenu** | `suckless-tools` or `dmenu` | `runners` list |
+| **rofi** | `rofi` | `runners` list |
+| **wofi** | `wofi` | `runners` list |
 
-PapyrWM tries them in order when `Super+D` is pressed: `dmenu_run` → `rofi -show run` → `wofi --show drun`. The first one found in `$PATH` wins.
+PapyrWM tries the configured `runners` list in order when `Super+D` is pressed (default: `dmenu_run` → `rofi -show run` → `wofi --show drun`). The first one found in `$PATH` wins.
 
 ```bash
 sudo apt install dmenu

@@ -135,7 +135,7 @@ palette, so a broken theme fails the run.
 - **Alpha prefix** — `parseHexColour()` prepends `0xFF` to every colour
   so it renders opaque on 32-bit (ARGB) visuals. This avoids invisible
   borders/frames on transparency-capable X11 visuals. See
-  [`lessons.md`](lessons.md) (lesson 2) for the bug that motivated this.
+  [`lessons.md`](lessons.md) (lesson 7) for the bug that motivated this.
 
 ## Fonts are not colours
 
