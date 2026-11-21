@@ -7,6 +7,22 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-20] audit | implement Go & X11 optimization and simplicity audit
+
+- Added [audit005.md](../audit005.md) documenting the implemented P1–P4 audit:
+  fullscreen `ignoreUnmap` fix, `anim.Tween.Stop()`, tear-free O(N) panning and
+  move-only `resizeFrame`, batched frame drawing, hoisted TrueType pixel masks,
+  pipelined `internAtoms`, `reqID`-only IPC, collapsed `Theme.Palette` colors,
+  and `PapyrWM` sub-struct grouping.
+- Added [functional_core_plan.md](../functional_core_plan.md) planning the
+  Functional Core / Imperative Shell refactor and automated testing upgrades,
+  plus CI/local guardrails (`make check`, `-race` integration tests,
+  `CGO_ENABLED=0`, `govulncheck`, and `TestGuardrail_*`).
+- Listed [audit005.md](../audit005.md) and
+  [functional_core_plan.md](../functional_core_plan.md) in
+  [index.md](../index.md) and removed superseded historical plans
+  (`fixplan.md`, `mega_plan.md`, `original-idea.md`, `audit001.md`).
+
 ## [2026-10-24] audit | document interaction polish and evidence
 
 - Added [audit004.md](../audit004.md) to distinguish existing PapyrWM

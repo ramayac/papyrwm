@@ -74,6 +74,39 @@ func themeConfigData(data []byte, name string) ([]byte, error) {
 	return append(result, '\n'), err
 }
 
+// writeFileAtomic writes data to a temporary file in the same directory, syncs
+// it to disk, and atomically replaces path.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return fmt.Errorf("create directory: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create temporary file: %w", err)
+	}
+	defer func() {
+		if err := os.Remove(tmp.Name()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("Remove temporary file %s: %v", tmp.Name(), err)
+		}
+	}()
+	writeErr := tmp.Chmod(perm)
+	if writeErr == nil {
+		_, writeErr = tmp.Write(data)
+	}
+	if writeErr == nil {
+		writeErr = tmp.Sync()
+	}
+	closeErr := tmp.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return fmt.Errorf("write file: %w", err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("replace file: %w", err)
+	}
+	return nil
+}
+
 func saveThemeSelection(name string) error {
 	path := configPath()
 	data, err := os.ReadFile(path)
@@ -90,29 +123,8 @@ func saveThemeSelection(name string) error {
 	if _, err := parseConfig(data); err != nil {
 		return fmt.Errorf("validate saved config: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return fmt.Errorf("create config directory: %w", err)
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".theme-config-*")
-	if err != nil {
-		return fmt.Errorf("create config temporary file: %w", err)
-	}
-	defer func() {
-		if err := os.Remove(tmp.Name()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			// Rename removes the temporary path on success.
-			log.Printf("Remove theme config temporary file: %v", err)
-		}
-	}()
-	_, writeErr := tmp.Write(data)
-	if writeErr == nil {
-		writeErr = tmp.Sync()
-	}
-	closeErr := tmp.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
-		return fmt.Errorf("write config: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return fmt.Errorf("replace config: %w", err)
+	if err := writeFileAtomic(path, data, 0600); err != nil {
+		return fmt.Errorf("save config: %w", err)
 	}
 	return nil
 }

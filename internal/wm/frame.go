@@ -3,11 +3,12 @@ package wm
 import (
 	"encoding/binary"
 	"fmt"
+	"log"
+
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
 	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
-	"log"
 )
 
 // Frame wraps a client window with decorations.
@@ -23,7 +24,7 @@ type Frame struct {
 	Y              int
 	W              int
 	H              int
-	ignoreUnmap    int
+	extents        frameExtents
 	clientMapped   bool
 	CanInput       bool
 	WantsTakeFocus bool
@@ -38,7 +39,7 @@ type Frame struct {
 // createFrame wraps a client window with the configured decorations.
 // Buttons are drawn directly onto the frame — no sub-windows are created.
 // Button hits are detected via coordinate check in the ButtonPress handler.
-func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, error) {
+func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int, attrs *xproto.GetWindowAttributesReply) (*Frame, error) {
 	t := wm.decorationTheme()
 	font, err := wm.prepareTitleFont(t)
 	if err != nil {
@@ -48,14 +49,22 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 	frameW, frameH := t.outerSize(w, h)
 	e := t.Extents
 
-	// Query client geometry and attributes to match depth, visual, and colormap.
-	geom, err := xproto.GetGeometry(wm.X.Conn(), xproto.Drawable(clientID)).Reply()
+	// Query client geometry (and attributes if not already fetched by caller)
+	// to match depth, visual, and colormap.
+	geomCookie := xproto.GetGeometry(wm.X.Conn(), xproto.Drawable(clientID))
+	var attrsCookie xproto.GetWindowAttributesCookie
+	if attrs == nil {
+		attrsCookie = xproto.GetWindowAttributes(wm.X.Conn(), clientID)
+	}
+	geom, err := geomCookie.Reply()
 	if err != nil {
 		return nil, err
 	}
-	attrs, err := xproto.GetWindowAttributes(wm.X.Conn(), clientID).Reply()
-	if err != nil {
-		return nil, err
+	if attrs == nil {
+		attrs, err = attrsCookie.Reply()
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	depth := geom.Depth
@@ -82,9 +91,11 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int) (*Frame, 
 	// 2. Remove border from client window (frame itself provides the visual border).
 	xproto.ConfigureWindow(wm.X.Conn(), clientID, xproto.ConfigWindowBorderWidth, []uint32{0})
 
-	// 3. Add to save-set so client survives WM crash/exit, then reparent client into frame.
+	// 3. Add to save-set so client survives WM crash/exit, then reparent and size client into frame.
 	_ = xproto.ChangeSaveSetChecked(wm.X.Conn(), xproto.SetModeInsert, clientID).Check()
 	xproto.ReparentWindow(wm.X.Conn(), clientID, frameID, int16(e.Left), int16(e.Top))
+	clientRect := t.layout(frameW, frameH, false).Client
+	xwindow.New(wm.X, clientID).MoveResize(clientRect.X, clientRect.Y, clientRect.W, clientRect.H)
 
 	frame := &Frame{
 		FrameID:      frameID,
@@ -146,17 +157,36 @@ func (wm *PapyrWM) destroyFrame(f *Frame) {
 }
 
 // resizeFrame moves and resizes the frame and repositions the client inside it.
+// During horizontal camera panning, only (x, y) changes: we move the frame and
+// send a synthetic ConfigureNotify without resizing the client or rewriting
+// _NET_FRAME_EXTENTS at 60fps.
 func (wm *PapyrWM) resizeFrame(f *Frame, x, y, w, h int) {
 	if wm.xDead.Load() || wm.X == nil {
 		return
 	}
 	t := wm.decorationTheme()
-	w, h = t.outerSize(w-t.Extents.Left-t.Extents.Right, h-t.Extents.Top-t.Extents.Bottom)
+	e := t.Extents
+	nx, ny := xPosition(x), xPosition(y)
+	nw, nh := t.outerSize(w-e.Left-e.Right, h-e.Top-e.Bottom)
+
+	moved := nx != f.X || ny != f.Y
+	resized := nw != f.W || nh != f.H
+	extentsChanged := f.extents != e
+	if !moved && !resized && !extentsChanged {
+		return
+	}
+
 	win := xwindow.New(wm.X, f.FrameID)
-	win.MoveResize(xPosition(x), xPosition(y), w, h)
-	f.X, f.Y = xPosition(x), xPosition(y)
-	f.W, f.H = w, h
-	r := t.layout(w, h, f.Minimized).Client
+	f.X, f.Y = nx, ny
+	if !resized && !extentsChanged {
+		win.Move(nx, ny)
+		wm.sendFrameConfigure(f)
+		return
+	}
+
+	win.MoveResize(nx, ny, nw, nh)
+	f.W, f.H = nw, nh
+	r := t.layout(nw, nh, f.Minimized).Client
 	xwindow.New(wm.X, f.ClientID).MoveResize(r.X, r.Y, r.W, r.H)
 	wm.setFrameExtents(f)
 	wm.sendFrameConfigure(f)
@@ -183,55 +213,6 @@ func (wm *PapyrWM) resizeFrameFullscreen(f *Frame, w, h int) {
 // Drawing (native X11 primitives — no CopyPlane depth mismatch)
 // ---------------------------------------------------------------------------
 
-// gcSolid creates a temporary GC with the given foreground colour.
-func (wm *PapyrWM) gcSolid(drawable xproto.Window, fg uint32) xproto.Gcontext {
-	gc, _ := xproto.NewGcontextId(wm.X.Conn())
-	xproto.CreateGC(wm.X.Conn(), gc, xproto.Drawable(drawable),
-		xproto.GcForeground, []uint32{fg})
-	return gc
-}
-
-// drawMinimizeIcon draws a horizontal dash (minimize) at (cx, cy) in an 8×8 cell.
-func (wm *PapyrWM) drawMinimizeIcon(drawable xproto.Window, cx, cy int16, col uint32) {
-	gc := wm.gcSolid(drawable, col)
-	defer xproto.FreeGC(wm.X.Conn(), gc)
-	// 6×2 horizontal bar centred.
-	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(drawable), gc, []xproto.Rectangle{
-		{X: cx + 1, Y: cy + 5, Width: 6, Height: 2},
-	})
-}
-
-// drawCloseIcon draws an X mark (close) at (cx, cy) in an 8×8 cell.
-func (wm *PapyrWM) drawCloseIcon(drawable xproto.Window, cx, cy int16, col uint32) {
-	gc := wm.gcSolid(drawable, col)
-	defer xproto.FreeGC(wm.X.Conn(), gc)
-	// Two diagonal lines forming an X.
-	xproto.PolySegment(wm.X.Conn(), xproto.Drawable(drawable), gc, []xproto.Segment{
-		{X1: cx + 1, Y1: cy + 1, X2: cx + 6, Y2: cy + 6},
-		{X1: cx + 6, Y1: cy + 1, X2: cx + 1, Y2: cy + 6},
-	})
-}
-
-// drawLeftIcon draws a left-pointing arrow (◄) at (cx, cy) in an 8×8 cell.
-func (wm *PapyrWM) drawLeftIcon(drawable xproto.Window, cx, cy int16, col uint32) {
-	gc := wm.gcSolid(drawable, col)
-	defer xproto.FreeGC(wm.X.Conn(), gc)
-	xproto.PolySegment(wm.X.Conn(), xproto.Drawable(drawable), gc, []xproto.Segment{
-		{X1: cx + 6, Y1: cy + 2, X2: cx + 1, Y2: cy + 4}, // top diagonal
-		{X1: cx + 1, Y1: cy + 4, X2: cx + 6, Y2: cy + 6}, // bottom diagonal
-	})
-}
-
-// drawRightIcon draws a right-pointing arrow (►) at (cx, cy) in an 8×8 cell.
-func (wm *PapyrWM) drawRightIcon(drawable xproto.Window, cx, cy int16, col uint32) {
-	gc := wm.gcSolid(drawable, col)
-	defer xproto.FreeGC(wm.X.Conn(), gc)
-	xproto.PolySegment(wm.X.Conn(), xproto.Drawable(drawable), gc, []xproto.Segment{
-		{X1: cx + 1, Y1: cy + 2, X2: cx + 6, Y2: cy + 4}, // top diagonal
-		{X1: cx + 6, Y1: cy + 4, X2: cx + 1, Y2: cy + 6}, // bottom diagonal
-	})
-}
-
 // framePattern is the static checkerboard pattern: each byte is one row
 // of 8 pixels (MSB left). Edit this to change the frame texture.
 var framePattern = [8]byte{
@@ -243,26 +224,6 @@ var framePattern = [8]byte{
 	0b00010001, // row 5:    █   █
 	0b01000100, // row 6:  █   █
 	0b00010001, // row 7:    █   █
-}
-
-// drawCheckerboard fills a region with the checkerboard pattern using X11 stipple fill.
-// This is a single X11 call per region — a massive improvement over the old
-// per-pixel rectangle approach (which generated ~60K rectangles per redraw at 60fps).
-func (wm *PapyrWM) drawCheckerboard(drawable xproto.Window, x, y int16, w, h uint16, col, bg uint32) {
-	if wm.stipplePixmap == 0 {
-		return
-	}
-	gc := wm.gcSolid(drawable, col)
-	defer xproto.FreeGC(wm.X.Conn(), gc)
-
-	// Set up stipple fill: foreground=col, background=bg, stipple=pattern pixmap.
-	xproto.ChangeGC(wm.X.Conn(), gc,
-		xproto.GcBackground|xproto.GcStipple|xproto.GcFillStyle,
-		[]uint32{bg, xproto.FillStyleOpaqueStippled, uint32(wm.stipplePixmap)})
-
-	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(drawable), gc, []xproto.Rectangle{
-		{X: x, Y: y, Width: w, Height: h},
-	})
 }
 
 // initStipple creates a reusable depth-1 8×8 pixmap containing the
@@ -310,44 +271,68 @@ func (wm *PapyrWM) redrawFrame(f *Frame, active bool, fw, fh int) {
 	if wm.xDead.Load() || wm.X == nil || f.ClientID == wm.FullscreenWin {
 		return
 	}
-	if wm.decorationTheme().Style != stylePapyr {
+	t := wm.decorationTheme()
+	if t.Style != stylePapyr {
 		wm.redrawRetroFrame(f, active)
 		return
 	}
-	bs := buttonSize
-	var borderCol uint32
+	pal := t.Palette
+	bs := uint16(buttonSize)
+	bsI := int16(buttonSize)
+	borderCol := pal.BorderInactive
 	if active {
-		borderCol = wm.BorderActive
-	} else {
-		borderCol = wm.BorderInactive
+		borderCol = pal.BorderActive
 	}
 
 	fw16 := uint16(fw)
 	fh16 := uint16(fh)
-	bsI := int16(bs)
-	stripH := uint16(fh - bs*2) // height of left/right strips
+	stripH := uint16(fh - buttonSize*2)
+	rx := int16(fw16) - bsI
+	by := int16(fh16) - bsI
 
-	// Checkerboard on all four border strips.
-	wm.drawCheckerboard(f.FrameID, 0, 0, fw16, uint16(bs), wm.BgColor, borderCol)                   // top
-	wm.drawCheckerboard(f.FrameID, 0, int16(fh16)-bsI, fw16, uint16(bs), wm.BgColor, borderCol)     // bottom
-	wm.drawCheckerboard(f.FrameID, 0, bsI, uint16(bs), stripH, wm.BgColor, borderCol)               // left
-	wm.drawCheckerboard(f.FrameID, int16(fw16)-bsI, bsI, uint16(bs), stripH, wm.BgColor, borderCol) // right
+	gc, err := xproto.NewGcontextId(wm.X.Conn())
+	if err != nil {
+		return
+	}
+	drawable := xproto.Drawable(f.FrameID)
+	xproto.CreateGC(wm.X.Conn(), gc, drawable, xproto.GcForeground, []uint32{pal.Background})
+	defer xproto.FreeGC(wm.X.Conn(), gc)
+
+	// Checkerboard on all four border strips in a single X11 stipple fill.
+	if wm.stipplePixmap != 0 {
+		xproto.ChangeGC(wm.X.Conn(), gc,
+			xproto.GcForeground|xproto.GcBackground|xproto.GcFillStyle|xproto.GcStipple,
+			[]uint32{pal.Background, borderCol, xproto.FillStyleOpaqueStippled, uint32(wm.stipplePixmap)})
+		xproto.PolyFillRectangle(wm.X.Conn(), drawable, gc, []xproto.Rectangle{
+			{X: 0, Y: 0, Width: fw16, Height: bs},      // top
+			{X: 0, Y: by, Width: fw16, Height: bs},     // bottom
+			{X: 0, Y: bsI, Width: bs, Height: stripH},  // left
+			{X: rx, Y: bsI, Width: bs, Height: stripH}, // right
+		})
+	}
 
 	// Fill button backgrounds with border colour so icons have a clean bg.
-	gcBg := wm.gcSolid(f.FrameID, borderCol)
-	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(f.FrameID), gcBg, []xproto.Rectangle{
-		{X: 0, Y: 0, Width: uint16(bs), Height: uint16(bs)},
-		{X: int16(fw16) - bsI, Y: 0, Width: uint16(bs), Height: uint16(bs)},
-		{X: 0, Y: int16(fh16) - bsI, Width: uint16(bs), Height: uint16(bs)},
-		{X: int16(fw16) - bsI, Y: int16(fh16) - bsI, Width: uint16(bs), Height: uint16(bs)},
+	xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground|xproto.GcFillStyle, []uint32{borderCol, xproto.FillStyleSolid})
+	xproto.PolyFillRectangle(wm.X.Conn(), drawable, gc, []xproto.Rectangle{
+		{X: 0, Y: 0, Width: bs, Height: bs},
+		{X: rx, Y: 0, Width: bs, Height: bs},
+		{X: 0, Y: by, Width: bs, Height: bs},
+		{X: rx, Y: by, Width: bs, Height: bs},
 	})
-	xproto.FreeGC(wm.X.Conn(), gcBg)
 
-	// Button icons at the four corners (solid BgColor).
-	wm.drawMinimizeIcon(f.FrameID, 0, 0, wm.BgColor)
-	wm.drawCloseIcon(f.FrameID, int16(fw16)-bsI, 0, wm.BgColor)
-	wm.drawLeftIcon(f.FrameID, 0, int16(fh16)-bsI, wm.BgColor)
-	wm.drawRightIcon(f.FrameID, int16(fw16)-bsI, int16(fh16)-bsI, wm.BgColor)
+	// Button icons at the four corners (solid Background).
+	xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground, []uint32{pal.Background})
+	xproto.PolyFillRectangle(wm.X.Conn(), drawable, gc, []xproto.Rectangle{
+		{X: 1, Y: 5, Width: 6, Height: 2}, // minimize dash (top-left)
+	})
+	xproto.PolySegment(wm.X.Conn(), drawable, gc, []xproto.Segment{
+		{X1: rx + 1, Y1: 1, X2: rx + 6, Y2: 6},           // close X (top-right)
+		{X1: rx + 6, Y1: 1, X2: rx + 1, Y2: 6},           // close X
+		{X1: 6, Y1: by + 2, X2: 1, Y2: by + 4},           // left arrow (bottom-left)
+		{X1: 1, Y1: by + 4, X2: 6, Y2: by + 6},           // left arrow
+		{X1: rx + 1, Y1: by + 2, X2: rx + 6, Y2: by + 4}, // right arrow (bottom-right)
+		{X1: rx + 6, Y1: by + 4, X2: rx + 1, Y2: by + 6}, // right arrow
+	})
 }
 
 // toggleMinimize switches the minimization state and triggers relayout.
@@ -371,10 +356,11 @@ func (wm *PapyrWM) effectiveExtents(f *Frame) frameExtents {
 	return wm.decorationTheme().Extents
 }
 func (wm *PapyrWM) setFrameExtents(f *Frame) {
+	e := wm.effectiveExtents(f)
+	f.extents = e
 	if wm.netFrameExtentsAtom == 0 {
 		return
 	}
-	e := wm.effectiveExtents(f)
 	data := make([]byte, 16)
 	for i, v := range []int{e.Left, e.Right, e.Top, e.Bottom} {
 		binary.LittleEndian.PutUint32(data[i*4:], uint32(v))
@@ -483,7 +469,10 @@ func (wm *PapyrWM) setClientMapped(f *Frame, mapped bool) {
 	if mapped {
 		xproto.MapWindow(wm.X.Conn(), f.ClientID)
 	} else {
-		f.ignoreUnmap++
+		if wm.suppressUnmap == nil {
+			wm.suppressUnmap = make(map[xproto.Window]int)
+		}
+		wm.suppressUnmap[f.ClientID]++
 		xproto.UnmapWindow(wm.X.Conn(), f.ClientID)
 	}
 }

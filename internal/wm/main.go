@@ -37,60 +37,70 @@ var (
 // Window manager
 // ---------------------------------------------------------------------------
 
-// PapyrWM is the core window manager state.
+// PapyrWM is the core window manager state. Cohesive subsystems are grouped
+// into embedded value structs to clarify ownership and lock boundaries.
 type PapyrWM struct {
-	X                      *xgbutil.XUtil
-	Theme                  Theme
-	titleFont              *titleFont
-	picker                 *themePicker
-	pressedFrame           *Frame
-	Cfg                    Config
-	Windows                []xproto.Window
-	FocusIdx               int
-	ScreenWidth            int
-	ScreenHeight           int
-	widthRatioIdx          int // default index into defaultWidthRatios (0=25%, 1=33%, 2=50%, 3=75%)
-	winWidthRatioIdx       map[xproto.Window]int
+	X            *xgbutil.XUtil
+	Theme        Theme
+	titleFont    *titleFont
+	picker       *themePicker
+	pressedFrame *Frame
+	Cfg          Config
+
+	// Ribbon & layout state.
+	Windows          []xproto.Window
+	FocusIdx         int
+	ScreenWidth      int
+	ScreenHeight     int
+	widthRatioIdx    int // default index into defaultWidthRatios (0=25%, 1=33%, 2=50%, 3=75%)
+	winWidthRatioIdx map[xproto.Window]int
+
+	// Frame & client tracking.
+	Frames        map[xproto.Window]*Frame        // clientID -> Frame
+	frameToClient map[xproto.Window]xproto.Window // frameID -> clientID
+	suppressUnmap map[xproto.Window]int
+	FullscreenWin xproto.Window // window currently in fullscreen (0 if none)
+	stipplePixmap xproto.Pixmap // 8x8 checkerboard stipple (created once at startup)
+
+	// Lifecycle & process execution.
+	quitting  bool
+	quitTimer *time.Timer
+	xDead     atomic.Bool // set when X server disconnects; checked before X calls
+	Exec      Executor    // defaults to OSExecutor; replaced with mock in tests
+
+	wmRestoreState
+	wmDragState
+	wmAnimState
+	wmAtoms
+	wmIPCState
+
+	// Debug logging (--debug → ~/.config/papyrwm/debug.log).
+	debugFile *os.File
+	debugMu   sync.Mutex
+}
+
+type wmRestoreState struct {
 	pendingRestoredWindows []SavedWindow
 	restoreOrderByWin      map[xproto.Window]int
 	restoreFocusIdx        int
 	restoreFocusApplied    bool
-	suppressUnmap          map[xproto.Window]int
-	Frames                 map[xproto.Window]*Frame        // clientID -> Frame
-	frameToClient          map[xproto.Window]xproto.Window // frameID -> clientID
+}
 
-	// Fullscreen state.
-	FullscreenWin xproto.Window // window currently in fullscreen (0 if none)
-
-	// Stipple pixmap for checkerboard pattern (created once at startup).
-	stipplePixmap xproto.Pixmap
-
-	// Parsed colours (populated from Cfg on startup).
-	BgColor        uint32
-	BorderActive   uint32
-	BorderInactive uint32
-
-	// Drag state — only accessed from the main event-loop goroutine.
+type wmDragState struct {
 	IsDragging        bool
 	DragStartX        int
 	DragWinIdx        int
 	lastFocusedWindow xproto.Window
+}
 
-	// quitting is set true during graceful shutdown to suppress
-	// Relayout and animation while windows are closing.
-	quitting bool
-
-	// Exec is the command executor for launching child processes.
-	// Defaults to OSExecutor; replaced with mock in tests.
-	Exec Executor
-
-	// Camera animation
+type wmAnimState struct {
+	animMu      sync.Mutex
 	animating   bool
 	animCameraX float64
-	animMu      sync.Mutex
 	animGen     int
+}
 
-	// Cached atoms for ICCCM/EWMH protocols.
+type wmAtoms struct {
 	wmProtocolsAtom          xproto.Atom
 	wmDeleteWindowAtom       xproto.Atom
 	wmTakeFocusAtom          xproto.Atom
@@ -106,22 +116,14 @@ type PapyrWM struct {
 	netCurrentDesktopAtom    xproto.Atom
 	netNumberOfDesktopsAtom  xproto.Atom
 	animTickAtom             xproto.Atom
+	ipcCommandAtom           xproto.Atom
+}
 
-	// Connection health — set atomically when the X server disconnects.
-	// All X-dependent functions check this before making protocol calls.
-	xDead atomic.Bool
-
-	// IPC (inter-process communication)
-	ipcCommandAtom xproto.Atom                 // PAPYRWM_IPC_COMMAND custom atom
-	ipcServer      *IPCServer                  // Unix socket server for papyrwm-ctl
-	ipcSnap        atomic.Pointer[ipcSnapshot] // atomic snapshot published by event loop
-	ipcNextID      atomic.Uint32               // sequence for IPC request correlation
-	ipcPending     sync.Map                    // map[uint32]chan ipcResult
-
-	// Debug logging — if enabled via --debug, all WM actions are written
-	// to ~/.config/papyrwm/debug.log with microsecond timestamps.
-	debugFile *os.File
-	debugMu   sync.Mutex
+type wmIPCState struct {
+	ipcServer  *IPCServer                  // Unix socket server for papyrwm-ctl
+	ipcSnap    atomic.Pointer[ipcSnapshot] // atomic snapshot published by event loop
+	ipcNextID  atomic.Uint32               // sequence for IPC request correlation
+	ipcPending sync.Map                    // map[uint32]ipcCall
 }
 
 // debugf writes a timestamped message to the debug log if debug mode is
@@ -135,7 +137,6 @@ func (wm *PapyrWM) debugf(format string, args ...interface{}) {
 	msg := fmt.Sprintf(format, args...)
 	now := time.Now().Format("15:04:05.000000")
 	fmt.Fprintf(wm.debugFile, "%s  %s\n", now, msg)
-	wm.debugFile.Sync() // ensure writes hit disk (debugging crashes)
 }
 
 // ensureWinWidthMap initializes the per-window width ratio map if nil.
@@ -212,10 +213,43 @@ func Run(version, commit, buildTime string) {
 		}
 	}
 
-	// Intern standard ICCCM/EWMH atoms.
 	wm.internAtoms()
+	wm.initEWMH()
+	wm.connectRootEvents()
+	wm.initStartupTheme()
+	wm.initStipple()
+	wm.setupRootBackground()
+	wm.adoptExistingWindows()
+	wm.debugf("Startup: loading session")
+	wm.LoadSession()
+	wm.debugf("Startup: running autostart")
+	wm.runAutostart()
 
-	// Set EWMH supported atoms and window manager name.
+	// Start IPC server for papyrwm-ctl.
+	ipcPath := ipcSocketPath()
+	if s, err := StartIPC(wm, ipcPath); err != nil {
+		wm.debugf("IPC: failed to start: %v", err)
+		log.Printf("WARNING: IPC server unavailable: %v", err)
+	} else {
+		wm.ipcServer = s
+		defer s.Stop()
+	}
+	stopSignalHandlers := wm.installSignalShutdown()
+	defer stopSignalHandlers()
+
+	log.Println("PapyrWM running...")
+	wm.debugf("Event loop: entering xevent.Main (blocking)")
+	xevent.Main(X)
+
+	// X connection died (server shutdown, Xephyr killed, etc.).
+	// Signal all goroutines to stop making X calls.
+	wm.xDead.Store(true)
+	wm.debugf("Event loop: xevent.Main returned — X connection closed")
+	log.Println("X connection closed — shutting down.")
+}
+
+func (wm *PapyrWM) initEWMH() {
+	X := wm.X
 	_ = ewmh.SupportedSet(X, []string{
 		"_NET_SUPPORTED",
 		"_NET_ACTIVE_WINDOW",
@@ -238,18 +272,19 @@ func Run(version, commit, buildTime string) {
 		_ = ewmh.SupportingWmCheckSet(X, check.Id, check.Id)
 		_ = ewmh.WmNameSet(X, check.Id, "PapyrWM")
 	}
-
-	// Set basic desktop properties.
 	_ = xproto.ChangeProperty(X.Conn(), xproto.PropModeReplace, X.RootWin(),
 		wm.netNumberOfDesktopsAtom, xproto.AtomCardinal, 32, 1,
 		[]byte{1, 0, 0, 0})
 	_ = xproto.ChangeProperty(X.Conn(), xproto.PropModeReplace, X.RootWin(),
 		wm.netCurrentDesktopAtom, xproto.AtomCardinal, 32, 1,
 		[]byte{0, 0, 0, 0})
+}
 
+func (wm *PapyrWM) connectRootEvents() {
+	X := wm.X
 	root := xwindow.New(X, X.RootWin())
 
-	err = root.Listen(
+	err := root.Listen(
 		xproto.EventMaskSubstructureRedirect |
 			xproto.EventMaskSubstructureNotify |
 			xproto.EventMaskStructureNotify |
@@ -273,8 +308,7 @@ func Run(version, commit, buildTime string) {
 		}
 	}).Connect(X, root.Id)
 
-	// Listen for RandR screen change notify events (monitor hotplug, resolution change).
-	// We track resolution via root window ConfigureNotify — RandR changes trigger these.
+	// Track screen resolution changes (RandR triggers root ConfigureNotify).
 	xevent.ConfigureNotifyFun(func(X *xgbutil.XUtil, e xevent.ConfigureNotifyEvent) {
 		if e.Window == X.RootWin() {
 			newW, newH := int(e.Width), int(e.Height)
@@ -286,10 +320,6 @@ func Run(version, commit, buildTime string) {
 			}
 		}
 	}).Connect(X, root.Id)
-
-	// -------------------------------------------------------------------
-	// 1. Window Mapping / Unmapping
-	// -------------------------------------------------------------------
 
 	xevent.MapRequestFun(func(X *xgbutil.XUtil, e xevent.MapRequestEvent) {
 		wm.manageWindow(e.Window, true)
@@ -310,12 +340,6 @@ func Run(version, commit, buildTime string) {
 		wm.raiseThemePicker()
 	}).Connect(X, root.Id)
 
-	// -------------------------------------------------------------------
-	// 2. Keybindings
-	// -------------------------------------------------------------------
-
-	// Raw key-press listener — logs every key event for debugging,
-	// even those that don't match any binding.
 	xevent.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
 		wm.debugf("KeyPress: code=%d state=%d (raw — all keys)", e.Detail, e.State)
 	}).Connect(X, root.Id)
@@ -368,11 +392,9 @@ func Run(version, commit, buildTime string) {
 			wm.ScrollRight()
 		}
 	}).Connect(X, root.Id)
+}
 
-	// -------------------------------------------------------------------
-	// 5. Startup
-	// -------------------------------------------------------------------
-
+func (wm *PapyrWM) initStartupTheme() {
 	font, err := wm.prepareTitleFont(wm.Theme)
 	if err != nil && wm.Theme.Font.Enabled {
 		// Keep the chosen theme usable at login; reload reports the font error again.
@@ -391,34 +413,6 @@ func Run(version, commit, buildTime string) {
 	} else {
 		wm.titleFont = font
 	}
-	wm.initStipple()
-	wm.setupRootBackground()
-	wm.adoptExistingWindows()
-	wm.debugf("Startup: loading session")
-	wm.LoadSession()
-	wm.debugf("Startup: running autostart")
-	wm.runAutostart()
-
-	// Start IPC server for papyrwm-ctl.
-	ipcPath := ipcSocketPath()
-	if s, err := StartIPC(wm, ipcPath); err != nil {
-		wm.debugf("IPC: failed to start: %v", err)
-		log.Printf("WARNING: IPC server unavailable: %v", err)
-	} else {
-		wm.ipcServer = s
-	}
-	stopSignalHandlers := wm.installSignalShutdown()
-	defer stopSignalHandlers()
-
-	log.Println("PapyrWM running...")
-	wm.debugf("Event loop: entering xevent.Main (blocking)")
-	xevent.Main(X)
-
-	// X connection died (server shutdown, Xephyr killed, etc.).
-	// Signal all goroutines to stop making X calls.
-	wm.xDead.Store(true)
-	wm.debugf("Event loop: xevent.Main returned — X connection closed")
-	log.Println("X connection closed — shutting down.")
 }
 
 func (wm *PapyrWM) installSignalShutdown() func() {
@@ -488,73 +482,6 @@ func (wm *PapyrWM) focusAndAnimate(idx int) {
 	wm.animateTo(idx)
 }
 
-// handleIPCCommand decodes a PAPYRWM_IPC_COMMAND ClientMessage and dispatches
-// the mutating command on the main event loop thread. data32[0] contains the
-// request ID for response correlation, and data32[1..4] contain the command name.
-func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
-	reqID := e.Data.Data32[0]
-
-	// Decode command name from data32[1..4] bytes.
-	cmdBytes := make([]byte, 0, 16)
-	for i := 1; i < 5; i++ {
-		v := e.Data.Data32[i]
-		for shift := 0; shift < 32; shift += 8 {
-			b := byte(v >> shift)
-			if b == 0 {
-				break
-			}
-			cmdBytes = append(cmdBytes, b)
-		}
-	}
-	cmd := string(cmdBytes)
-	wm.debugf("IPC command: %s (reqID=%d)", cmd, reqID)
-
-	var cmdErr error
-	switch cmd {
-	case "focus-left":
-		wm.ScrollLeft()
-	case "focus-right":
-		wm.ScrollRight()
-	case "cycle-width":
-		wm.CycleWidth()
-	case "close-window":
-		wm.CloseFocusedWindow()
-	case "quit":
-		wm.Quit()
-	case "reload":
-		newCfg, err := reloadConfig()
-		if err != nil {
-			cmdErr = err
-			break
-		}
-		if err := wm.applyConfig(newCfg); err != nil {
-			log.Printf("Config reload FAILED: %v — keeping old config", err)
-			cmdErr = err
-		}
-	case "save-session":
-		if err := wm.SaveSession(); err != nil {
-			cmdErr = err
-		}
-	case "clear-session":
-		wm.ClearSession()
-	default:
-		wm.debugf("IPC: unknown command: %s", cmd)
-		cmdErr = fmt.Errorf("unknown command: %s", cmd)
-	}
-
-	if reqID != 0 {
-		if chVal, ok := wm.ipcPending.Load(reqID); ok {
-			if ch, ok := chVal.(chan ipcResult); ok {
-				if cmdErr != nil {
-					ch <- ipcResult{ok: false, err: cmdErr.Error()}
-				} else {
-					ch <- ipcResult{ok: true}
-				}
-			}
-		}
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Window lifecycle helpers
 // ---------------------------------------------------------------------------
@@ -569,21 +496,6 @@ func (wm *PapyrWM) isTransient(winID xproto.Window) bool {
 	return err == nil && prop != 0
 }
 
-// isOverrideRedirect returns true if the window has the override-redirect
-// flag set (used by dmenu, rofi, tooltips, and other floating/popup windows
-// that should not be tiled).
-func (wm *PapyrWM) isOverrideRedirect(winID xproto.Window) bool {
-	attrs, err := xproto.GetWindowAttributes(wm.X.Conn(), winID).Reply()
-	if err != nil {
-		wm.debugf("isOverrideRedirect: GetWindowAttributes failed for 0x%x: %v", winID, err)
-		return false
-	}
-	if attrs.OverrideRedirect {
-		wm.debugf("isOverrideRedirect: 0x%x IS override-redirect (class=%d)", winID, attrs.Class)
-	}
-	return attrs.OverrideRedirect
-}
-
 func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	for _, w := range wm.Windows {
 		if w == winID {
@@ -591,7 +503,11 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		}
 	}
 	wm.debugf("ManageWindow: window=0x%x", winID)
-	if wm.isOverrideRedirect(winID) {
+	attrs, attrsErr := xproto.GetWindowAttributes(wm.X.Conn(), winID).Reply()
+	if attrsErr != nil {
+		wm.debugf("manageWindow: GetWindowAttributes failed for 0x%x: %v", winID, attrsErr)
+	} else if attrs.OverrideRedirect {
+		wm.debugf("manageWindow: 0x%x IS override-redirect (class=%d)", winID, attrs.Class)
 		xwindow.New(wm.X, winID).Map()
 		wm.raiseThemePicker()
 		return
@@ -643,7 +559,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		wm.restoreOrderByWin[winID] = restoredOrder
 	}
 
-	if frame, err := wm.createFrame(winID, 0, 0, wm.windowWidth(insertAt), wm.windowHeight()); err == nil {
+	if frame, err := wm.createFrame(winID, 0, 0, wm.windowWidth(insertAt), wm.windowHeight(), attrs); err == nil {
 		if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 {
 			frame.CanInput = hints.Input != 0
 		}
@@ -655,9 +571,8 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		xwindow.New(wm.X, winID).Map()
 	}
 
-	attrs, err := xproto.GetWindowAttributes(wm.X.Conn(), winID).Reply()
-	if err != nil {
-		log.Printf("Read event selection for 0x%x: %v", winID, err)
+	if attrsErr != nil {
+		log.Printf("Read event selection for 0x%x: %v", winID, attrsErr)
 	} else if err := xproto.ChangeWindowAttributesChecked(wm.X.Conn(), winID, xproto.CwEventMask, []uint32{
 		attrs.YourEventMask | xproto.EventMaskStructureNotify | xproto.EventMaskPropertyChange,
 	}).Check(); err != nil {
@@ -712,12 +627,6 @@ func (wm *PapyrWM) handleUnmapNotify(ev xevent.UnmapNotifyEvent) {
 	if count := wm.suppressUnmap[ev.Window]; count > 0 {
 		wm.suppressUnmap[ev.Window] = count - 1
 		return
-	}
-	if f, ok := wm.Frames[ev.Window]; ok {
-		if f.ignoreUnmap > 0 {
-			f.ignoreUnmap--
-			return
-		}
 	}
 	if wm.wmStateAtom != 0 {
 		_ = xproto.DeleteProperty(wm.X.Conn(), ev.Window, wm.wmStateAtom)
@@ -800,7 +709,7 @@ func (wm *PapyrWM) sendFrameConfigure(f *Frame) {
 
 func (wm *PapyrWM) setupRootBackground() {
 	xproto.ChangeWindowAttributes(wm.X.Conn(), wm.X.RootWin(),
-		xproto.CwBackPixel, []uint32{wm.BgColor})
+		xproto.CwBackPixel, []uint32{wm.decorationTheme().Palette.Background})
 	xproto.ClearArea(wm.X.Conn(), false, wm.X.RootWin(), 0, 0, 0, 0)
 }
 
@@ -834,19 +743,6 @@ func (wm *PapyrWM) runAutostart() {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-// internAtom interns a single X atom by name and returns its identifier.
-func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
-	reply, err := xproto.InternAtom(X.Conn(), false, uint16(len(name)), name).Reply()
-	if err != nil {
-		log.Fatalf("Failed to intern atom %q: %v", name, err)
-	}
-	return reply.Atom
-}
-
-// ---------------------------------------------------------------------------
 // Window list
 // ---------------------------------------------------------------------------
 
@@ -856,6 +752,9 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 	}
 	if wm.restoreOrderByWin != nil {
 		delete(wm.restoreOrderByWin, id)
+	}
+	if wm.suppressUnmap != nil {
+		delete(wm.suppressUnmap, id)
 	}
 	// Note: Frame destruction is handled by the DestroyNotify/UnmapNotify
 	// event handlers, not here — avoid double-destroy.
@@ -869,13 +768,20 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 				wm.FocusIdx--
 			}
 			// During graceful shutdown, skip animation to avoid
-			// unnecessary X traffic while windows are closing.
-			if !wm.quitting {
-				if len(wm.Windows) > 0 {
-					wm.animateTo(wm.FocusIdx)
-				} else {
-					wm.Relayout()
+			// unnecessary X traffic while windows are closing; exit immediately
+			// once the last window is gone instead of waiting for the 2s timer.
+			if wm.quitting {
+				if len(wm.Windows) == 0 {
+					if wm.quitTimer != nil {
+						wm.quitTimer.Stop()
+						wm.quitTimer = nil
+					}
+					wm.finishQuit("all windows closed")
 				}
+			} else if len(wm.Windows) > 0 {
+				wm.animateTo(wm.FocusIdx)
+			} else {
+				wm.Relayout()
 			}
 			return true
 		}
@@ -886,18 +792,20 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 // newWM constructs a PapyrWM instance with default values and standard OS executor.
 func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 	wm := &PapyrWM{
-		X:                 X,
-		Cfg:               cfg,
-		Exec:              OSExecutor{},
-		ScreenWidth:       sw,
-		ScreenHeight:      sh,
-		widthRatioIdx:     defaultWidthRatioIdx, // start at 50%
-		winWidthRatioIdx:  make(map[xproto.Window]int),
-		restoreOrderByWin: make(map[xproto.Window]int),
-		restoreFocusIdx:   -1,
-		suppressUnmap:     make(map[xproto.Window]int),
-		Frames:            make(map[xproto.Window]*Frame),
-		frameToClient:     make(map[xproto.Window]xproto.Window),
+		X:                X,
+		Cfg:              cfg,
+		Exec:             OSExecutor{},
+		ScreenWidth:      sw,
+		ScreenHeight:     sh,
+		widthRatioIdx:    defaultWidthRatioIdx, // start at 50%
+		winWidthRatioIdx: make(map[xproto.Window]int),
+		suppressUnmap:    make(map[xproto.Window]int),
+		Frames:           make(map[xproto.Window]*Frame),
+		frameToClient:    make(map[xproto.Window]xproto.Window),
+		wmRestoreState: wmRestoreState{
+			restoreOrderByWin: make(map[xproto.Window]int),
+			restoreFocusIdx:   -1,
+		},
 	}
 	theme, err := resolveTheme(cfg)
 	if err != nil {
@@ -915,65 +823,42 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 	return wm
 }
 
-type winInfo struct {
-	ID         xproto.Window `json:"id"`
-	Focused    bool          `json:"focused"`
-	WidthRatio float64       `json:"width_ratio"`
-}
-
-type ipcSnapshot struct {
-	Windows  []winInfo
-	FocusIdx int
-}
-
-type ipcResult struct {
-	ok  bool
-	err string
-}
-
-// publishIPCSnapshot publishes an immutable snapshot of window state
-// to be safely consumed by concurrent IPC reader queries without locks.
-func (wm *PapyrWM) publishIPCSnapshot() {
-	ratios := wm.widthRatios()
-	wins := make([]winInfo, 0, len(wm.Windows))
-	for i, winID := range wm.Windows {
-		ratioIdx := 0
-		if len(ratios) > 0 {
-			ratioIdx = wm.windowRatioIdx(i) % len(ratios)
-		}
-		wins = append(wins, winInfo{
-			ID:         winID,
-			Focused:    i == wm.FocusIdx,
-			WidthRatio: ratios[ratioIdx],
-		})
-	}
-	s := &ipcSnapshot{
-		Windows:  wins,
-		FocusIdx: wm.FocusIdx,
-	}
-	wm.ipcSnap.Store(s)
-}
-
-// internAtoms interns standard ICCCM and EWMH atoms used by PapyrWM.
+// internAtoms interns standard ICCCM and EWMH atoms used by PapyrWM in a
+// single pipelined X11 round-trip.
 func (wm *PapyrWM) internAtoms() {
 	if wm.X == nil {
 		return
 	}
-	X := wm.X
-	wm.wmProtocolsAtom = internAtom(X, "WM_PROTOCOLS")
-	wm.wmDeleteWindowAtom = internAtom(X, "WM_DELETE_WINDOW")
-	wm.wmTakeFocusAtom = internAtom(X, "WM_TAKE_FOCUS")
-	wm.wmStateAtom = internAtom(X, "WM_STATE")
-	wm.netWMStateAtom = internAtom(X, "_NET_WM_STATE")
-	wm.netWMStateFullscreenAtom = internAtom(X, "_NET_WM_STATE_FULLSCREEN")
-	wm.netFrameExtentsAtom = internAtom(X, "_NET_FRAME_EXTENTS")
-	wm.netWMNameAtom = internAtom(X, "_NET_WM_NAME")
-	wm.utf8StringAtom = internAtom(X, "UTF8_STRING")
-	wm.netDesktopViewportAtom = internAtom(X, "_NET_DESKTOP_VIEWPORT")
-	wm.netWorkareaAtom = internAtom(X, "_NET_WORKAREA")
-	wm.netDesktopGeometryAtom = internAtom(X, "_NET_DESKTOP_GEOMETRY")
-	wm.netCurrentDesktopAtom = internAtom(X, "_NET_CURRENT_DESKTOP")
-	wm.netNumberOfDesktopsAtom = internAtom(X, "_NET_NUMBER_OF_DESKTOPS")
-	wm.animTickAtom = internAtom(X, "PAPYRWM_ANIM_TICK")
-	wm.ipcCommandAtom = internAtom(X, "PAPYRWM_IPC_COMMAND")
+	defs := []struct {
+		name string
+		dst  *xproto.Atom
+	}{
+		{"WM_PROTOCOLS", &wm.wmProtocolsAtom},
+		{"WM_DELETE_WINDOW", &wm.wmDeleteWindowAtom},
+		{"WM_TAKE_FOCUS", &wm.wmTakeFocusAtom},
+		{"WM_STATE", &wm.wmStateAtom},
+		{"_NET_WM_STATE", &wm.netWMStateAtom},
+		{"_NET_WM_STATE_FULLSCREEN", &wm.netWMStateFullscreenAtom},
+		{"_NET_FRAME_EXTENTS", &wm.netFrameExtentsAtom},
+		{"_NET_WM_NAME", &wm.netWMNameAtom},
+		{"UTF8_STRING", &wm.utf8StringAtom},
+		{"_NET_DESKTOP_VIEWPORT", &wm.netDesktopViewportAtom},
+		{"_NET_WORKAREA", &wm.netWorkareaAtom},
+		{"_NET_DESKTOP_GEOMETRY", &wm.netDesktopGeometryAtom},
+		{"_NET_CURRENT_DESKTOP", &wm.netCurrentDesktopAtom},
+		{"_NET_NUMBER_OF_DESKTOPS", &wm.netNumberOfDesktopsAtom},
+		{"PAPYRWM_ANIM_TICK", &wm.animTickAtom},
+		{"PAPYRWM_IPC_COMMAND", &wm.ipcCommandAtom},
+	}
+	cookies := make([]xproto.InternAtomCookie, len(defs))
+	for i, d := range defs {
+		cookies[i] = xproto.InternAtom(wm.X.Conn(), false, uint16(len(d.name)), d.name)
+	}
+	for i, c := range cookies {
+		reply, err := c.Reply()
+		if err != nil {
+			log.Fatalf("Failed to intern atom %q: %v", defs[i].name, err)
+		}
+		*defs[i].dst = reply.Atom
+	}
 }

@@ -43,7 +43,7 @@ func TestIntegration_SaveSetOnWMExit(t *testing.T) {
 	wm := newWM(wmConn, DefaultConfig(), xvfbWidth, xvfbHeight)
 	wm.internAtoms()
 
-	frame, err := wm.createFrame(clientWin.Id, 10, 10, 400, 300)
+	frame, err := wm.createFrame(clientWin.Id, 10, 10, 400, 300, nil)
 	if err != nil {
 		t.Fatalf("failed to create frame: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestIntegration_ARGB32BitFrame(t *testing.T) {
 		return
 	}
 
-	frame, err := wm.createFrame(mockWin, 20, 20, 400, 300)
+	frame, err := wm.createFrame(mockWin, 20, 20, 400, 300, nil)
 	if err != nil {
 		t.Fatalf("createFrame failed for 32-bit client: %v", err)
 	}

@@ -71,6 +71,7 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 
 	go func(gen int, animMs int) {
 		tw := anim.New(currentCam, targetCam, time.Duration(animMs)*time.Millisecond, anim.EaseOutCubic)
+		defer tw.Stop()
 		for range tw.C {
 			if wm.xDead.Load() {
 				return

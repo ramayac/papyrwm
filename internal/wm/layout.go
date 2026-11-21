@@ -233,13 +233,24 @@ func (wm *PapyrWM) applyGeometry(redraw bool) {
 		return
 	}
 
+	// Snapshot the camera position once so every window in the frame uses
+	// the same coordinate system (avoids O(N²) ribbonX + mid-frame tearing).
+	cam := wm.cameraX()
+	screenY := wm.windowScreenY()
+	pal := wm.decorationTheme().Palette
+	rx := 0
+
 	for i, clientID := range wm.Windows {
+		outerW := wm.windowOuterWidth(i)
+		screenX := wm.Cfg.Gap + rx - cam
+		rx += outerW + wm.Cfg.Gap
+
 		// Fullscreen window: fill entire screen with no frame/gap/border.
 		if clientID == wm.FullscreenWin {
 			if f, ok := wm.Frames[clientID]; ok {
 				wm.resizeFrameFullscreen(f, wm.ScreenWidth, wm.ScreenHeight)
 				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), f.FrameID,
-					xproto.CwBackPixel, []uint32{wm.BgColor})
+					xproto.CwBackPixel, []uint32{pal.Background})
 			} else {
 				win := xwindow.New(wm.X, clientID)
 				win.MoveResize(0, 0, wm.ScreenWidth, wm.ScreenHeight)
@@ -249,8 +260,6 @@ func (wm *PapyrWM) applyGeometry(redraw bool) {
 			continue
 		}
 
-		screenX := wm.windowScreenX(i)
-		screenY := wm.windowScreenY()
 		winW := wm.windowWidth(i)
 		clientH := wm.windowClientHeight(i)
 
@@ -274,13 +283,12 @@ func (wm *PapyrWM) applyGeometry(redraw bool) {
 			win.MoveResize(screenX, screenY, winW, clientH)
 			_ = xproto.ConfigureWindow(wm.X.Conn(), clientID,
 				xproto.ConfigWindowBorderWidth, []uint32{uint32(bw)})
+			borderCol := pal.BorderInactive
 			if i == wm.FocusIdx {
-				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), clientID,
-					xproto.CwBorderPixel, []uint32{wm.BorderActive})
-			} else {
-				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), clientID,
-					xproto.CwBorderPixel, []uint32{wm.BorderInactive})
+				borderCol = pal.BorderActive
 			}
+			_ = xproto.ChangeWindowAttributes(wm.X.Conn(), clientID,
+				xproto.CwBorderPixel, []uint32{borderCol})
 		}
 	}
 

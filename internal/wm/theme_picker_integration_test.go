@@ -464,7 +464,7 @@ func TestIntegration_ThemePickerErrors(t *testing.T) {
 		t.Fatal("broken theme changed live or saved state without an error")
 	}
 	pickerTap(t, wm, "Down") // zz-custom
-	if wm.Theme.Name != "zz-custom" || wm.picker.err != "" || wm.BgColor&0xffffff != 0x123456 {
+	if wm.Theme.Name != "zz-custom" || wm.picker.err != "" || wm.Theme.Palette.Background&0xffffff != 0x123456 {
 		t.Fatal("custom theme was not applied")
 	}
 	writeThemeTestFile(t, configPath(), "invalid config")
