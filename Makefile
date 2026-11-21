@@ -3,7 +3,7 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test check coverage cover-html test-integration test-integration-race test-matrix test-matrix-ci test-matric-ci test-matrix-artifacts theme-snapshots cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test check coverage cover-html test-integration test-integration-race test-matrix test-matrix-ci test-matrix-artifacts theme-snapshots cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
@@ -57,6 +57,7 @@ race:
 check: verify
 	@echo "==> Running local guardrail suite (gofmt, vet, CGO_ENABLED=0 build, race tests, wiki lint)..."
 	@unformatted=$$(gofmt -l .); if [ -n "$$unformatted" ]; then echo "gofmt needed: $$unformatted"; exit 1; fi
+	sh -n papyrwm-ctl docker/*.sh
 	go vet ./...
 	CGO_ENABLED=0 go build ./...
 	go test -count=1 -race ./...
@@ -102,8 +103,6 @@ test-matrix:
 test-matrix-ci:
 	@echo "==> Running reduced config matrix tests for CI..."
 	go test -v -count=1 -tags=integration -run 'TestIntegration_ConfigMatrix/(default-baseline|wide-gap-fast-anim)' -timeout=60s ./...
-
-test-matric-ci: test-matrix-ci
 
 test-matrix-artifacts:
 	@echo "==> Running config matrix + ribbon scenarios with screenshot artifacts..."
@@ -182,7 +181,7 @@ docker-run-vnc:
 docker-test:
 	@echo "==> Running tests in Docker container..."
 	docker build --target test -t papyrwm:test .
-	docker run --rm -v $(CURDIR):/src -w /src papyrwm:test sh -c "go test -v -count=1 ./... && go test -v -count=1 -tags=integration ./... && golangci-lint run"
+	docker run --rm -v $(CURDIR):/src -w /src papyrwm:test sh -c "go test -v -count=1 -race ./... && go test -v -count=1 -race -tags=integration ./... && golangci-lint run"
 
 # ----------------------------------------------------------------------
 # Housekeeping

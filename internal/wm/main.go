@@ -56,10 +56,11 @@ type PapyrWM struct {
 	ScreenHeight int
 
 	// Frame & client tracking (global across all workspaces).
-	Frames        map[xproto.Window]*Frame        // clientID -> Frame
-	frameToClient map[xproto.Window]xproto.Window // frameID -> clientID
-	suppressUnmap map[xproto.Window]int
-	stipplePixmap xproto.Pixmap // 8x8 checkerboard stipple (created once at startup)
+	Frames           map[xproto.Window]*Frame        // clientID -> Frame
+	frameToClient    map[xproto.Window]xproto.Window // frameID -> clientID
+	suppressUnmap    map[xproto.Window]int
+	stipplePixmap    xproto.Pixmap // 8x8 checkerboard stipple (created once at startup)
+	pixelFormatCache map[pixelFormatKey]pixelFormat
 
 	// Lifecycle & process execution.
 	quitting  bool
@@ -277,6 +278,7 @@ func (wm *PapyrWM) initEWMH() {
 	}
 	wm.setNumberOfDesktopsHint()
 	wm.setCurrentDesktopHint()
+	wm.setEWMHDesktopHints()
 }
 
 func (wm *PapyrWM) connectRootEvents() {
@@ -319,6 +321,7 @@ func (wm *PapyrWM) connectRootEvents() {
 				wm.debugf("RandR: screen change %dx%d → %dx%d", wm.ScreenWidth, wm.ScreenHeight, newW, newH)
 				wm.ScreenWidth = newW
 				wm.ScreenHeight = newH
+				wm.setEWMHDesktopHints()
 				wm.Relayout()
 			}
 		}
@@ -564,17 +567,13 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	}
 
 	initW := targetWS.WindowWidth(insertAt, wm.layoutParams())
-	if frame, err := wm.createFrame(winID, 0, 0, initW, wm.windowHeight(), attrs); err == nil {
+	if frame, err := wm.createFrameMapped(winID, 0, 0, initW, wm.windowHeight(), attrs, targetWSIdx == wm.ActiveWS); err == nil {
 		if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 {
 			frame.CanInput = hints.Input != 0
 		}
 		frame.WantsTakeFocus = wm.supportsWMProtocol(winID, wm.wmTakeFocusAtom)
 		wm.Frames[winID] = frame
 		wm.frameToClient[frame.FrameID] = winID
-		if targetWSIdx != wm.ActiveWS {
-			// Window restored onto an inactive workspace: keep hidden until switched.
-			wm.setFrameMapped(frame, false)
-		}
 	} else {
 		log.Printf("ManageWindow: createFrame failed for 0x%x: %v", winID, err)
 		if targetWSIdx == wm.ActiveWS {
@@ -672,6 +671,9 @@ func (wm *PapyrWM) handleDestroyNotify(ev xevent.DestroyNotifyEvent) {
 func (wm *PapyrWM) unmanage(win xproto.Window) {
 	if _, ws := wm.findWorkspaceOf(win); ws != nil && win == ws.FullscreenWin {
 		ws.FullscreenWin = 0
+		if ws == wm.Workspace {
+			wm.mapUnframedWorkspace(ws)
+		}
 	}
 	if f, ok := wm.Frames[win]; ok {
 		wm.destroyFrame(f)

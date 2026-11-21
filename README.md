@@ -16,10 +16,11 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 ## Features
 
 - **Paper-strip layout** — windows at configurable width, infinite horizontal scroll
+- **Multi-workspaces** — configurable 1–10 independent ribbons (default 5) with `Super+1..0` switching and `Super+Shift+1..0` window moving
 - **Cyclic width ratios** — cycle through 25% → 33% → 50% → 75% screen width (PaperWM-style)
 - **Smooth camera animation** — 180ms cubic ease-out when changing focus
 - **Configurable** — JSON config for gaps, borders, keybindings, terminals; colors live in JSON theme files
-- **Session persistence** — save/restore window state to disk
+- **Per-workspace session persistence** — save/restore all workspaces, ribbon order, width ratios, and focus to disk (v2 schema with legacy v1 fallback)
 - **Autostart** — launch apps on WM startup via `~/.config/papyrwm/autostart`
 - **Application runner** — Super+D opens `dmenu`/`rofi`/`wofi`
 - **Drag-to-reorder** — Super+Click+Drag to swap window positions
@@ -105,6 +106,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
   "appearance": {
     "theme": "win31"
   },
+  "workspaces": 5,
   "gap": 16,
   "border_width": 3,
   "width_ratios": [0.25, 0.333, 0.50, 0.75],

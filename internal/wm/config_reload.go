@@ -143,7 +143,7 @@ func (wm *PapyrWM) registerBindings() {
 			}
 		}},
 		{"Terminal", cfg.Keys.Terminal, func() {
-			for _, term := range cfg.Terminals {
+			for _, term := range wm.Cfg.Terminals {
 				err := wm.launch(term)
 				if err == nil {
 					log.Printf("Launched terminal: %s", term)
@@ -154,7 +154,7 @@ func (wm *PapyrWM) registerBindings() {
 			log.Println("ERROR: No terminal found")
 		}},
 		{"Runner", cfg.Keys.Runner, func() {
-			for _, r := range cfg.Runners {
+			for _, r := range wm.Cfg.Runners {
 				if err := wm.launch(r); err == nil {
 					log.Printf("Launched runner: %s", r)
 					return
@@ -222,7 +222,7 @@ func (wm *PapyrWM) registerBindings() {
 	}
 
 	mousebind.ButtonPressFun(func(xu *xgbutil.XUtil, e xevent.ButtonPressEvent) {
-		clickIdx := wm.findWindowIndexAt(e.RootX)
+		clickIdx := wm.findExactWindowIndexAt(e.RootX)
 		wm.debugf("Mouse: DragStart (%s) rootX=%d → idx=%d", cfg.Mouse.DragReorder, e.RootX, clickIdx)
 		if clickIdx != -1 {
 			wm.IsDragging = true

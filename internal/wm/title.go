@@ -121,13 +121,12 @@ func titleFromProperties(utf8Name, legacyName, class string, id xproto.Window) s
 	return fmt.Sprintf("Window 0x%x", id)
 }
 
-func (wm *PapyrWM) titleProperty(win xproto.Window, atom, expected xproto.Atom) string {
-	r, err := xproto.GetProperty(wm.X.Conn(), false, win, atom, xproto.GetPropertyTypeAny, 0, 1024).Reply()
+func decodeTitleProperty(win xproto.Window, atom, expected xproto.Atom, r *xproto.GetPropertyReply, err error) string {
 	if err != nil {
 		log.Printf("Read title property %d on 0x%x: %v", atom, win, err)
 		return ""
 	}
-	if r.Type == 0 {
+	if r == nil || r.Type == 0 {
 		return ""
 	}
 	if r.Format != 8 || r.Type != expected {
@@ -144,16 +143,27 @@ func (wm *PapyrWM) titleProperty(win xproto.Window, atom, expected xproto.Atom) 
 	return strings.ToValidUTF8(string(r.Value), "?")
 }
 
+// refreshTitle queries _NET_WM_NAME, WM_NAME, and WM_CLASS in a single
+// pipelined X11 round-trip and updates f.Title.
 func (wm *PapyrWM) refreshTitle(f *Frame) {
-	if name := normalizeTitle(wm.titleProperty(f.ClientID, wm.netWMNameAtom, wm.utf8StringAtom)); name != "" {
+	conn := wm.X.Conn()
+	cUTF8 := xproto.GetProperty(conn, false, f.ClientID, wm.netWMNameAtom, xproto.GetPropertyTypeAny, 0, 1024)
+	cName := xproto.GetProperty(conn, false, f.ClientID, xproto.AtomWmName, xproto.GetPropertyTypeAny, 0, 1024)
+	cClass := xproto.GetProperty(conn, false, f.ClientID, xproto.AtomWmClass, xproto.GetPropertyTypeAny, 0, 1024)
+
+	rUTF8, errUTF8 := cUTF8.Reply()
+	rName, errName := cName.Reply()
+	rClass, errClass := cClass.Reply()
+
+	if name := normalizeTitle(decodeTitleProperty(f.ClientID, wm.netWMNameAtom, wm.utf8StringAtom, rUTF8, errUTF8)); name != "" {
 		f.Title = name
 		return
 	}
-	if legacy := normalizeTitle(wm.titleProperty(f.ClientID, xproto.AtomWmName, xproto.AtomString)); legacy != "" {
+	if legacy := normalizeTitle(decodeTitleProperty(f.ClientID, xproto.AtomWmName, xproto.AtomString, rName, errName)); legacy != "" {
 		f.Title = legacy
 		return
 	}
-	class := wm.titleProperty(f.ClientID, xproto.AtomWmClass, xproto.AtomString)
+	class := decodeTitleProperty(f.ClientID, xproto.AtomWmClass, xproto.AtomString, rClass, errClass)
 	parts := strings.Split(class, "\x00")
 	if len(parts) > 1 && parts[1] != "" {
 		class = parts[1]

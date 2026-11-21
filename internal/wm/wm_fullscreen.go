@@ -23,6 +23,10 @@ func (wm *PapyrWM) handleNetWMState(e xevent.ClientMessageEvent) {
 	}
 
 	toggleWin := e.Window
+	_, ws := wm.findWorkspaceOf(toggleWin)
+	if ws == nil {
+		return
+	}
 
 	switch action {
 	case 1: // _NET_WM_STATE_ADD
@@ -30,23 +34,36 @@ func (wm *PapyrWM) handleNetWMState(e xevent.ClientMessageEvent) {
 	case 0: // _NET_WM_STATE_REMOVE
 		wm.setFullscreen(toggleWin, false)
 	case 2: // _NET_WM_STATE_TOGGLE
-		wm.setFullscreen(toggleWin, toggleWin != wm.FullscreenWin)
+		wm.setFullscreen(toggleWin, toggleWin != ws.FullscreenWin)
 	}
 }
 
-// setFullscreen toggles fullscreen state for a window.
-// When enabling, hides all other windows. When disabling, remaps them.
+// setFullscreen toggles fullscreen state for a managed window on its owning workspace.
+// When enabling on the active workspace, hides all other windows; when disabling, remaps them.
+// Requests for windows on inactive workspaces update that workspace's state and EWMH hint
+// without disturbing the active workspace.
 func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
-	if enable && wm.FullscreenWin == 0 {
-		wm.debugf("Fullscreen: enabling on 0x%x", winID)
+	wsIdx, ws := wm.findWorkspaceOf(winID)
+	if ws == nil {
+		return
+	}
+	active := wsIdx == wm.ActiveWS
+	if enable && ws.FullscreenWin == 0 {
+		wm.debugf("Fullscreen: enabling on 0x%x (ws=%d)", winID, wsIdx)
+		ws.FullscreenWin = winID
+		if wm.X != nil && !wm.xDead.Load() {
+			_ = ewmh.WmStateSet(wm.X, winID, []string{"_NET_WM_STATE_FULLSCREEN"})
+		}
+		if !active {
+			return
+		}
 		wm.cancelFramePress()
-		wm.FullscreenWin = winID
 		// Hide all other windows on the active workspace.
-		for _, w := range wm.Windows {
+		for _, w := range ws.Windows {
 			if w != winID {
 				if f, ok := wm.Frames[w]; ok {
 					wm.setFrameMapped(f, false)
-				} else {
+				} else if wm.X != nil && !wm.xDead.Load() {
 					if wm.suppressUnmap == nil {
 						wm.suppressUnmap = make(map[xproto.Window]int)
 					}
@@ -55,22 +72,26 @@ func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 				}
 			}
 		}
-		_ = ewmh.WmStateSet(wm.X, winID, []string{"_NET_WM_STATE_FULLSCREEN"})
 		wm.Relayout()
-	} else if !enable && wm.FullscreenWin == winID {
-		wm.debugf("Fullscreen: disabling on 0x%x", winID)
-		wm.FullscreenWin = 0
+	} else if !enable && ws.FullscreenWin == winID {
+		wm.debugf("Fullscreen: disabling on 0x%x (ws=%d)", winID, wsIdx)
+		ws.FullscreenWin = 0
+		if wm.X != nil && !wm.xDead.Load() {
+			_ = ewmh.WmStateSet(wm.X, winID, nil)
+		}
+		if !active {
+			return
+		}
 		// Remap all other windows on the active workspace.
-		for _, w := range wm.Windows {
+		for _, w := range ws.Windows {
 			if w != winID {
 				if f, ok := wm.Frames[w]; ok {
 					wm.setFrameMapped(f, true)
-				} else {
+				} else if wm.X != nil && !wm.xDead.Load() {
 					xproto.MapWindow(wm.X.Conn(), w)
 				}
 			}
 		}
-		_ = ewmh.WmStateSet(wm.X, winID, nil)
 		wm.Relayout()
 	}
 }
