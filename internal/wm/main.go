@@ -79,10 +79,10 @@ type PapyrWM struct {
 }
 
 type wmRestoreState struct {
-	pendingRestoredWindows []SavedWindow
-	restoreOrderByWin      map[xproto.Window]int
-	restoreFocusIdx        int
-	restoreFocusApplied    bool
+	pendingRestoredWindows  []SavedWindow
+	restoreOrderByWin       map[xproto.Window]int
+	restoreFocusByWS        map[int]int
+	restoreFocusAppliedByWS map[int]bool
 }
 
 type wmDragState struct {
@@ -137,11 +137,6 @@ func (wm *PapyrWM) debugf(format string, args ...interface{}) {
 	msg := fmt.Sprintf(format, args...)
 	now := time.Now().Format("15:04:05.000000")
 	fmt.Fprintf(wm.debugFile, "%s  %s\n", now, msg)
-}
-
-// ensureWinWidthMap initializes the active workspace's per-window width ratio map.
-func (wm *PapyrWM) ensureWinWidthMap() {
-	wm.activeWS().ensureWinWidthMap()
 }
 
 func Run(version, commit, buildTime string) {
@@ -510,8 +505,10 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		return
 	}
 
-	wm.ensureWinWidthMap()
-	insertAt := len(wm.Windows)
+	wm.activeWS()
+	targetWSIdx := wm.ActiveWS
+	targetWS := wm.Workspaces[targetWSIdx]
+	insertAt := len(targetWS.Windows)
 	ratioIdx := defaultWidthRatioIdx
 	restoredOrder := -1
 
@@ -530,8 +527,12 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 				if p.WidthRatioIdx != nil {
 					ratioIdx = *p.WidthRatioIdx
 				}
+				if p.workspace >= 0 && p.workspace < len(wm.Workspaces) {
+					targetWSIdx = p.workspace
+					targetWS = wm.Workspaces[targetWSIdx]
+				}
 				restoredOrder = p.Index
-				insertAt = wm.insertIndexForRestoredOrder(restoredOrder)
+				insertAt = wm.insertIndexForRestoredOrder(targetWS, restoredOrder)
 				wm.pendingRestoredWindows = append(
 					wm.pendingRestoredWindows[:matchedIdx],
 					wm.pendingRestoredWindows[matchedIdx+1:]...,
@@ -540,27 +541,31 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		}
 	}
 
-	wm.Windows = append(wm.Windows, 0)
-	copy(wm.Windows[insertAt+1:], wm.Windows[insertAt:])
-	wm.Windows[insertAt] = winID
-	if insertAt <= wm.FocusIdx {
-		wm.FocusIdx++
-	}
-	wm.winWidthRatioIdx[winID] = ratioIdx
+	insertAt, _ = targetWS.Insert(winID, insertAt, ratioIdx)
 	if restoredOrder >= 0 {
+		if wm.restoreOrderByWin == nil {
+			wm.restoreOrderByWin = make(map[xproto.Window]int)
+		}
 		wm.restoreOrderByWin[winID] = restoredOrder
 	}
 
-	if frame, err := wm.createFrame(winID, 0, 0, wm.windowWidth(insertAt), wm.windowHeight(), attrs); err == nil {
+	initW := targetWS.WindowWidth(insertAt, wm.layoutParams())
+	if frame, err := wm.createFrame(winID, 0, 0, initW, wm.windowHeight(), attrs); err == nil {
 		if hints, err := icccm.WmHintsGet(wm.X, winID); err == nil && hints != nil && hints.Flags&icccm.HintInput != 0 {
 			frame.CanInput = hints.Input != 0
 		}
 		frame.WantsTakeFocus = wm.supportsWMProtocol(winID, wm.wmTakeFocusAtom)
 		wm.Frames[winID] = frame
 		wm.frameToClient[frame.FrameID] = winID
+		if targetWSIdx != wm.ActiveWS {
+			// Window restored onto an inactive workspace: keep hidden until switched.
+			wm.setFrameMapped(frame, false)
+		}
 	} else {
 		log.Printf("ManageWindow: createFrame failed for 0x%x: %v", winID, err)
-		xwindow.New(wm.X, winID).Map()
+		if targetWSIdx == wm.ActiveWS {
+			xwindow.New(wm.X, winID).Map()
+		}
 	}
 
 	if attrsErr != nil {
@@ -579,7 +584,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
 			wm.wmStateAtom, wm.wmStateAtom, 32, 2, stateData)
 	}
-	wm.setWindowDesktop(winID, wm.ActiveWS)
+	wm.setWindowDesktop(winID, targetWSIdx)
 
 	xevent.UnmapNotifyFun(func(X *xgbutil.XUtil, ev xevent.UnmapNotifyEvent) {
 		wm.handleUnmapNotify(ev)
@@ -588,16 +593,24 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		wm.handleDestroyNotify(ev)
 	}).Connect(wm.X, winID)
 
-	if !wm.restoreFocusApplied && len(wm.pendingRestoredWindows) == 0 && wm.restoreFocusIdx >= 0 {
-		target := wm.restoreFocusIdx
-		if target >= len(wm.Windows) {
-			target = len(wm.Windows) - 1
+	if wantFocus, hasRestoreFocus := wm.restoreFocusByWS[targetWSIdx]; hasRestoreFocus &&
+		!wm.restoreFocusAppliedByWS[targetWSIdx] && !wm.hasPendingRestoreForWS(targetWSIdx) {
+		target := max(0, min(len(targetWS.Windows)-1, wantFocus))
+		if wm.restoreFocusAppliedByWS == nil {
+			wm.restoreFocusAppliedByWS = make(map[int]bool)
 		}
-		if target < 0 {
-			target = 0
+		wm.restoreFocusAppliedByWS[targetWSIdx] = true
+		targetWS.FocusIdx = target
+		if targetWSIdx == wm.ActiveWS {
+			wm.focusAndAnimate(target)
+		} else {
+			wm.applyState()
 		}
-		wm.restoreFocusApplied = true
-		wm.focusAndAnimate(target)
+		return
+	}
+
+	if targetWSIdx != wm.ActiveWS {
+		wm.applyState()
 		return
 	}
 	if focus {
@@ -607,13 +620,22 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	}
 }
 
-func (wm *PapyrWM) insertIndexForRestoredOrder(restoredOrder int) int {
-	for i, winID := range wm.Windows {
+func (wm *PapyrWM) hasPendingRestoreForWS(wsIdx int) bool {
+	for _, p := range wm.pendingRestoredWindows {
+		if p.workspace == wsIdx {
+			return true
+		}
+	}
+	return false
+}
+
+func (wm *PapyrWM) insertIndexForRestoredOrder(ws *Workspace, restoredOrder int) int {
+	for i, winID := range ws.Windows {
 		if existingOrder, ok := wm.restoreOrderByWin[winID]; ok && existingOrder > restoredOrder {
 			return i
 		}
 	}
-	return len(wm.Windows)
+	return len(ws.Windows)
 }
 
 func (wm *PapyrWM) handleUnmapNotify(ev xevent.UnmapNotifyEvent) {
@@ -801,8 +823,9 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 		Frames:        make(map[xproto.Window]*Frame),
 		frameToClient: make(map[xproto.Window]xproto.Window),
 		wmRestoreState: wmRestoreState{
-			restoreOrderByWin: make(map[xproto.Window]int),
-			restoreFocusIdx:   -1,
+			restoreOrderByWin:       make(map[xproto.Window]int),
+			restoreFocusByWS:        make(map[int]int),
+			restoreFocusAppliedByWS: make(map[int]bool),
 		},
 	}
 	theme, err := resolveTheme(cfg)

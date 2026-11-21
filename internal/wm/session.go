@@ -25,39 +25,145 @@ type SavedWindow struct {
 	Exec          string `json:"exec"`
 	Index         int    `json:"index"`
 	WidthRatioIdx *int   `json:"width_ratio_idx,omitempty"`
+	workspace     int    // target 0-based workspace during restore (not serialized)
 }
 
-// SessionState holds the full saved workspace state.
-type SessionState struct {
+// SavedWorkspace represents one workspace's saved ribbon state in v2 sessions.
+type SavedWorkspace struct {
+	Index      int           `json:"index"`
 	FocusedIdx int           `json:"focused_idx"`
 	Windows    []SavedWindow `json:"windows"`
+}
+
+// SessionState holds the full saved multi-workspace state (v2) while remaining
+// backwards-compatible with legacy v1 single-workspace files.
+type SessionState struct {
+	Version         int              `json:"version,omitempty"`
+	ActiveWorkspace int              `json:"active_workspace,omitempty"`
+	Workspaces      []SavedWorkspace `json:"workspaces,omitempty"`
+
+	// Legacy v1 fields (read when Version == 0 and len(Workspaces) == 0).
+	FocusedIdx int           `json:"focused_idx,omitempty"`
+	Windows    []SavedWindow `json:"windows,omitempty"`
+}
+
+type normalizedSession struct {
+	ActiveWorkspace int
+	FocusByWS       map[int]int
+	Pending         []SavedWindow
+}
+
+// normalizeSession upgrades legacy v1 sessions, clamps workspace indices to
+// [0, wsCount-1], validates width_ratio_idx against ratiosLen, and returns the
+// flattened restore queue tagged with each window's target workspace.
+func normalizeSession(s SessionState, wsCount, ratiosLen int) normalizedSession {
+	if wsCount < minWorkspaceCount {
+		wsCount = minWorkspaceCount
+	}
+	workspaces := s.Workspaces
+	activeWS := s.ActiveWorkspace
+	if len(workspaces) == 0 && len(s.Windows) > 0 {
+		workspaces = []SavedWorkspace{{
+			Index:      0,
+			FocusedIdx: s.FocusedIdx,
+			Windows:    s.Windows,
+		}}
+		activeWS = 0
+	}
+	if activeWS < 0 {
+		activeWS = 0
+	}
+	if activeWS >= wsCount {
+		activeWS = wsCount - 1
+	}
+
+	norm := normalizedSession{
+		ActiveWorkspace: activeWS,
+		FocusByWS:       make(map[int]int),
+	}
+	// Track next synthetic order per clamped workspace so collapsed workspaces
+	// keep deterministic, non-colliding ribbon indices.
+	nextOrderByWS := make(map[int]int)
+	for _, sw := range workspaces {
+		if len(sw.Windows) == 0 {
+			continue
+		}
+		targetWS := sw.Index
+		if targetWS < 0 {
+			targetWS = 0
+		}
+		if targetWS >= wsCount {
+			targetWS = wsCount - 1
+		}
+		// Only record focus for the first workspace mapped onto targetWS so a
+		// collapsed overflow workspace does not overwrite targetWS's own focus.
+		if _, exists := norm.FocusByWS[targetWS]; !exists {
+			norm.FocusByWS[targetWS] = sw.FocusedIdx
+		}
+		baseOrder := nextOrderByWS[targetWS]
+		for i, win := range sw.Windows {
+			w := win
+			w.workspace = targetWS
+			if w.Index < 0 {
+				w.Index = i
+			}
+			w.Index += baseOrder
+			if w.WidthRatioIdx != nil {
+				idx := *w.WidthRatioIdx
+				if idx < 0 || idx >= ratiosLen {
+					w.WidthRatioIdx = nil
+				} else {
+					v := idx
+					w.WidthRatioIdx = &v
+				}
+			}
+			norm.Pending = append(norm.Pending, w)
+			if w.Index+1 > nextOrderByWS[targetWS] {
+				nextOrderByWS[targetWS] = w.Index + 1
+			}
+		}
+	}
+	return norm
 }
 
 // ---------------------------------------------------------------------------
 // Session persistence
 // ---------------------------------------------------------------------------
 
-// SaveSession writes the current workspace state to session.json.
+// SaveSession writes all workspaces' state (v2) to session.json atomically.
 func (wm *PapyrWM) SaveSession() error {
 	wm.activeWS()
-	wm.debugf("SaveSession: %d windows, focusIdx=%d", len(wm.Windows), wm.FocusIdx)
+	wm.debugf("SaveSession: %d workspaces (active=%d)", len(wm.Workspaces), wm.ActiveWS)
 	session := SessionState{
-		FocusedIdx: wm.FocusIdx,
-		Windows:    make([]SavedWindow, 0, len(wm.Windows)),
+		Version:         2,
+		ActiveWorkspace: wm.ActiveWS,
+		FocusedIdx:      wm.FocusIdx,
+		Workspaces:      make([]SavedWorkspace, 0, len(wm.Workspaces)),
 	}
-	for i, winID := range wm.Windows {
-		if wm.X != nil {
+	for wsIdx, ws := range wm.Workspaces {
+		if len(ws.Windows) == 0 || wm.X == nil {
+			continue
+		}
+		savedWins := make([]SavedWindow, 0, len(ws.Windows))
+		for i, winID := range ws.Windows {
 			wmClass, err := icccm.WmClassGet(wm.X, winID)
 			if err == nil && wmClass != nil {
 				execCmd := resolveExec(wm.X, winID, wmClass.Class)
-				ratioIdx := wm.windowRatioIdx(i)
-				session.Windows = append(session.Windows, SavedWindow{
+				ratioIdx := ws.RatioIdx(i)
+				savedWins = append(savedWins, SavedWindow{
 					Class:         wmClass.Class,
 					Exec:          execCmd,
 					Index:         i,
 					WidthRatioIdx: &ratioIdx,
 				})
 			}
+		}
+		if len(savedWins) > 0 {
+			session.Workspaces = append(session.Workspaces, SavedWorkspace{
+				Index:      wsIdx,
+				FocusedIdx: ws.FocusIdx,
+				Windows:    savedWins,
+			})
 		}
 	}
 	data, err := json.MarshalIndent(session, "", "  ")
@@ -68,7 +174,7 @@ func (wm *PapyrWM) SaveSession() error {
 	if err := writeFileAtomic(sessionPath, data, 0600); err != nil {
 		return err
 	}
-	wm.debugf("SaveSession: wrote %s (%d bytes)", sessionPath, len(data))
+	wm.debugf("SaveSession: wrote %s (%d bytes, %d workspaces)", sessionPath, len(data), len(session.Workspaces))
 	log.Printf("Session saved → %s", sessionPath)
 	return nil
 }
@@ -107,7 +213,8 @@ func resolveExec(X *xgbutil.XUtil, winID xproto.Window, class string) string {
 	return strings.ToLower(class)
 }
 
-// LoadSession reads session.json and re-launches saved applications.
+// LoadSession reads session.json (v1 or v2) and re-launches saved applications
+// across all workspaces, switching immediately to the saved active workspace.
 func (wm *PapyrWM) LoadSession() {
 	wm.activeWS()
 	data, err := os.ReadFile(filepath.Join(configDir(), "session.json"))
@@ -122,44 +229,34 @@ func (wm *PapyrWM) LoadSession() {
 		log.Printf("Failed to parse session file: %v", err)
 		return
 	}
-	if len(session.Windows) == 0 {
+	norm := normalizeSession(session, len(wm.Workspaces), len(wm.widthRatios()))
+	if len(norm.Pending) == 0 {
 		wm.debugf("LoadSession: empty session (0 windows)")
 		return
 	}
-	wm.debugf("LoadSession: restoring %d windows (focusedIdx=%d)", len(session.Windows), session.FocusedIdx)
-	log.Printf("Restoring session with %d windows...", len(session.Windows))
+	wm.debugf("LoadSession: restoring %d windows (activeWS=%d)", len(norm.Pending), norm.ActiveWorkspace)
+	log.Printf("Restoring session with %d windows...", len(norm.Pending))
 
-	wm.pendingRestoredWindows = make([]SavedWindow, len(session.Windows))
-	copy(wm.pendingRestoredWindows, session.Windows)
+	wm.ActiveWS = norm.ActiveWorkspace
+	wm.Workspace = wm.Workspaces[wm.ActiveWS]
+	wm.setCurrentDesktopHint()
+
+	wm.pendingRestoredWindows = norm.Pending
 	wm.restoreOrderByWin = make(map[xproto.Window]int)
-	for i := range wm.pendingRestoredWindows {
-		if wm.pendingRestoredWindows[i].Index < 0 {
-			wm.pendingRestoredWindows[i].Index = i
-		}
-	}
-	ratiosLen := len(wm.widthRatios())
-	for i := range wm.pendingRestoredWindows {
-		if wm.pendingRestoredWindows[i].WidthRatioIdx == nil {
-			continue
-		}
-		idx := *wm.pendingRestoredWindows[i].WidthRatioIdx
-		if idx < 0 || idx >= ratiosLen {
-			wm.debugf("LoadSession: dropping invalid width_ratio_idx=%d for class=%s", idx, wm.pendingRestoredWindows[i].Class)
-			wm.pendingRestoredWindows[i].WidthRatioIdx = nil
-		}
-	}
+	wm.restoreFocusByWS = norm.FocusByWS
+	wm.restoreFocusAppliedByWS = make(map[int]bool)
 
-	for _, win := range session.Windows {
+	for _, win := range norm.Pending {
 		if win.Exec == "" {
 			continue
 		}
-		wm.debugf("LoadSession: spawning '%s'", win.Exec)
+		wm.debugf("LoadSession: spawning '%s' for ws %d", win.Exec, win.workspace)
 		if err := wm.launch(win.Exec); err != nil {
 			wm.debugf("LoadSession: FAILED '%s': %v", win.Exec, err)
 			log.Printf("Failed to restore app '%s': %v", win.Exec, err)
 		}
 	}
-	wm.FocusIdx = session.FocusedIdx
-	wm.restoreFocusIdx = session.FocusedIdx
-	wm.restoreFocusApplied = false
+	if fIdx, ok := norm.FocusByWS[wm.ActiveWS]; ok {
+		wm.FocusIdx = fIdx
+	}
 }

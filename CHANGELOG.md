@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Per-workspace session save & restore (v2 `session.json`):** `SaveSession`
+  and `LoadSession` now persist all workspaces' windows, ribbon order,
+  per-window width ratios, per-workspace focus, and `active_workspace`, while
+  remaining backwards-compatible with legacy v1 session files. `ClearSession`
+  now closes windows across all workspaces. See
+  [`wiki/per_workspace_session_plan.md`](wiki/per_workspace_session_plan.md).
 - **Functional Core & Multi-Workspaces:** Extracted pure X11-free `Workspace`
   and `WindowPlacement` (`workspace.go`) with `applyPlacements` diffing,
   configurable workspaces (default 5, range 1–10), `Super+1..0` /

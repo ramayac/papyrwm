@@ -136,35 +136,38 @@ func (wm *PapyrWM) finishQuit(reason string) {
 	}
 }
 
-// ClearSession closes all managed windows, deletes the saved session file,
-// and resets to a blank slate. Does not exit PapyrWM.
+// ClearSession closes all managed windows across all workspaces, deletes the
+// saved session file, and resets to a blank slate. Does not exit PapyrWM.
 func (wm *PapyrWM) ClearSession() {
 	wm.activeWS()
-	wm.debugf("ClearSession: closing %d windows", len(wm.Windows))
+	allWins := wm.allWindows()
+	wm.debugf("ClearSession: closing %d windows across %d workspaces", len(allWins), len(wm.Workspaces))
 	log.Println("Clearing session — closing all windows...")
 
-	for _, winID := range wm.Windows {
+	for _, winID := range allWins {
 		wm.sendDeleteWindow(winID)
 	}
-	if wm.FullscreenWin != 0 {
-		if wm.X != nil {
-			wm.setFullscreen(wm.FullscreenWin, false)
-		} else {
-			wm.FullscreenWin = 0
+	for _, ws := range wm.Workspaces {
+		if ws.FullscreenWin != 0 {
+			if wm.X != nil && ws == wm.Workspace {
+				wm.setFullscreen(ws.FullscreenWin, false)
+			} else {
+				ws.FullscreenWin = 0
+			}
 		}
-	}
-	if len(wm.Windows) == 0 {
-		wm.FocusIdx = 0
-	}
-	// Prune stale ratio entries for windows no longer managed; live windows
-	// retain their ratios until they actually close (via removeWindow).
-	live := make(map[xproto.Window]bool, len(wm.Windows))
-	for _, w := range wm.Windows {
-		live[w] = true
-	}
-	for w := range wm.winWidthRatioIdx {
-		if !live[w] {
-			delete(wm.winWidthRatioIdx, w)
+		if len(ws.Windows) == 0 {
+			ws.FocusIdx = 0
+		}
+		// Prune stale ratio entries for windows no longer managed; live windows
+		// retain their ratios until they actually close (via removeWindow).
+		live := make(map[xproto.Window]bool, len(ws.Windows))
+		for _, w := range ws.Windows {
+			live[w] = true
+		}
+		for w := range ws.winWidthRatioIdx {
+			if !live[w] {
+				delete(ws.winWidthRatioIdx, w)
+			}
 		}
 	}
 
