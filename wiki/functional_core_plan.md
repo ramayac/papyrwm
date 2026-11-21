@@ -1,10 +1,10 @@
 ---
-status: planned
-description: "Architecture plan to refactor PapyrWM into a Functional Core, Imperative Shell ahead of 1.0 workspaces, paired with automated state-machine, E2E CLI, and visual testing."
+status: current
+description: "Functional Core, Imperative Shell architecture for PapyrWM workspaces, plus invariant-driven fuzzing, E2E CLI, and X11 regression tests (implemented)."
 created: 2026-11-20
 updated: 2026-11-20
-tags: [architecture, plan, workspaces, testing]
-references: ["source:internal/wm/main.go", "source:internal/wm/layout.go", "source:internal/wm/frame.go", "source:internal/wm/ipc.go", "source:papyrwm-ctl"]
+tags: [architecture, workspaces, testing, implemented]
+references: ["source:internal/wm/workspace.go", "source:internal/wm/workspace_ops.go", "source:internal/wm/workspace_test.go", "source:internal/wm/workspace_integration_test.go", "source:internal/wm/main.go", "source:internal/wm/layout.go", "source:internal/wm/frame.go", "source:internal/wm/ipc.go", "source:papyrwm-ctl"]
 ---
 # Functional Core & Automated Testing Plan
 

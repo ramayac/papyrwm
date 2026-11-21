@@ -47,19 +47,18 @@ type PapyrWM struct {
 	pressedFrame *Frame
 	Cfg          Config
 
-	// Ribbon & layout state.
-	Windows          []xproto.Window
-	FocusIdx         int
-	ScreenWidth      int
-	ScreenHeight     int
-	widthRatioIdx    int // default index into defaultWidthRatios (0=25%, 1=33%, 2=50%, 3=75%)
-	winWidthRatioIdx map[xproto.Window]int
+	// Active workspace (promoted fields: Windows, FocusIdx, FullscreenWin, ...)
+	// and full workspace list.
+	*Workspace
+	Workspaces   []*Workspace
+	ActiveWS     int
+	ScreenWidth  int
+	ScreenHeight int
 
-	// Frame & client tracking.
+	// Frame & client tracking (global across all workspaces).
 	Frames        map[xproto.Window]*Frame        // clientID -> Frame
 	frameToClient map[xproto.Window]xproto.Window // frameID -> clientID
 	suppressUnmap map[xproto.Window]int
-	FullscreenWin xproto.Window // window currently in fullscreen (0 if none)
 	stipplePixmap xproto.Pixmap // 8x8 checkerboard stipple (created once at startup)
 
 	// Lifecycle & process execution.
@@ -115,6 +114,7 @@ type wmAtoms struct {
 	netDesktopGeometryAtom   xproto.Atom
 	netCurrentDesktopAtom    xproto.Atom
 	netNumberOfDesktopsAtom  xproto.Atom
+	netWMDesktopAtom         xproto.Atom
 	animTickAtom             xproto.Atom
 	ipcCommandAtom           xproto.Atom
 }
@@ -139,12 +139,9 @@ func (wm *PapyrWM) debugf(format string, args ...interface{}) {
 	fmt.Fprintf(wm.debugFile, "%s  %s\n", now, msg)
 }
 
-// ensureWinWidthMap initializes the per-window width ratio map if nil.
-// Safe to call multiple times — only allocates once.
+// ensureWinWidthMap initializes the active workspace's per-window width ratio map.
 func (wm *PapyrWM) ensureWinWidthMap() {
-	if wm.winWidthRatioIdx == nil {
-		wm.winWidthRatioIdx = make(map[xproto.Window]int)
-	}
+	wm.activeWS().ensureWinWidthMap()
 }
 
 func Run(version, commit, buildTime string) {
@@ -264,6 +261,7 @@ func (wm *PapyrWM) initEWMH() {
 		"_NET_DESKTOP_GEOMETRY",
 		"_NET_CURRENT_DESKTOP",
 		"_NET_NUMBER_OF_DESKTOPS",
+		"_NET_WM_DESKTOP",
 	})
 	_ = ewmh.WmNameSet(X, X.RootWin(), "PapyrWM")
 	if check, err := xwindow.Generate(X); err == nil {
@@ -272,12 +270,8 @@ func (wm *PapyrWM) initEWMH() {
 		_ = ewmh.SupportingWmCheckSet(X, check.Id, check.Id)
 		_ = ewmh.WmNameSet(X, check.Id, "PapyrWM")
 	}
-	_ = xproto.ChangeProperty(X.Conn(), xproto.PropModeReplace, X.RootWin(),
-		wm.netNumberOfDesktopsAtom, xproto.AtomCardinal, 32, 1,
-		[]byte{1, 0, 0, 0})
-	_ = xproto.ChangeProperty(X.Conn(), xproto.PropModeReplace, X.RootWin(),
-		wm.netCurrentDesktopAtom, xproto.AtomCardinal, 32, 1,
-		[]byte{0, 0, 0, 0})
+	wm.setNumberOfDesktopsHint()
+	wm.setCurrentDesktopHint()
 }
 
 func (wm *PapyrWM) connectRootEvents() {
@@ -497,10 +491,8 @@ func (wm *PapyrWM) isTransient(winID xproto.Window) bool {
 }
 
 func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
-	for _, w := range wm.Windows {
-		if w == winID {
-			return
-		}
+	if _, existingWS := wm.findWorkspaceOf(winID); existingWS != nil {
+		return
 	}
 	wm.debugf("ManageWindow: window=0x%x", winID)
 	attrs, attrsErr := xproto.GetWindowAttributes(wm.X.Conn(), winID).Reply()
@@ -587,6 +579,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
 			wm.wmStateAtom, wm.wmStateAtom, 32, 2, stateData)
 	}
+	wm.setWindowDesktop(winID, wm.ActiveWS)
 
 	xevent.UnmapNotifyFun(func(X *xgbutil.XUtil, ev xevent.UnmapNotifyEvent) {
 		wm.handleUnmapNotify(ev)
@@ -639,10 +632,10 @@ func (wm *PapyrWM) handleDestroyNotify(ev xevent.DestroyNotifyEvent) {
 }
 
 // unmanage forgets a client: clears fullscreen, destroys its frame and
-// removes it from the ribbon.
+// removes it from whichever workspace owns it.
 func (wm *PapyrWM) unmanage(win xproto.Window) {
-	if win == wm.FullscreenWin {
-		wm.FullscreenWin = 0
+	if _, ws := wm.findWorkspaceOf(win); ws != nil && win == ws.FullscreenWin {
+		ws.FullscreenWin = 0
 	}
 	if f, ok := wm.Frames[win]; ok {
 		wm.destroyFrame(f)
@@ -747,61 +740,66 @@ func (wm *PapyrWM) runAutostart() {
 // ---------------------------------------------------------------------------
 
 func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
-	if wm.winWidthRatioIdx != nil {
-		delete(wm.winWidthRatioIdx, id)
-	}
 	if wm.restoreOrderByWin != nil {
 		delete(wm.restoreOrderByWin, id)
 	}
 	if wm.suppressUnmap != nil {
 		delete(wm.suppressUnmap, id)
 	}
-	// Note: Frame destruction is handled by the DestroyNotify/UnmapNotify
-	// event handlers, not here — avoid double-destroy.
-	for i, w := range wm.Windows {
-		if w == id {
-			wm.debugf("removeWindow: 0x%x at index=%d (of %d)", id, i, len(wm.Windows))
-			wm.Windows = append(wm.Windows[:i], wm.Windows[i+1:]...)
-			if i < wm.FocusIdx {
-				wm.FocusIdx--
-			} else if wm.FocusIdx >= len(wm.Windows) && wm.FocusIdx > 0 {
-				wm.FocusIdx--
-			}
-			// During graceful shutdown, skip animation to avoid
-			// unnecessary X traffic while windows are closing; exit immediately
-			// once the last window is gone instead of waiting for the 2s timer.
-			if wm.quitting {
-				if len(wm.Windows) == 0 {
-					if wm.quitTimer != nil {
-						wm.quitTimer.Stop()
-						wm.quitTimer = nil
-					}
-					wm.finishQuit("all windows closed")
-				}
-			} else if len(wm.Windows) > 0 {
-				wm.animateTo(wm.FocusIdx)
-			} else {
-				wm.Relayout()
-			}
-			return true
+	wsIdx, ws := wm.findWorkspaceOf(id)
+	if ws == nil {
+		if wm.activeWS().winWidthRatioIdx != nil {
+			delete(wm.activeWS().winWidthRatioIdx, id)
 		}
+		return false
 	}
-	return false
+	wm.debugf("removeWindow: 0x%x on ws=%d (of %d windows)", id, wsIdx, len(ws.Windows))
+	ws.Remove(id)
+
+	if wm.quitting {
+		if len(wm.allWindows()) == 0 {
+			if wm.quitTimer != nil {
+				wm.quitTimer.Stop()
+				wm.quitTimer = nil
+			}
+			wm.finishQuit("all windows closed")
+		}
+		return true
+	}
+	if wsIdx == wm.ActiveWS {
+		if len(ws.Windows) > 0 {
+			wm.animateTo(ws.FocusIdx)
+		} else {
+			wm.Relayout()
+		}
+	} else {
+		wm.applyState()
+	}
+	return true
 }
 
 // newWM constructs a PapyrWM instance with default values and standard OS executor.
 func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
+	wsCount := cfg.Workspaces
+	if wsCount < minWorkspaceCount || wsCount > maxWorkspaceCount {
+		wsCount = defaultWorkspaceCount
+	}
+	workspaces := make([]*Workspace, wsCount)
+	for i := range workspaces {
+		workspaces[i] = newWorkspace()
+	}
 	wm := &PapyrWM{
-		X:                X,
-		Cfg:              cfg,
-		Exec:             OSExecutor{},
-		ScreenWidth:      sw,
-		ScreenHeight:     sh,
-		widthRatioIdx:    defaultWidthRatioIdx, // start at 50%
-		winWidthRatioIdx: make(map[xproto.Window]int),
-		suppressUnmap:    make(map[xproto.Window]int),
-		Frames:           make(map[xproto.Window]*Frame),
-		frameToClient:    make(map[xproto.Window]xproto.Window),
+		X:             X,
+		Cfg:           cfg,
+		Exec:          OSExecutor{},
+		Workspace:     workspaces[0],
+		Workspaces:    workspaces,
+		ActiveWS:      0,
+		ScreenWidth:   sw,
+		ScreenHeight:  sh,
+		suppressUnmap: make(map[xproto.Window]int),
+		Frames:        make(map[xproto.Window]*Frame),
+		frameToClient: make(map[xproto.Window]xproto.Window),
 		wmRestoreState: wmRestoreState{
 			restoreOrderByWin: make(map[xproto.Window]int),
 			restoreFocusIdx:   -1,
@@ -847,6 +845,7 @@ func (wm *PapyrWM) internAtoms() {
 		{"_NET_DESKTOP_GEOMETRY", &wm.netDesktopGeometryAtom},
 		{"_NET_CURRENT_DESKTOP", &wm.netCurrentDesktopAtom},
 		{"_NET_NUMBER_OF_DESKTOPS", &wm.netNumberOfDesktopsAtom},
+		{"_NET_WM_DESKTOP", &wm.netWMDesktopAtom},
 		{"PAPYRWM_ANIM_TICK", &wm.animTickAtom},
 		{"PAPYRWM_IPC_COMMAND", &wm.ipcCommandAtom},
 	}

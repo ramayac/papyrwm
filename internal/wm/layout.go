@@ -27,75 +27,54 @@ func (wm *PapyrWM) widthRatios() []float64 {
 	return defaultWidthRatios
 }
 
+func (wm *PapyrWM) layoutParams() LayoutParams {
+	return LayoutParams{
+		ScreenWidth:  wm.ScreenWidth,
+		ScreenHeight: wm.ScreenHeight,
+		Gap:          wm.Cfg.Gap,
+		BorderWidth:  wm.Cfg.BorderWidth,
+		WidthRatios:  wm.widthRatios(),
+		Theme:        wm.decorationTheme(),
+		Framed: func(w xproto.Window) bool {
+			return wm.Frames[w] != nil
+		},
+		Minimized: func(w xproto.Window) bool {
+			f := wm.Frames[w]
+			return f != nil && f.Minimized
+		},
+	}
+}
+
 // windowRatioIdx returns the width ratio index for the window at idx, falling back to
 // the global default ratio index if unmapped or out of range.
 func (wm *PapyrWM) windowRatioIdx(idx int) int {
-	if idx < 0 || idx >= len(wm.Windows) {
-		return wm.widthRatioIdx
-	}
-	winID := wm.Windows[idx]
-	if wm.winWidthRatioIdx != nil {
-		if ratioIdx, ok := wm.winWidthRatioIdx[winID]; ok {
-			return ratioIdx
-		}
-	}
-	return wm.widthRatioIdx
+	return wm.activeWS().RatioIdx(idx)
 }
 
 // windowWidth returns the calculated pixel width for the window at the given ribbon index.
 func (wm *PapyrWM) windowWidth(idx int) int {
-	if f := wm.frameForIndex(idx); f != nil && f.Minimized {
-		t := wm.decorationTheme()
-		return t.minWidth() - t.Extents.Left - t.Extents.Right
-	}
-	ratios := wm.widthRatios()
-	ratioIdx := wm.windowRatioIdx(idx) % len(ratios)
-	return max(1, min(maxFrameSize-16, int(float64(wm.ScreenWidth)*ratios[ratioIdx])-(wm.Cfg.Gap*2)))
+	return wm.activeWS().WindowWidth(idx, wm.layoutParams())
 }
 
 // windowStripWidth returns the total on-screen width occupied by the window strip at idx,
 // including gaps and borders on both sides.
 func (wm *PapyrWM) windowStripWidth(idx int) int {
-	return wm.windowOuterWidth(idx) + wm.Cfg.Gap
+	return wm.activeWS().WindowStripWidth(idx, wm.layoutParams())
 }
 
 func (wm *PapyrWM) windowOuterWidth(idx int) int {
-	w := wm.windowWidth(idx)
-	if wm.frameForIndex(idx) != nil {
-		outer, _ := wm.decorationTheme().outerSize(w, 1)
-		return outer
-	}
-	return w + (wm.Cfg.BorderWidth * 2)
+	return wm.activeWS().WindowOuterWidth(idx, wm.layoutParams())
 }
 
 // ribbonX returns the cumulative X coordinate along the 1D ribbon prior to window idx.
 func (wm *PapyrWM) ribbonX(idx int) int {
-	x := 0
-	for i := 0; i < idx && i < len(wm.Windows); i++ {
-		x += wm.windowStripWidth(i)
-	}
-	return x
+	return wm.activeWS().RibbonX(idx, wm.layoutParams())
 }
 
 // CycleWidth advances through the preset width ratios for the focused window
 // and animates the camera to keep the focused window centered.
 func (wm *PapyrWM) CycleWidth() {
-	if wm.winWidthRatioIdx == nil {
-		wm.winWidthRatioIdx = make(map[xproto.Window]int)
-	}
-
-	ratios := wm.widthRatios()
-
-	if len(wm.Windows) > 0 && wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) {
-		focusedWin := wm.Windows[wm.FocusIdx]
-		currentIdx := wm.windowRatioIdx(wm.FocusIdx)
-		nextIdx := (currentIdx + 1) % len(ratios)
-		wm.winWidthRatioIdx[focusedWin] = nextIdx
-		wm.widthRatioIdx = nextIdx
-	} else {
-		wm.widthRatioIdx = (wm.widthRatioIdx + 1) % len(ratios)
-	}
-
+	wm.activeWS().CycleWidth(wm.widthRatios())
 	wm.animateTo(wm.FocusIdx)
 }
 
@@ -111,7 +90,7 @@ func (wm *PapyrWM) currentWidthRatio() float64 {
 // ---------------------------------------------------------------------------
 
 func (wm *PapyrWM) cameraTarget(idx int) int {
-	return wm.Cfg.Gap + wm.ribbonX(idx) - (wm.ScreenWidth/2 - wm.windowOuterWidth(idx)/2)
+	return wm.activeWS().CameraTarget(idx, wm.layoutParams())
 }
 
 // cameraX returns the pixel offset of the "camera" such that the focused
@@ -229,78 +208,75 @@ func (wm *PapyrWM) Relayout() {
 }
 
 func (wm *PapyrWM) applyGeometry(redraw bool) {
-	if len(wm.Windows) == 0 {
+	ws := wm.activeWS()
+	if len(ws.Windows) == 0 {
 		return
 	}
+	placements := ws.ComputeLayout(wm.layoutParams(), wm.cameraX())
+	wm.applyPlacements(placements, redraw)
+}
 
-	// Snapshot the camera position once so every window in the frame uses
-	// the same coordinate system (avoids O(N²) ribbonX + mid-frame tearing).
-	cam := wm.cameraX()
-	screenY := wm.windowScreenY()
+// applyPlacements diffs desired WindowPlacements against cached Frame state
+// and applies the minimal X11 updates required.
+func (wm *PapyrWM) applyPlacements(placements []WindowPlacement, redraw bool) {
 	pal := wm.decorationTheme().Palette
-	rx := 0
+	for _, pl := range placements {
+		frame, hasFrame := wm.Frames[pl.Client]
 
-	for i, clientID := range wm.Windows {
-		outerW := wm.windowOuterWidth(i)
-		screenX := wm.Cfg.Gap + rx - cam
-		rx += outerW + wm.Cfg.Gap
-
-		// Fullscreen window: fill entire screen with no frame/gap/border.
-		if clientID == wm.FullscreenWin {
-			if f, ok := wm.Frames[clientID]; ok {
-				wm.resizeFrameFullscreen(f, wm.ScreenWidth, wm.ScreenHeight)
-				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), f.FrameID,
+		if pl.Fullscreen {
+			if hasFrame {
+				wm.setFrameMapped(frame, true)
+				wm.resizeFrameFullscreen(frame, pl.W, pl.H)
+				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
 					xproto.CwBackPixel, []uint32{pal.Background})
 			} else {
-				win := xwindow.New(wm.X, clientID)
-				win.MoveResize(0, 0, wm.ScreenWidth, wm.ScreenHeight)
-				_ = xproto.ConfigureWindow(wm.X.Conn(), clientID,
+				win := xwindow.New(wm.X, pl.Client)
+				win.MoveResize(0, 0, pl.W, pl.H)
+				_ = xproto.ConfigureWindow(wm.X.Conn(), pl.Client,
 					xproto.ConfigWindowBorderWidth, []uint32{0})
 			}
 			continue
 		}
 
-		winW := wm.windowWidth(i)
-		clientH := wm.windowClientHeight(i)
-
-		frame, hasFrame := wm.Frames[clientID]
 		if hasFrame {
-			frameW, frameH := wm.decorationTheme().outerSize(winW, clientH)
-			wm.resizeFrame(frame, screenX, screenY, frameW, frameH)
-
-			if redraw {
-				active := i == wm.FocusIdx
-				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
-					xproto.CwBackPixel, []uint32{wm.frameBackground(active)})
-				wm.redrawFrame(frame, active, frameW, frameH)
+			wm.setFrameMapped(frame, pl.Mapped)
+			if !pl.Mapped {
+				continue
 			}
-
-			wm.setClientMapped(frame, !frame.Minimized)
+			wm.resizeFrame(frame, pl.X, pl.Y, pl.W, pl.H)
+			if redraw {
+				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), frame.FrameID,
+					xproto.CwBackPixel, []uint32{wm.frameBackground(pl.Active)})
+				wm.redrawFrame(frame, pl.Active, pl.W, pl.H)
+			}
+			wm.setClientMapped(frame, !pl.Minimized)
 		} else {
-			// Fallback (no frame) — use classic X11 border.
+			if !pl.Mapped {
+				continue
+			}
 			bw := wm.Cfg.BorderWidth
-			win := xwindow.New(wm.X, clientID)
-			win.MoveResize(screenX, screenY, winW, clientH)
-			_ = xproto.ConfigureWindow(wm.X.Conn(), clientID,
+			win := xwindow.New(wm.X, pl.Client)
+			win.MoveResize(pl.X, pl.Y, pl.ClientW, pl.ClientH)
+			_ = xproto.ConfigureWindow(wm.X.Conn(), pl.Client,
 				xproto.ConfigWindowBorderWidth, []uint32{uint32(bw)})
 			borderCol := pal.BorderInactive
-			if i == wm.FocusIdx {
+			if pl.Active {
 				borderCol = pal.BorderActive
 			}
-			_ = xproto.ChangeWindowAttributes(wm.X.Conn(), clientID,
+			_ = xproto.ChangeWindowAttributes(wm.X.Conn(), pl.Client,
 				xproto.CwBorderPixel, []uint32{borderCol})
 		}
 	}
-
 }
 
 func (wm *PapyrWM) applyState() {
-	_ = ewmh.ClientListSet(wm.X, wm.Windows)
-	if wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) {
-		_ = ewmh.ActiveWindowSet(wm.X, wm.Windows[wm.FocusIdx])
-		if wm.lastFocusedWindow != wm.Windows[wm.FocusIdx] {
-			wm.focusWindow(wm.Windows[wm.FocusIdx])
-			wm.lastFocusedWindow = wm.Windows[wm.FocusIdx]
+	_ = ewmh.ClientListSet(wm.X, wm.allWindows())
+	ws := wm.activeWS()
+	if ws.FocusIdx >= 0 && ws.FocusIdx < len(ws.Windows) {
+		_ = ewmh.ActiveWindowSet(wm.X, ws.Windows[ws.FocusIdx])
+		if wm.lastFocusedWindow != ws.Windows[ws.FocusIdx] {
+			wm.focusWindow(ws.Windows[ws.FocusIdx])
+			wm.lastFocusedWindow = ws.Windows[ws.FocusIdx]
 		}
 	} else {
 		_ = ewmh.ActiveWindowSet(wm.X, 0)

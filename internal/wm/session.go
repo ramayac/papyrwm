@@ -39,6 +39,7 @@ type SessionState struct {
 
 // SaveSession writes the current workspace state to session.json.
 func (wm *PapyrWM) SaveSession() error {
+	wm.activeWS()
 	wm.debugf("SaveSession: %d windows, focusIdx=%d", len(wm.Windows), wm.FocusIdx)
 	session := SessionState{
 		FocusedIdx: wm.FocusIdx,
@@ -108,6 +109,7 @@ func resolveExec(X *xgbutil.XUtil, winID xproto.Window, class string) string {
 
 // LoadSession reads session.json and re-launches saved applications.
 func (wm *PapyrWM) LoadSession() {
+	wm.activeWS()
 	data, err := os.ReadFile(filepath.Join(configDir(), "session.json"))
 	if err != nil {
 		wm.debugf("LoadSession: no saved session found — starting fresh")
