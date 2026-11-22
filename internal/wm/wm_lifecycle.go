@@ -18,6 +18,14 @@ import (
 // CloseFocusedWindow sends a WM_DELETE_WINDOW request to the currently
 // focused window, asking it to close gracefully.
 func (wm *PapyrWM) CloseFocusedWindow() {
+	if wm.focusedDialog != 0 {
+		if dlg, ok := wm.dialogs[wm.focusedDialog]; ok && dlg.Workspace == wm.ActiveWS && dlg.Mapped {
+			wm.debugf("CloseFocusedWindow: closing focused dialog=0x%x", dlg.WinID)
+			wm.sendDeleteWindow(dlg.WinID)
+			return
+		}
+		wm.focusedDialog = 0
+	}
 	if wm.FocusIdx < 0 || wm.FocusIdx >= len(wm.Windows) {
 		wm.debugf("CloseFocusedWindow: no window focused (idx=%d, total=%d)", wm.FocusIdx, len(wm.Windows))
 		return

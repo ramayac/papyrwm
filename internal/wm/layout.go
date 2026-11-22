@@ -292,6 +292,7 @@ func (wm *PapyrWM) applyState() {
 	if ws.FocusIdx >= 0 && ws.FocusIdx < len(ws.Windows) {
 		_ = ewmh.ActiveWindowSet(wm.X, ws.Windows[ws.FocusIdx])
 		if wm.lastFocusedWindow != ws.Windows[ws.FocusIdx] {
+			wm.focusedDialog = 0
 			wm.focusWindow(ws.Windows[ws.FocusIdx])
 			wm.lastFocusedWindow = ws.Windows[ws.FocusIdx]
 		}

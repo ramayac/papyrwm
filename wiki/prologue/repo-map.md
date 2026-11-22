@@ -21,6 +21,7 @@ WM with retro (Windows 3.11 / Window Maker) frames.
 | `internal/wm/main.go` | Core `PapyrWM` state, event-loop dispatch, window management |
 | `internal/wm/workspace.go`, `workspace_ops.go` | Pure X11-free `Workspace` ribbon core, placement math, multi-workspace ops |
 | `internal/wm/layout.go` | Camera math, `ApplyPlacements` diffing, `Relayout()`, EWMH hints |
+| `internal/wm/floating.go` | Pure 3-pass floating/transient classifier, dialog centering, workspace-following dialogs |
 | `internal/wm/frame.go` | Reparenting frames, control events, `_NET_FRAME_EXTENTS` |
 | `internal/wm/theme.go`, `theme_draw.go`, `title.go` | Theme resolution, per-style layout, native rendering, titles |
 | `internal/wm/text.go` | Font config/resolution, core vs TrueType backends, rasterization, ZPixmap encoding, `PutImage` upload, font lifecycle |
@@ -43,7 +44,10 @@ WM with retro (Windows 3.11 / Window Maker) frames.
 ## Build and Run Path
 
 ```bash
-make check                 # verify, vet, CGO=0 build, race unit tests, wiki lint
+make ci-local              # full local CI parity (check + lint-local + fuzz + Xvfb race + matrix + build)
+make install-hooks         # install .githooks/pre-push -> make ci-local
+make check                 # fast inner-loop: verify, gofmt, vet, CGO=0 build, race unit tests, wiki lint
+make lint-local            # local golangci-lint v2 + sh -n + govulncheck
 make build                 # bin/papyrwm
 make test                  # unit tests (no X server)
 make test-integration      # Xvfb integration tests

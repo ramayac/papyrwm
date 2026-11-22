@@ -56,8 +56,10 @@ type PapyrWM struct {
 	ScreenHeight int
 
 	// Frame & client tracking (global across all workspaces).
-	Frames           map[xproto.Window]*Frame        // clientID -> Frame
-	frameToClient    map[xproto.Window]xproto.Window // frameID -> clientID
+	Frames           map[xproto.Window]*Frame          // clientID -> Frame
+	frameToClient    map[xproto.Window]xproto.Window   // frameID -> clientID
+	dialogs          map[xproto.Window]*floatingDialog // dialogID -> workspace-following floating dialog
+	focusedDialog    xproto.Window                     // currently focused floating dialog (0 if none)
 	suppressUnmap    map[xproto.Window]int
 	stipplePixmap    xproto.Pixmap // 8x8 checkerboard stipple (created once at startup)
 	pixelFormatCache map[pixelFormatKey]pixelFormat
@@ -101,23 +103,38 @@ type wmAnimState struct {
 }
 
 type wmAtoms struct {
-	wmProtocolsAtom          xproto.Atom
-	wmDeleteWindowAtom       xproto.Atom
-	wmTakeFocusAtom          xproto.Atom
-	wmStateAtom              xproto.Atom
-	netWMStateAtom           xproto.Atom
-	netWMStateFullscreenAtom xproto.Atom
-	netFrameExtentsAtom      xproto.Atom
-	netWMNameAtom            xproto.Atom
-	utf8StringAtom           xproto.Atom
-	netDesktopViewportAtom   xproto.Atom
-	netWorkareaAtom          xproto.Atom
-	netDesktopGeometryAtom   xproto.Atom
-	netCurrentDesktopAtom    xproto.Atom
-	netNumberOfDesktopsAtom  xproto.Atom
-	netWMDesktopAtom         xproto.Atom
-	animTickAtom             xproto.Atom
-	ipcCommandAtom           xproto.Atom
+	wmProtocolsAtom                 xproto.Atom
+	wmDeleteWindowAtom              xproto.Atom
+	wmTakeFocusAtom                 xproto.Atom
+	wmStateAtom                     xproto.Atom
+	wmClientLeaderAtom              xproto.Atom
+	netWMStateAtom                  xproto.Atom
+	netWMStateFullscreenAtom        xproto.Atom
+	netWMWindowTypeAtom             xproto.Atom
+	netWMWindowTypeDesktopAtom      xproto.Atom
+	netWMWindowTypeDockAtom         xproto.Atom
+	netWMWindowTypeToolbarAtom      xproto.Atom
+	netWMWindowTypeMenuAtom         xproto.Atom
+	netWMWindowTypeUtilityAtom      xproto.Atom
+	netWMWindowTypeSplashAtom       xproto.Atom
+	netWMWindowTypeDialogAtom       xproto.Atom
+	netWMWindowTypeDropdownMenuAtom xproto.Atom
+	netWMWindowTypePopupMenuAtom    xproto.Atom
+	netWMWindowTypeTooltipAtom      xproto.Atom
+	netWMWindowTypeNotificationAtom xproto.Atom
+	netWMWindowTypeComboAtom        xproto.Atom
+	netWMWindowTypeDNDAtom          xproto.Atom
+	netFrameExtentsAtom             xproto.Atom
+	netWMNameAtom                   xproto.Atom
+	utf8StringAtom                  xproto.Atom
+	netDesktopViewportAtom          xproto.Atom
+	netWorkareaAtom                 xproto.Atom
+	netDesktopGeometryAtom          xproto.Atom
+	netCurrentDesktopAtom           xproto.Atom
+	netNumberOfDesktopsAtom         xproto.Atom
+	netWMDesktopAtom                xproto.Atom
+	animTickAtom                    xproto.Atom
+	ipcCommandAtom                  xproto.Atom
 }
 
 type wmIPCState struct {
@@ -492,33 +509,39 @@ func (wm *PapyrWM) focusAndAnimate(idx int) {
 // Window lifecycle helpers
 // ---------------------------------------------------------------------------
 
-// isTransient returns true if the window has a WM_TRANSIENT_FOR property
-// set, indicating it is a dialog or popup window that should float.
-func (wm *PapyrWM) isTransient(winID xproto.Window) bool {
-	if wm.X == nil {
-		return false
-	}
-	prop, err := icccm.WmTransientForGet(wm.X, winID)
-	return err == nil && prop != 0
-}
-
 func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	if _, existingWS := wm.findWorkspaceOf(winID); existingWS != nil {
+		return
+	}
+	if _, isFrame := wm.frameToClient[winID]; isFrame {
+		return
+	}
+	if wm.picker != nil && winID == wm.picker.window {
 		return
 	}
 	wm.debugf("ManageWindow: window=0x%x", winID)
 	attrs, attrsErr := xproto.GetWindowAttributes(wm.X.Conn(), winID).Reply()
 	if attrsErr != nil {
 		wm.debugf("manageWindow: GetWindowAttributes failed for 0x%x: %v", winID, attrsErr)
-	} else if attrs.OverrideRedirect {
-		wm.debugf("manageWindow: 0x%x IS override-redirect (class=%d)", winID, attrs.Class)
-		xwindow.New(wm.X, winID).Map()
-		wm.raiseThemePicker()
-		return
 	}
-	if wm.isTransient(winID) {
+	kind, parent, winW, winH := wm.inspectWindowKind(winID, attrs)
+	switch kind {
+	case windowPassthrough:
+		wm.debugf("manageWindow: 0x%x passthrough (OR=%v)", winID, attrs != nil && attrs.OverrideRedirect)
+		if attrs == nil || attrs.Class != xproto.WindowClassInputOnly {
+			xwindow.New(wm.X, winID).Map()
+			wm.raiseThemePicker()
+		}
+		return
+	case windowPopup:
+		// Map menus/tooltips/notifications verbatim with NO SetInputFocus and
+		// NO raise so Chromium/Electron/GTK parents never dismiss on FocusOut.
+		wm.debugf("manageWindow: 0x%x popup menu/tooltip (no focus steal)", winID)
 		xwindow.New(wm.X, winID).Map()
-		wm.raiseThemePicker()
+		return
+	case windowDialog:
+		wm.debugf("manageWindow: 0x%x floating dialog (parent=0x%x size=%dx%d)", winID, parent, winW, winH)
+		wm.manageDialog(winID, parent, winW, winH, attrs, focus)
 		return
 	}
 
@@ -693,7 +716,7 @@ func (wm *PapyrWM) adoptExistingWindows() {
 		if err != nil {
 			continue
 		}
-		if attrs.OverrideRedirect || attrs.MapState != xproto.MapStateViewable {
+		if attrs.OverrideRedirect || attrs.Class == xproto.WindowClassInputOnly || attrs.MapState != xproto.MapStateViewable {
 			continue
 		}
 		wm.manageWindow(child, false)
@@ -784,6 +807,11 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 	if wm.suppressUnmap != nil {
 		delete(wm.suppressUnmap, id)
 	}
+	for _, dlg := range wm.dialogs {
+		if dlg.PrevFocus == id {
+			dlg.PrevFocus = 0
+		}
+	}
 	wsIdx, ws := wm.findWorkspaceOf(id)
 	if ws == nil {
 		if wm.activeWS().winWidthRatioIdx != nil {
@@ -838,6 +866,7 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 		suppressUnmap: make(map[xproto.Window]int),
 		Frames:        make(map[xproto.Window]*Frame),
 		frameToClient: make(map[xproto.Window]xproto.Window),
+		dialogs:       make(map[xproto.Window]*floatingDialog),
 		wmRestoreState: wmRestoreState{
 			restoreOrderByWin:       make(map[xproto.Window]int),
 			restoreFocusByWS:        make(map[int]int),
@@ -874,8 +903,23 @@ func (wm *PapyrWM) internAtoms() {
 		{"WM_DELETE_WINDOW", &wm.wmDeleteWindowAtom},
 		{"WM_TAKE_FOCUS", &wm.wmTakeFocusAtom},
 		{"WM_STATE", &wm.wmStateAtom},
+		{"WM_CLIENT_LEADER", &wm.wmClientLeaderAtom},
 		{"_NET_WM_STATE", &wm.netWMStateAtom},
 		{"_NET_WM_STATE_FULLSCREEN", &wm.netWMStateFullscreenAtom},
+		{"_NET_WM_WINDOW_TYPE", &wm.netWMWindowTypeAtom},
+		{"_NET_WM_WINDOW_TYPE_DESKTOP", &wm.netWMWindowTypeDesktopAtom},
+		{"_NET_WM_WINDOW_TYPE_DOCK", &wm.netWMWindowTypeDockAtom},
+		{"_NET_WM_WINDOW_TYPE_TOOLBAR", &wm.netWMWindowTypeToolbarAtom},
+		{"_NET_WM_WINDOW_TYPE_MENU", &wm.netWMWindowTypeMenuAtom},
+		{"_NET_WM_WINDOW_TYPE_UTILITY", &wm.netWMWindowTypeUtilityAtom},
+		{"_NET_WM_WINDOW_TYPE_SPLASH", &wm.netWMWindowTypeSplashAtom},
+		{"_NET_WM_WINDOW_TYPE_DIALOG", &wm.netWMWindowTypeDialogAtom},
+		{"_NET_WM_WINDOW_TYPE_DROPDOWN_MENU", &wm.netWMWindowTypeDropdownMenuAtom},
+		{"_NET_WM_WINDOW_TYPE_POPUP_MENU", &wm.netWMWindowTypePopupMenuAtom},
+		{"_NET_WM_WINDOW_TYPE_TOOLTIP", &wm.netWMWindowTypeTooltipAtom},
+		{"_NET_WM_WINDOW_TYPE_NOTIFICATION", &wm.netWMWindowTypeNotificationAtom},
+		{"_NET_WM_WINDOW_TYPE_COMBO", &wm.netWMWindowTypeComboAtom},
+		{"_NET_WM_WINDOW_TYPE_DND", &wm.netWMWindowTypeDNDAtom},
 		{"_NET_FRAME_EXTENTS", &wm.netFrameExtentsAtom},
 		{"_NET_WM_NAME", &wm.netWMNameAtom},
 		{"UTF8_STRING", &wm.utf8StringAtom},

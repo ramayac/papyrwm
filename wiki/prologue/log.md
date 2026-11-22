@@ -7,6 +7,45 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-22] feature | implement 3-pass transient/dialog classifier and tile-inspired roadmap
+
+- Implemented three-pass floating/transient window classification and
+  workspace-following dialogs in `internal/wm/floating.go` (pipelined
+  `GetGeometry`, `WM_TRANSIENT_FOR`, `_NET_WM_WINDOW_TYPE`, `WM_NORMAL_HINTS`,
+  `WM_CLIENT_LEADER` inspection; pure `classifyWindow` and `centerDialogRect`;
+  no-focus-steal popups/menus; workspace/fullscreen/move-to-workspace dialog
+  tracking and focus restoration on close; unit + Xvfb race integration +
+  4-phase screenshot matrix tests).
+- Added local CI parity harness (`make ci-local`, `make lint-local`,
+  `make fuzz-smoke`, `make install-hooks`, `.githooks/pre-push`) and PR
+  `concurrency` cancellation in `.github/workflows/ci.yml` so `golangci-lint`
+  v2, `govulncheck`, fuzz smoke, Xvfb `-race`, and screenshot matrix run locally
+  before every push.
+- Expanded [tile-ideas.md](../tile-ideas.md) with a source-backed inspection of
+  `isene/tile`'s compositing (external `picom`, X RENDER glyphs only) and
+  multi-monitor (RandR 1.5 `RRGetMonitors`, Xinerama fallback, hotplug,
+  workspace-to-output pinning) designs and usability takeaways for PapyrWM.
+- Added [tile_inspired_roadmap.md](../tile_inspired_roadmap.md) planning
+  Phases T1–T5 for the remaining transferable features (EWMH pager & smart
+  cycling, cold overlays, `exec-here`/rules/stash, soft recovery/compositor
+  polish, and optional RandR 1.5 multi-monitor).
+- Updated [repo-map.md](repo-map.md) and [index.md](../index.md).
+
+## [2026-11-22] audit | inspect isene/tile and file transferable ideas for PapyrWM
+
+- Inspected `isene/tile` (`8089393aaaebc783c752920d1e0fe64746d188ba`, `v0.1.91`)
+  across `tile.asm`, `strip.asm`, `PLAN.md`, `CLAUDE.md`, `tilerc.example`,
+  `ws0`, `gen_strip_glyphs.py`, and `test/run.sh`, comparing against PapyrWM
+  `66bc163511756183e920b6b043cd289c00b3f4d3`.
+- Added [tile-ideas.md](../tile-ideas.md) cataloging prioritized transferable
+  concepts (three-pass transient/dialog/menu handling, smart workspace cycling
+  and back-and-forth, cold-until-opened HyperList overview & searchable key
+  reference, EWMH pager ClientMessages & map-before-unmap switch, `exec-here`
+  CWD spawning, declarative `WM_CLASS` rules/stash, in-place restart/soft
+  recovery, and workspace-indicator visual cadence) plus out-of-scope items.
+- Listed [tile-ideas.md](../tile-ideas.md) in [index.md](../index.md); docs-only
+  branch, no runtime code changed.
+
 ## [2026-11-21] audit | fix logic, performance, and test/CI gaps across codebase
 
 - Fixed workspace-aware `_NET_WM_STATE_FULLSCREEN` handling (`wm_fullscreen.go`)
