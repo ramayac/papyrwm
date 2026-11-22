@@ -1,6 +1,8 @@
 package wm
 
 import (
+	"slices"
+
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil/ewmh"
 	"github.com/jezek/xgbutil/icccm"
@@ -274,31 +276,52 @@ func (wm *PapyrWM) applyPlacements(placements []WindowPlacement, redraw bool) {
 			bw := wm.Cfg.BorderWidth
 			win := xwindow.New(wm.X, pl.Client)
 			win.MoveResize(pl.X, pl.Y, pl.ClientW, pl.ClientH)
-			_ = xproto.ConfigureWindow(wm.X.Conn(), pl.Client,
-				xproto.ConfigWindowBorderWidth, []uint32{uint32(bw)})
-			borderCol := pal.BorderInactive
-			if pl.Active {
-				borderCol = pal.BorderActive
+			if redraw {
+				_ = xproto.ConfigureWindow(wm.X.Conn(), pl.Client,
+					xproto.ConfigWindowBorderWidth, []uint32{uint32(bw)})
+				borderCol := pal.BorderInactive
+				if pl.Active {
+					borderCol = pal.BorderActive
+				}
+				_ = xproto.ChangeWindowAttributes(wm.X.Conn(), pl.Client,
+					xproto.CwBorderPixel, []uint32{borderCol})
 			}
-			_ = xproto.ChangeWindowAttributes(wm.X.Conn(), pl.Client,
-				xproto.CwBorderPixel, []uint32{borderCol})
 		}
 	}
 }
 
 func (wm *PapyrWM) applyState() {
-	_ = ewmh.ClientListSet(wm.X, wm.allWindows())
+	all := wm.allWindows()
+	if !slices.Equal(wm.lastClientList, all) {
+		_ = ewmh.ClientListSet(wm.X, all)
+		wm.lastClientList = all
+	}
 	ws := wm.activeWS()
+	var activeHint xproto.Window
 	if ws.FocusIdx >= 0 && ws.FocusIdx < len(ws.Windows) {
-		_ = ewmh.ActiveWindowSet(wm.X, ws.Windows[ws.FocusIdx])
-		if wm.lastFocusedWindow != ws.Windows[ws.FocusIdx] {
+		activeHint = ws.Windows[ws.FocusIdx]
+		if wm.lastFocusedWindow != activeHint {
 			wm.focusedDialog = 0
-			wm.focusWindow(ws.Windows[ws.FocusIdx])
-			wm.lastFocusedWindow = ws.Windows[ws.FocusIdx]
+			wm.focusWindow(activeHint)
+			wm.lastFocusedWindow = activeHint
 		}
 	} else {
-		_ = ewmh.ActiveWindowSet(wm.X, 0)
 		wm.lastFocusedWindow = 0
+		if wm.focusedDialog != 0 {
+			if dlg, ok := wm.dialogs[wm.focusedDialog]; ok && dlg.Workspace == wm.ActiveWS && dlg.Mapped {
+				activeHint = wm.focusedDialog
+			} else {
+				wm.focusedDialog = 0
+			}
+		}
+		if activeHint == 0 && wm.picker == nil {
+			_ = xproto.SetInputFocus(wm.X.Conn(), xproto.InputFocusPointerRoot, wm.X.RootWin(), xproto.TimeCurrentTime)
+		}
+	}
+	if !wm.hasActiveWinHint || wm.lastActiveWinHint != activeHint {
+		_ = ewmh.ActiveWindowSet(wm.X, activeHint)
+		wm.lastActiveWinHint = activeHint
+		wm.hasActiveWinHint = true
 	}
 
 	// Publish atomic IPC snapshot for concurrent queries.

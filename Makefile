@@ -136,7 +136,7 @@ cover-html: coverage
 	go tool cover -html=$(COVER_FILE)
 
 test-integration:
-	@echo "==> Running integration tests (requires Xvfb + xdotool)..."
+	@echo "==> Running integration tests (requires Xvfb)..."
 	go test -v -count=1 -tags=integration -timeout=120s ./...
 
 test-integration-race:

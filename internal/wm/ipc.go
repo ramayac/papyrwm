@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,12 +22,21 @@ import (
 // IPC server (Unix domain socket)
 // ---------------------------------------------------------------------------
 
+const (
+	maxIPCConns  = 16
+	ipcIOTimeout = 5 * time.Second
+)
+
 // IPCServer listens on a Unix domain socket for control commands.
 type IPCServer struct {
 	listener   net.Listener
 	socketPath string
 	wm         *PapyrWM
 	quitting   atomic.Bool
+	sem        chan struct{}
+	connsMu    sync.Mutex
+	conns      map[net.Conn]bool // true while dispatching an in-flight command
+	wg         sync.WaitGroup
 }
 
 // ipcRequest is the JSON structure for incoming IPC commands.
@@ -41,43 +52,95 @@ type ipcResponse struct {
 	Data  json.RawMessage `json:"data,omitempty"`
 }
 
+// sanitizeDisplayName extracts the display identifier after the last ':' and
+// before '.', restricting it strictly to [A-Za-z0-9_-] to prevent path traversal.
+func sanitizeDisplayName(raw string) string {
+	d := raw
+	if idx := strings.LastIndexByte(d, ':'); idx >= 0 {
+		d = d[idx+1:]
+	}
+	d, _, _ = strings.Cut(d, ".")
+	if d == "" {
+		return "0"
+	}
+	for i := 0; i < len(d); i++ {
+		c := d[i]
+		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+		if !isValid {
+			return "0"
+		}
+	}
+	return d
+}
+
+// removeSocketIfStale removes path only if it does not exist or is a Unix socket.
+func removeSocketIfStale(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if info.Mode()&fs.ModeSocket == 0 {
+		return fmt.Errorf("ipc: %s exists and is not a socket", path)
+	}
+	return os.Remove(path)
+}
+
 // ipcSocketPath returns the per-display Unix domain socket path for PapyrWM.
 func ipcSocketPath() string {
 	dir := os.Getenv("XDG_RUNTIME_DIR")
 	if dir == "" {
 		dir = configDir()
 	}
-	d := strings.TrimPrefix(os.Getenv("DISPLAY"), ":")
-	d, _, _ = strings.Cut(d, ".")
-	if d == "" {
-		d = "0"
-	}
-	return filepath.Join(dir, "papyrwm-"+d+".sock")
+	return filepath.Join(dir, "papyrwm-"+sanitizeDisplayName(os.Getenv("DISPLAY"))+".sock")
 }
 
 // StartIPC creates and starts the IPC server on the given socket path.
 // A dial check determines if another instance is actively running;
 // if not, any stale socket from a previous session is removed.
+// The socket is created inside a 0700 temporary directory, chmodded to 0600,
+// and atomically renamed into place to avoid a permission race window.
 func StartIPC(wm *PapyrWM, socketPath string) (*IPCServer, error) {
-	if conn, err := net.Dial("unix", socketPath); err == nil {
+	if conn, err := net.DialTimeout("unix", socketPath, time.Second); err == nil {
 		conn.Close()
 		return nil, fmt.Errorf("ipc: another instance is already listening on %s", socketPath)
 	}
-	_ = os.Remove(socketPath)
+	if err := removeSocketIfStale(socketPath); err != nil {
+		return nil, err
+	}
 
-	listener, err := net.Listen("unix", socketPath)
+	dir := filepath.Dir(socketPath)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, fmt.Errorf("ipc: mkdir %s: %w", dir, err)
+	}
+	tmpDir, err := os.MkdirTemp(dir, ".papyrwm-ipc-*")
+	if err != nil {
+		return nil, fmt.Errorf("ipc: tempdir in %s: %w", dir, err)
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	tmpSock := filepath.Join(tmpDir, "s.sock")
+	listener, err := net.Listen("unix", tmpSock)
 	if err != nil {
 		return nil, fmt.Errorf("ipc: listen on %s: %w", socketPath, err)
 	}
-	if err := os.Chmod(socketPath, 0600); err != nil {
+	if err := os.Chmod(tmpSock, 0600); err != nil {
 		listener.Close()
 		return nil, fmt.Errorf("ipc: chmod %s: %w", socketPath, err)
+	}
+	if err := os.Rename(tmpSock, socketPath); err != nil {
+		listener.Close()
+		return nil, fmt.Errorf("ipc: rename %s -> %s: %w", tmpSock, socketPath, err)
 	}
 
 	s := &IPCServer{
 		listener:   listener,
 		socketPath: socketPath,
 		wm:         wm,
+		sem:        make(chan struct{}, maxIPCConns),
+		conns:      make(map[net.Conn]bool),
 	}
 	go s.acceptLoop()
 
@@ -85,8 +148,9 @@ func StartIPC(wm *PapyrWM, socketPath string) (*IPCServer, error) {
 	return s, nil
 }
 
-// Stop shuts down the IPC server and removes the socket file.
-// Safe to call multiple times.
+// Stop shuts down the IPC server, closes idle connections immediately (while
+// allowing an in-flight command such as "quit" to send its reply), and removes
+// the socket file. Safe to call multiple times.
 func (s *IPCServer) Stop() {
 	if !s.quitting.CompareAndSwap(false, true) {
 		return
@@ -94,12 +158,35 @@ func (s *IPCServer) Stop() {
 	if s.listener != nil {
 		s.listener.Close()
 	}
+	hasBusy := false
+	s.connsMu.Lock()
+	for conn, busy := range s.conns {
+		if busy {
+			hasBusy = true
+			continue
+		}
+		conn.Close()
+	}
+	s.connsMu.Unlock()
+
+	if !hasBusy {
+		done := make(chan struct{})
+		go func() {
+			s.wg.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(1 * time.Second):
+		}
+	}
+
 	if s.socketPath != "" {
-		os.Remove(s.socketPath)
+		_ = removeSocketIfStale(s.socketPath)
 	}
 }
 
-// acceptLoop accepts incoming connections and spawns handlers.
+// acceptLoop accepts incoming connections and spawns bounded handlers.
 // Implements exponential backoff on error to prevent spinning.
 func (s *IPCServer) acceptLoop() {
 	var backoff time.Duration
@@ -121,6 +208,27 @@ func (s *IPCServer) acceptLoop() {
 			continue
 		}
 		backoff = 0
+
+		select {
+		case s.sem <- struct{}{}:
+		default:
+			_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+			_, _ = fmt.Fprintln(conn, marshalResp(false, "too many concurrent IPC connections", nil))
+			conn.Close()
+			continue
+		}
+
+		s.connsMu.Lock()
+		if s.quitting.Load() {
+			s.connsMu.Unlock()
+			conn.Close()
+			<-s.sem
+			return
+		}
+		s.conns[conn] = false
+		s.connsMu.Unlock()
+
+		s.wg.Add(1)
 		go s.handleConn(conn)
 	}
 }
@@ -128,12 +236,43 @@ func (s *IPCServer) acceptLoop() {
 // handleConn processes commands on a single IPC connection.
 // Supports multiple commands per connection (newline-delimited JSON).
 func (s *IPCServer) handleConn(conn net.Conn) {
-	defer conn.Close()
+	defer func() {
+		s.connsMu.Lock()
+		delete(s.conns, conn)
+		s.connsMu.Unlock()
+		conn.Close()
+		<-s.sem
+		s.wg.Done()
+	}()
 	scanner := bufio.NewScanner(conn)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
+	for {
+		if s.quitting.Load() {
+			return
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(ipcIOTimeout))
+		if !scanner.Scan() {
+			return
+		}
+		s.connsMu.Lock()
+		if _, ok := s.conns[conn]; ok {
+			s.conns[conn] = true
+		}
+		s.connsMu.Unlock()
+
 		resp := s.dispatch(scanner.Bytes())
-		fmt.Fprintln(conn, resp)
+		_ = conn.SetWriteDeadline(time.Now().Add(ipcIOTimeout))
+		_, writeErr := fmt.Fprintln(conn, resp)
+
+		s.connsMu.Lock()
+		if _, ok := s.conns[conn]; ok {
+			s.conns[conn] = false
+		}
+		s.connsMu.Unlock()
+
+		if writeErr != nil || s.quitting.Load() {
+			return
+		}
 	}
 }
 
