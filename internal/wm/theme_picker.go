@@ -12,18 +12,23 @@ import (
 )
 
 type themePicker struct {
-	window   xproto.Window
-	font     *titleFont
-	gc       xproto.Gcontext
-	names    []string
-	selected int
-	first    int
-	rows     int
-	width    int
-	height   int
-	rowH     int
-	err      string
-	grabbed  bool
+	window            xproto.Window
+	font              *titleFont
+	gc                xproto.Gcontext
+	names             []string
+	selected          int
+	first             int
+	rows              int
+	width             int
+	height            int
+	rowH              int
+	err               string
+	grabbed           bool
+	drawnOnce         bool
+	lastDrawnFirst    int
+	lastDrawnSelected int
+	lastDrawnErr      string
+	lastDrawnTheme    string
 }
 
 func (wm *PapyrWM) openThemePicker() error {
@@ -73,7 +78,7 @@ func (wm *PapyrWM) openThemePicker() error {
 		return fmt.Errorf("create theme picker GC: %w", err)
 	}
 	xevent.ExposeFun(func(_ *xgbutil.XUtil, e xevent.ExposeEvent) {
-		if wm.picker == p && e.Count == 0 {
+		if wm.picker == p && p.window != 0 && e.Count == 0 {
 			// Expose may already be queued when another client destroys the popup.
 			if _, err := xproto.GetWindowAttributes(wm.X.Conn(), p.window).Reply(); err != nil {
 				log.Printf("Theme picker no longer available: %v", err)
@@ -82,7 +87,7 @@ func (wm *PapyrWM) openThemePicker() error {
 				wm.closeThemePicker(true)
 				return
 			}
-			wm.drawThemePicker()
+			wm.drawThemePicker(true)
 		}
 	}).Connect(wm.X, p.window)
 	xevent.KeyPressFun(func(_ *xgbutil.XUtil, e xevent.KeyPressEvent) {
@@ -119,7 +124,7 @@ func (wm *PapyrWM) openThemePicker() error {
 		return fmt.Errorf("focus theme picker: %w", err)
 	}
 	wm.raiseThemePicker()
-	wm.drawThemePicker()
+	wm.drawThemePicker(true)
 	ok = true
 	return nil
 }
@@ -157,7 +162,7 @@ func (wm *PapyrWM) moveThemePicker(delta int) {
 			log.Printf("Select theme %q: %v", name, err)
 		}
 	}
-	wm.drawThemePicker()
+	wm.drawThemePicker(false)
 }
 
 func (wm *PapyrWM) positionThemePicker() {
@@ -194,10 +199,10 @@ func (wm *PapyrWM) refreshThemePicker() {
 			log.Printf("Keep theme picker focused: %v", err)
 		}
 	}
-	wm.drawThemePicker()
+	wm.drawThemePicker(true)
 }
 
-func (wm *PapyrWM) drawThemePicker() {
+func (wm *PapyrWM) drawThemePicker(forceFull bool) {
 	p := wm.picker
 	if p == nil || p.window == 0 || p.gc == 0 || wm.xDead.Load() {
 		return
@@ -220,15 +225,11 @@ func (wm *PapyrWM) drawThemePicker() {
 		r := frameRect{inset, y, max(0, p.width-2*inset), min(p.rowH, p.height-4-y)}
 		wm.drawText(p.font, target, p.gc, r, 12, s, fg, bg)
 	}
-	fill(0, 0, p.width, p.height, pal.Face)
-	fill(0, 0, p.width, 2, pal.Highlight)
-	fill(0, 0, 2, p.height, pal.Highlight)
-	fill(0, p.height-2, p.width, 2, pal.Shadow)
-	fill(p.width-2, 0, 2, p.height, pal.Shadow)
-	fill(4, 4, p.width-8, p.rowH, pal.TitleActive)
-	text("Choose theme", 4, 4, pal.TextActive, pal.TitleActive)
-	for row := 0; row < p.rows && p.first+row < len(p.names); row++ {
-		i := p.first + row
+	drawRow := func(i int) {
+		if i < p.first || i >= p.first+p.rows || i < 0 || i >= len(p.names) {
+			return
+		}
+		row := i - p.first
 		fg, bg := pal.Outline, pal.Face
 		if i == p.selected {
 			fg, bg = pal.TextActive, pal.TitleActive
@@ -241,6 +242,33 @@ func (wm *PapyrWM) drawThemePicker() {
 		}
 		text(marker+p.names[i], 6, y, fg, bg)
 	}
+
+	canPartial := !forceFull && p.drawnOnce &&
+		p.first == p.lastDrawnFirst &&
+		p.err == p.lastDrawnErr &&
+		wm.Theme.Name == p.lastDrawnTheme
+	if canPartial {
+		if p.lastDrawnSelected != p.selected {
+			drawRow(p.lastDrawnSelected)
+			drawRow(p.selected)
+			y := 4 + (p.rows+1)*p.rowH
+			fill(4, y, p.width-8, p.rowH, pal.Face)
+			text(fmt.Sprintf("%d/%d  Up/Down: apply + save", p.selected+1, len(p.names)), 4, y, pal.Outline, pal.Face)
+			p.lastDrawnSelected = p.selected
+		}
+		return
+	}
+
+	fill(0, 0, p.width, p.height, pal.Face)
+	fill(0, 0, p.width, 2, pal.Highlight)
+	fill(0, 0, 2, p.height, pal.Highlight)
+	fill(0, p.height-2, p.width, 2, pal.Shadow)
+	fill(p.width-2, 0, 2, p.height, pal.Shadow)
+	fill(4, 4, p.width-8, p.rowH, pal.TitleActive)
+	text("Choose theme", 4, 4, pal.TextActive, pal.TitleActive)
+	for row := 0; row < p.rows && p.first+row < len(p.names); row++ {
+		drawRow(p.first + row)
+	}
 	y := 4 + (p.rows+1)*p.rowH
 	text(fmt.Sprintf("%d/%d  Up/Down: apply + save", p.selected+1, len(p.names)), 4, y, pal.Outline, pal.Face)
 	text("Enter/Esc: close   * active theme", 4, y+p.rowH, pal.Outline, pal.Face)
@@ -248,6 +276,11 @@ func (wm *PapyrWM) drawThemePicker() {
 		text("Error: "+p.err, 4, y+2*p.rowH, pal.Outline, pal.Face)
 		text("Previous theme kept. See WM log for details.", 4, y+3*p.rowH, pal.Outline, pal.Face)
 	}
+	p.drawnOnce = true
+	p.lastDrawnFirst = p.first
+	p.lastDrawnSelected = p.selected
+	p.lastDrawnErr = p.err
+	p.lastDrawnTheme = wm.Theme.Name
 }
 
 func (wm *PapyrWM) closeThemePicker(restoreFocus bool) {
@@ -273,6 +306,13 @@ func (wm *PapyrWM) closeThemePicker(restoreFocus bool) {
 	wm.closeTextFont(p.font)
 	if restoreFocus && !wm.quitting {
 		wm.lastFocusedWindow = 0
+		if wm.focusedDialog != 0 {
+			if dlg, ok := wm.dialogs[wm.focusedDialog]; ok && dlg.Workspace == wm.ActiveWS && dlg.Mapped {
+				wm.focusWindow(dlg.WinID)
+				return
+			}
+			wm.focusedDialog = 0
+		}
 		if wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows) {
 			wm.focusWindow(wm.Windows[wm.FocusIdx])
 			wm.lastFocusedWindow = wm.Windows[wm.FocusIdx]

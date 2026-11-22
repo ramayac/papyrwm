@@ -24,6 +24,8 @@ import (
 	"github.com/jezek/xgbutil/mousebind"
 	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
+
+	"papyrwm/anim"
 )
 
 // Version information injected at build time via -ldflags.
@@ -93,6 +95,9 @@ type wmDragState struct {
 	DragStartX        int
 	DragWinIdx        int
 	lastFocusedWindow xproto.Window
+	lastClientList    []xproto.Window
+	lastActiveWinHint xproto.Window
+	hasActiveWinHint  bool
 }
 
 type wmAnimState struct {
@@ -100,6 +105,7 @@ type wmAnimState struct {
 	animating   bool
 	animCameraX float64
 	animGen     int
+	activeTween *anim.Tween
 }
 
 type wmAtoms struct {
@@ -340,6 +346,7 @@ func (wm *PapyrWM) connectRootEvents() {
 				wm.ScreenHeight = newH
 				wm.setEWMHDesktopHints()
 				wm.Relayout()
+				wm.recenterDialogs()
 			}
 		}
 	}).Connect(X, root.Id)

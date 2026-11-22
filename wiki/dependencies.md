@@ -53,10 +53,11 @@ Required only for testing and development:
 |---|---|---|
 | **Xephyr** | `xserver-xephyr` | Nested X11 server for `make dev` |
 | **Xvfb** | `xvfb` | Virtual framebuffer for integration tests |
-| **xdotool** | `xdotool` | X11 automation for integration tests |
+| **xprop** | `x11-utils` / `xprop` | X11 property inspection in integration tests |
+| **xrandr** | `x11-xserver-utils` / `xrandr` | Screen resize testing in integration tests |
 
 ```bash
-sudo apt install xserver-xephyr xvfb xdotool
+sudo apt install xserver-xephyr xvfb x11-utils x11-xserver-utils
 ```
 
 ## Optional runtime dependencies
@@ -184,7 +185,8 @@ which konsole     # or: st, alacritty, xterm
 
 # Dev only
 which Xephyr
-which xdotool
+which xprop
+which xrandr
 which xvfb-run
 which Xvfb
 ```

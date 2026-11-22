@@ -262,6 +262,9 @@ func (wm *PapyrWM) resizeFrameFullscreen(f *Frame, w, h int) {
 		return
 	}
 	w, h = min(maxFrameSize, max(1, w)), min(maxFrameSize, max(1, h))
+	if f.X == 0 && f.Y == 0 && f.W == w && f.H == h && f.extents == (frameExtents{}) && f.clientMapped {
+		return
+	}
 	win := xwindow.New(wm.X, f.FrameID)
 	win.MoveResize(0, 0, w, h)
 	f.X, f.Y = 0, 0
@@ -302,7 +305,12 @@ func (wm *PapyrWM) initStipple() {
 	}
 	xproto.CreatePixmap(wm.X.Conn(), 1, stipple, xproto.Drawable(wm.X.RootWin()), 8, 8)
 
-	gc, _ := xproto.NewGcontextId(wm.X.Conn())
+	gc, err := xproto.NewGcontextId(wm.X.Conn())
+	if err != nil {
+		xproto.FreePixmap(wm.X.Conn(), stipple)
+		wm.debugf("initStipple: NewGcontextId failed: %v", err)
+		return
+	}
 	xproto.CreateGC(wm.X.Conn(), gc, xproto.Drawable(stipple),
 		xproto.GcForeground|xproto.GcBackground, []uint32{1, 0})
 	defer xproto.FreeGC(wm.X.Conn(), gc)
@@ -351,7 +359,7 @@ func (wm *PapyrWM) redrawFrame(f *Frame, active bool, fw, fh int) {
 
 	fw16 := uint16(fw)
 	fh16 := uint16(fh)
-	stripH := uint16(fh - buttonSize*2)
+	stripH := uint16(max(0, fh-buttonSize*2))
 	rx := int16(fw16) - bsI
 	by := int16(fh16) - bsI
 
@@ -548,7 +556,7 @@ func (wm *PapyrWM) setFrameMapped(f *Frame, mapped bool) {
 }
 
 func (wm *PapyrWM) setClientMapped(f *Frame, mapped bool) {
-	if f.clientMapped == mapped {
+	if wm.xDead.Load() || wm.X == nil || f.clientMapped == mapped {
 		return
 	}
 	f.clientMapped = mapped

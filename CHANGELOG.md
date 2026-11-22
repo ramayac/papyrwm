@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Audit 006 hardening & fixes (`audit006`):** Bounded IPC connection cap (16),
+  5s I/O deadlines, `Stop()` active-connection teardown, sanitized `DISPLAY`
+  socket paths + `fs.ModeSocket` unlink check, atomic `0700` socket creation,
+  lossless session `Args` / `joinCommandLine`, atomic default `config.json`,
+  shared `validateConfig` (`gap`, `border_width`, `animation_duration_ms`),
+  `Quit()` teardown order & `ClearSession()` dialog cleanup, theme-picker focus
+  restoration to active modal dialogs, empty-workspace `SetInputFocus`, RandR
+  dialog re-centering, partial theme-picker redraw, EWMH root property diffing,
+  and immediate `activeTween.Stop()`. See [`wiki/audit006.md`](wiki/audit006.md).
+- **Floating, transient & popup window classifier (`floating.go`):** 3-pass
+  pipelined classifier (`_NET_WM_WINDOW_TYPE`, `WM_TRANSIENT_FOR`, fixed-size
+  `WM_NORMAL_HINTS`, tiny self-referencing group-leader passthrough) with
+  workspace-following centered dialogs, focus restoration, and 4-phase Xvfb
+  screenshot matrix tests (`TestIntegration_FloatingDialogScreenshots`).
+- **Local CI parity harness:** `make ci-local`, `make lint-local`,
+  `make fuzz-smoke`, `make install-hooks` (`.githooks/pre-push`), and PR
+  `concurrency:` cancellation in `.github/workflows/ci.yml`.
 - **Per-workspace session save & restore (v2 `session.json`):** `SaveSession`
   and `LoadSession` now persist all workspaces' windows, ribbon order,
   per-window width ratios, per-workspace focus, and `active_workspace`, while

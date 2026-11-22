@@ -135,7 +135,7 @@ func loadConfig() Config {
 	if err != nil {
 		log.Println("No config.json found — creating default configuration.")
 		if defaultData, err := json.MarshalIndent(cfg, "", "  "); err == nil {
-			_ = os.WriteFile(cfgPath, defaultData, 0600)
+			_ = writeFileAtomic(cfgPath, defaultData, 0600)
 		}
 		return cfg
 	}
@@ -168,17 +168,8 @@ func parseConfig(data []byte) (Config, error) {
 	if _, err := resolveTheme(cfg); err != nil {
 		return Config{}, err
 	}
-	if err := validateWidthRatios(cfg.WidthRatios); err != nil {
+	if err := validateConfig(cfg); err != nil {
 		return Config{}, err
-	}
-	if err := validateWorkspaces(cfg.Workspaces); err != nil {
-		return Config{}, err
-	}
-	if cfg.AnimationDurationMs < 0 {
-		cfg.AnimationDurationMs = 0
-	}
-	if cfg.AnimationDurationMs > 5000 {
-		cfg.AnimationDurationMs = 5000
 	}
 	return cfg, nil
 }
@@ -212,6 +203,25 @@ func fillConfigDefaults(cfg *Config) {
 	if len(cfg.Terminals) == 0 {
 		cfg.Terminals = d.Terminals
 	}
+}
+
+func validateConfig(cfg Config) error {
+	if err := validateWidthRatios(cfg.WidthRatios); err != nil {
+		return err
+	}
+	if err := validateWorkspaces(cfg.Workspaces); err != nil {
+		return err
+	}
+	if cfg.Gap < 0 || cfg.Gap > 256 {
+		return fmt.Errorf("gap=%d out of range [0, 256]", cfg.Gap)
+	}
+	if cfg.BorderWidth < 0 || cfg.BorderWidth > 64 {
+		return fmt.Errorf("border_width=%d out of range [0, 64]", cfg.BorderWidth)
+	}
+	if cfg.AnimationDurationMs < 0 || cfg.AnimationDurationMs > 5000 {
+		return fmt.Errorf("animation_duration_ms=%d out of range [0, 5000]", cfg.AnimationDurationMs)
+	}
+	return nil
 }
 
 func validateWidthRatios(ratios []float64) error {

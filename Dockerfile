@@ -31,7 +31,7 @@ FROM build AS test
 RUN apk add --no-cache xvfb xterm font-misc-misc xprop xrandr socat gcc musl-dev
 RUN go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
-CMD ["sh", "-c", "go test -v -count=1 ./... && go test -v -count=1 -tags=integration ./... && golangci-lint run"]
+CMD ["sh", "-c", "go test -race -v -count=1 ./... && go test -race -v -count=1 -tags=integration ./... && golangci-lint run"]
 
 # ----------------------------------------------------------------------------
 # Stage 3: Plain VNC desktop
