@@ -98,9 +98,9 @@ func (wm *PapyrWM) Quit() {
 		return
 	}
 	wm.quitting = true
-	wm.releaseDecorationResources()
 	wm.debugf("Quit: saving session then shutting down")
-	// Clear fullscreen state across all workspaces so windows are remapped before close.
+	// Clear fullscreen state across all workspaces while decoration resources
+	// are still alive, so any Relayout() repaints cleanly.
 	for _, ws := range wm.Workspaces {
 		if ws.FullscreenWin != 0 {
 			wm.setFullscreen(ws.FullscreenWin, false)
@@ -116,12 +116,20 @@ func (wm *PapyrWM) Quit() {
 		wm.ipcServer.Stop()
 	}
 
-	// Close all managed windows across all workspaces gracefully.
+	// Close open floating dialogs and all managed windows across all workspaces gracefully.
+	for _, dlg := range wm.dialogs {
+		wm.sendDeleteWindow(dlg.WinID)
+	}
 	allWins := wm.allWindows()
 	wm.debugf("Quit: closing %d windows", len(allWins))
 	for _, winID := range allWins {
 		wm.sendDeleteWindow(winID)
 	}
+	for _, dlg := range wm.dialogs {
+		wm.sendDeleteWindow(dlg.WinID)
+	}
+	wm.clearDialogTracking()
+	wm.releaseDecorationResources()
 
 	if len(allWins) == 0 {
 		wm.finishQuit("no windows")
@@ -169,6 +177,10 @@ func (wm *PapyrWM) ClearSession() {
 	for _, winID := range allWins {
 		wm.sendDeleteWindow(winID)
 	}
+	for _, dlg := range wm.dialogs {
+		wm.sendDeleteWindow(dlg.WinID)
+	}
+	wm.clearDialogTracking()
 	for _, ws := range wm.Workspaces {
 		if ws.FullscreenWin != 0 {
 			if wm.X != nil && ws == wm.Workspace {

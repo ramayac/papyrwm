@@ -430,8 +430,9 @@ func TestLoadConfigAnimationDurationClamped(t *testing.T) {
 	os.WriteFile(filepath.Join(cfgDir, "config.json"), data, 0644)
 
 	cfg := loadConfig()
-	if cfg.AnimationDurationMs != 5000 {
-		t.Errorf("expected clamped to 5000, got %d", cfg.AnimationDurationMs)
+	if cfg.AnimationDurationMs != DefaultConfig().AnimationDurationMs {
+		t.Errorf("expected invalid AnimationDurationMs to fall back to default %d, got %d",
+			DefaultConfig().AnimationDurationMs, cfg.AnimationDurationMs)
 	}
 }
 

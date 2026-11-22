@@ -172,6 +172,7 @@ type floatingDialog struct {
 	WinID     xproto.Window
 	Parent    xproto.Window
 	Workspace int
+	W, H      int
 	Mapped    bool
 	PrevFocus xproto.Window
 }
@@ -307,11 +308,19 @@ func (wm *PapyrWM) manageDialog(winID, parent xproto.Window, winW, winH int, att
 			WinID:     winID,
 			Parent:    parent,
 			Workspace: wsIdx,
+			W:         winW,
+			H:         winH,
 		}
 		wm.dialogs[winID] = existing
 	} else {
 		existing.Parent = parent
 		existing.Workspace = wsIdx
+		if winW > 0 {
+			existing.W = winW
+		}
+		if winH > 0 {
+			existing.H = winH
+		}
 	}
 
 	ws := wm.Workspaces[wsIdx]
@@ -333,6 +342,13 @@ func (wm *PapyrWM) manageDialog(winID, parent xproto.Window, winW, winH int, att
 		_ = xproto.ConfigureWindow(wm.X.Conn(), winID,
 			xproto.ConfigWindowX|xproto.ConfigWindowY,
 			[]uint32{uint32(int32(cx)), uint32(int32(cy))})
+		if attrs != nil && attrs.MapState != xproto.MapStateUnmapped {
+			if wm.suppressUnmap == nil {
+				wm.suppressUnmap = make(map[xproto.Window]int)
+			}
+			wm.suppressUnmap[winID]++
+			xproto.UnmapWindow(wm.X.Conn(), winID)
+		}
 		existing.Mapped = false
 	}
 }
@@ -471,6 +487,19 @@ func (wm *PapyrWM) moveParentDialogs(parent xproto.Window, targetWSIdx int) {
 			}
 			xproto.UnmapWindow(wm.X.Conn(), dlg.WinID)
 		}
+	}
+}
+
+// recenterDialogs re-centers all tracked floating dialogs after a screen resize.
+func (wm *PapyrWM) recenterDialogs() {
+	if wm.X == nil || wm.xDead.Load() || len(wm.dialogs) == 0 {
+		return
+	}
+	for _, dlg := range wm.dialogs {
+		cx, cy := centerDialogRect(wm.ScreenWidth, wm.ScreenHeight, dlg.W, dlg.H)
+		_ = xproto.ConfigureWindow(wm.X.Conn(), dlg.WinID,
+			xproto.ConfigWindowX|xproto.ConfigWindowY,
+			[]uint32{uint32(int32(cx)), uint32(int32(cy))})
 	}
 }
 

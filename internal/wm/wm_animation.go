@@ -52,11 +52,21 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 	targetCam := float64(wm.cameraTarget(targetIdx))
 
 	wm.animMu.Lock()
+	if wm.activeTween != nil {
+		wm.activeTween.Stop()
+		wm.activeTween = nil
+	}
 	currentCam := float64(wm.cameraXLocked())
 	gen := wm.animGen + 1
 	wm.animGen = gen
 	wm.animating = true
 	wm.animCameraX = currentCam
+	animMs := wm.Cfg.AnimationDurationMs
+	if animMs < 0 {
+		animMs = 0
+	}
+	tw := anim.New(currentCam, targetCam, time.Duration(animMs)*time.Millisecond, anim.EaseOutCubic)
+	wm.activeTween = tw
 	wm.animMu.Unlock()
 
 	// Perform a synchronous relayout immediately on the main event thread
@@ -64,13 +74,7 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 	// right from the start of the camera pan sequence.
 	wm.Relayout()
 
-	animMs := wm.Cfg.AnimationDurationMs
-	if animMs < 0 {
-		animMs = 0
-	}
-
-	go func(gen int, animMs int) {
-		tw := anim.New(currentCam, targetCam, time.Duration(animMs)*time.Millisecond, anim.EaseOutCubic)
+	go func(gen int, tw *anim.Tween) {
 		defer tw.Stop()
 		for range tw.C {
 			if wm.xDead.Load() {
@@ -91,10 +95,11 @@ func (wm *PapyrWM) animateTo(targetIdx int) {
 		wm.animMu.Lock()
 		if wm.animGen == gen {
 			wm.animating = false
+			wm.activeTween = nil
 		}
 		wm.animMu.Unlock()
 		wm.postAnimTick()
-	}(gen, animMs)
+	}(gen, tw)
 }
 
 // ---------------------------------------------------------------------------
@@ -136,5 +141,9 @@ func (wm *PapyrWM) invalidateAnimation() {
 	wm.animMu.Lock()
 	wm.animGen++
 	wm.animating = false
+	if wm.activeTween != nil {
+		wm.activeTween.Stop()
+		wm.activeTween = nil
+	}
 	wm.animMu.Unlock()
 }

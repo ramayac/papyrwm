@@ -1,7 +1,6 @@
 package wm
 
 import (
-	"fmt"
 	"log"
 
 	"github.com/jezek/xgb/xproto"
@@ -47,14 +46,8 @@ func (p preparedConfig) release(wm *PapyrWM) {
 func (wm *PapyrWM) prepareConfig(newCfg Config) (preparedConfig, error) {
 	// Phase 1: Validate everything before applying anything.
 	fillConfigDefaults(&newCfg)
-	if err := validateWidthRatios(newCfg.WidthRatios); err != nil {
+	if err := validateConfig(newCfg); err != nil {
 		return preparedConfig{}, err
-	}
-	if err := validateWorkspaces(newCfg.Workspaces); err != nil {
-		return preparedConfig{}, err
-	}
-	if newCfg.AnimationDurationMs < 0 || newCfg.AnimationDurationMs > 5000 {
-		return preparedConfig{}, fmt.Errorf("animation_duration_ms out of range [0, 5000]")
 	}
 
 	theme, err := resolveTheme(newCfg)

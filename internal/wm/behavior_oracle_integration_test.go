@@ -747,9 +747,9 @@ func TestIntegration_EventLoopEndToEnd(t *testing.T) {
 	wm.setupRootBackground()
 	wm.adoptExistingWindows()
 
-	// Verify resolveExec reads /proc/<pid>/cmdline via _NET_WM_PID.
-	if cmdline := resolveExec(X, preWin, "PreApp"); cmdline == "" || cmdline == "preapp" {
-		t.Errorf("expected resolveExec via _NET_WM_PID to return test binary cmdline, got %q", cmdline)
+	// Verify resolveExecArgs reads /proc/<pid>/cmdline via _NET_WM_PID.
+	if cmdline, _ := resolveExecArgs(X, preWin, "PreApp"); cmdline == "" || cmdline == "preapp" {
+		t.Errorf("expected resolveExecArgs via _NET_WM_PID to return test binary cmdline, got %q", cmdline)
 	}
 
 	sock := filepath.Join(t.TempDir(), "papyrwm-e2e.sock")

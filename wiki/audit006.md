@@ -10,7 +10,7 @@ references: ["source:internal/wm/ipc.go", "source:internal/wm/session.go", "sour
 
 **Audited revision:** `main` @ `dee36f2c6dff17158873bc0b541e16f05f499e40` (post PR #15)  
 **Scope:** All production Go packages (`cmd/papyrwm`, `cmd/papyr-mock`, `internal/wm`, `anim`, `theme`), shell scripts (`papyrwm-ctl`, `docker/*.sh`, `.githooks/pre-push`), `Dockerfile`, `Makefile`, `README.md`, `CHANGELOG.md`, and `wiki/`.  
-**Status:** Findings recorded; no runtime code changed in this audit branch.
+**Status:** ✅ **All 23 findings resolved** on branch `docs/audit-006` (verified with `make ci-local`).
 
 ---
 
@@ -114,10 +114,9 @@ PapyrWM's core architecture (single X11 event-loop thread, pure `Workspace` core
 
 ## 3. Performance Findings
 
-### P1 [MEDIUM] Synchronous `GetWindowAttributes` round-trip on every theme picker `Expose`
+### P1 [MEDIUM] Synchronous `GetWindowAttributes` round-trip on theme picker `Expose` *(retained by design)*
 - **Where:** [theme_picker.go](../internal/wm/theme_picker.go) (`openThemePicker` `ExposeFun`)
-- **Issue:** Every `Expose` event on the theme picker blocks `xevent.Main()` on a synchronous `GetWindowAttributes(...).Reply()` round-trip, even though `DestroyNotifyFun` is already connected on `p.window` and async X errors are safely absorbed by `ErrorHandlerSet`.
-- **Recommended fix:** Remove the synchronous probe on normal `Expose` (relying on `DestroyNotifyFun` and `wm.picker == p`), keeping teardown checks strictly event-driven.
+- **Resolution:** Verified via `TestIntegration_ThemePickerLifecycle` that external destruction of `p.window` can leave an `Expose` event queued ahead of `DestroyNotify`, which produces `BadDrawable` errors if drawn without probing. Kept the `Expose`-only probe (never called on `Up`/`Down` navigation) and removed redundant `Up`/`Down` work in **P2**.
 
 ### P2 [MEDIUM] Uncached TrueType rasterization & `PutImage` upload on picker navigation and frame `Expose`
 - **Where:** [text.go](../internal/wm/text.go) (`drawText`), [theme_picker.go](../internal/wm/theme_picker.go) (`drawThemePicker`)

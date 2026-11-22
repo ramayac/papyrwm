@@ -26,6 +26,7 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Drag-to-reorder** — Super+Click+Drag to swap window positions
 - **Retro frame themes** — Windows 3.11-inspired (default) and Window Maker-inspired frames, plus the legacy checkerboard; every theme is a JSON file
 - **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
+- **Floating & dialog handling** — 3-pass classifier (`_NET_WM_WINDOW_TYPE`, `WM_TRANSIENT_FOR`, fixed-size `WM_NORMAL_HINTS`) centers and focuses workspace-following dialogs while leaving popups/menus/tooltips untracked
 - **Optional antialiased fonts** — bundled Go Regular or your own `.ttf`/`.otf`, rendered in pure Go (off by default)
 - **0 C dependencies** — pure Go; direct modules are only `jezek/xgb`, `jezek/xgbutil` and `golang.org/x/image`
 
@@ -250,8 +251,7 @@ Titles and the theme picker use the X server's `fixed` bitmap font unless
 TrueType is enabled (see [Fonts](#fonts)). Long titles are clipped/shortened.
 A failed live font load leaves the current theme unchanged; frames support
 opaque 24/32-bit drawing.
-See [frame decorations](wiki/frame-decorations.md),
-[palette roles](wiki/colors.md), and the [implementation report](wiki/retro-ui-plan.md).
+See [frame decorations](wiki/frame-decorations.md) and [palette roles](wiki/colors.md).
 
 ### Fonts
 
@@ -363,26 +363,29 @@ konsole
 
 ## Session persistence
 
-Press `Super+Shift+S` to save the current workspace to
-`~/.config/papyrwm/session.json`. Each window's application class,
-launch command, and **current width ratio** are persisted. On next
-startup, PapyrWM will re-launch the saved applications in order
-and restore their individual width ratios.
+Press `Super+Shift+S` to save all workspaces to
+`~/.config/papyrwm/session.json` (v2 multi-workspace format, backwards-compatible
+with legacy v1 files). Each window's application class, launch command/args,
+and **current width ratio** are persisted per workspace along with the active
+workspace and per-workspace focus. On next startup, PapyrWM will re-launch
+the saved applications in order and restore their workspaces, focus, and width ratios.
 
 ## IPC Control (`papyrwm-ctl`)
 
 PapyrWM exposes a Unix domain socket for external scripting and control:
 ```bash
-papyrwm-ctl focus-left       # Focus previous window (scroll left)
-papyrwm-ctl focus-right      # Focus next window (scroll right)
-papyrwm-ctl cycle-width      # Cycle focused window width ratio
-papyrwm-ctl close-window     # Close the focused window
-papyrwm-ctl reload           # Reload configuration from config.json
-papyrwm-ctl list-windows     # Return JSON list of windows, ratios, and focus
-papyrwm-ctl get-focused      # Return JSON info for the focused window
-papyrwm-ctl save-session     # Save session state to session.json
-papyrwm-ctl clear-session    # Close all windows and clear session
-papyrwm-ctl quit             # Quit PapyrWM cleanly
+papyrwm-ctl focus-left             # Focus previous window (scroll left)
+papyrwm-ctl focus-right            # Focus next window (scroll right)
+papyrwm-ctl cycle-width            # Cycle focused window width ratio
+papyrwm-ctl close-window           # Close the focused window
+papyrwm-ctl workspace <N>          # Switch to workspace N (1-based)
+papyrwm-ctl move-to-workspace <N>  # Move focused window to workspace N (1-based)
+papyrwm-ctl reload                 # Reload configuration from config.json
+papyrwm-ctl list-windows           # Return JSON list of windows, ratios, and focus
+papyrwm-ctl get-focused            # Return JSON info for the focused window
+papyrwm-ctl save-session           # Save session state to session.json
+papyrwm-ctl clear-session          # Close all windows and clear session
+papyrwm-ctl quit                   # Quit PapyrWM cleanly
 ```
 
 ## Docker desktop environment
@@ -408,8 +411,19 @@ make race
 # Run linter (golangci-lint v2 in Docker test image)
 make lint
 
+# Run fast inner-loop guardrails (mod verify, gofmt, vet, CGO=0 build, race unit tests, wiki lint)
+make check
+
+# Run local linter + govulncheck (no Docker required)
+make lint-local
+
+# Run full local CI parity suite before pushing (or enable automatic pre-push hook)
+make ci-local
+make install-hooks
+
 # Run integration tests (needs Xvfb)
 make test-integration
+make test-integration-race
 
 # Run config matrix integration tests
 make test-matrix

@@ -254,8 +254,11 @@ func TestLoadSessionWithFile(t *testing.T) {
 
 	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.LoadSession()
-	if wm.FocusIdx != 1 {
-		t.Errorf("expected FocusIdx=1, got %d", wm.FocusIdx)
+	if wm.FocusIdx != 0 {
+		t.Errorf("expected FocusIdx=0 before windows map, got %d", wm.FocusIdx)
+	}
+	if wm.restoreFocusByWS[wm.ActiveWS] != 1 {
+		t.Errorf("expected restoreFocusByWS[0]=1, got %d", wm.restoreFocusByWS[wm.ActiveWS])
 	}
 	if len(wm.pendingRestoredWindows) != 1 {
 		t.Errorf("expected 1 pendingRestoredWindow, got %d", len(wm.pendingRestoredWindows))
@@ -747,8 +750,11 @@ func TestLoadSessionPendingOrderPreserved(t *testing.T) {
 	wm := &PapyrWM{Cfg: DefaultConfig(), Exec: mockExecutor{}}
 	wm.LoadSession()
 
-	if wm.FocusIdx != 1 {
-		t.Errorf("expected FocusIdx=1, got %d", wm.FocusIdx)
+	if wm.FocusIdx != 0 {
+		t.Errorf("expected FocusIdx=0 before windows map, got %d", wm.FocusIdx)
+	}
+	if wm.restoreFocusByWS[wm.ActiveWS] != 1 {
+		t.Errorf("expected restoreFocusByWS[0]=1, got %d", wm.restoreFocusByWS[wm.ActiveWS])
 	}
 	if len(wm.pendingRestoredWindows) != 3 {
 		t.Fatalf("expected 3 pending, got %d", len(wm.pendingRestoredWindows))
@@ -781,8 +787,11 @@ func TestLoadSessionFocusIdxOutOfBounds(t *testing.T) {
 	wm.Exec = mockExecutor{}
 	wm.Windows = []xproto.Window{1}
 	wm.LoadSession()
-	if wm.FocusIdx != 5 {
-		t.Errorf("expected FocusIdx=5 (preserved from session), got %d", wm.FocusIdx)
+	if wm.FocusIdx != 0 {
+		t.Errorf("expected FocusIdx=0 (uncorrupted until restore completes), got %d", wm.FocusIdx)
+	}
+	if wm.restoreFocusByWS[wm.ActiveWS] != 5 {
+		t.Errorf("expected restoreFocusByWS[0]=5, got %d", wm.restoreFocusByWS[wm.ActiveWS])
 	}
 }
 
@@ -807,8 +816,10 @@ func TestLoadSessionNegativeFocusIdx(t *testing.T) {
 	wm.Exec = mockExecutor{}
 	wm.Windows = []xproto.Window{1}
 	wm.LoadSession()
-	// FocusIdx is preserved as-is — clamping is deferred to Relayout.
-	if wm.FocusIdx != -1 {
-		t.Errorf("expected FocusIdx=-1 (preserved from session), got %d", wm.FocusIdx)
+	if wm.FocusIdx != 0 {
+		t.Errorf("expected FocusIdx=0 (uncorrupted until restore completes), got %d", wm.FocusIdx)
+	}
+	if wm.restoreFocusByWS[wm.ActiveWS] != -1 {
+		t.Errorf("expected restoreFocusByWS[0]=-1, got %d", wm.restoreFocusByWS[wm.ActiveWS])
 	}
 }
