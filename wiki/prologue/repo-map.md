@@ -44,7 +44,10 @@ WM with retro (Windows 3.11 / Window Maker) frames.
 ## Build and Run Path
 
 ```bash
-make check                 # verify, vet, CGO=0 build, race unit tests, wiki lint
+make ci-local              # full local CI parity (check + lint-local + fuzz + Xvfb race + matrix + build)
+make install-hooks         # install .githooks/pre-push -> make ci-local
+make check                 # fast inner-loop: verify, gofmt, vet, CGO=0 build, race unit tests, wiki lint
+make lint-local            # local golangci-lint v2 + sh -n + govulncheck
 make build                 # bin/papyrwm
 make test                  # unit tests (no X server)
 make test-integration      # Xvfb integration tests

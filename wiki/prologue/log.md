@@ -14,7 +14,13 @@ Append-only timeline of wiki maintenance activity.
   `GetGeometry`, `WM_TRANSIENT_FOR`, `_NET_WM_WINDOW_TYPE`, `WM_NORMAL_HINTS`,
   `WM_CLIENT_LEADER` inspection; pure `classifyWindow` and `centerDialogRect`;
   no-focus-steal popups/menus; workspace/fullscreen/move-to-workspace dialog
-  tracking and focus restoration on close; unit + Xvfb race integration tests).
+  tracking and focus restoration on close; unit + Xvfb race integration +
+  4-phase screenshot matrix tests).
+- Added local CI parity harness (`make ci-local`, `make lint-local`,
+  `make fuzz-smoke`, `make install-hooks`, `.githooks/pre-push`) and PR
+  `concurrency` cancellation in `.github/workflows/ci.yml` so `golangci-lint`
+  v2, `govulncheck`, fuzz smoke, Xvfb `-race`, and screenshot matrix run locally
+  before every push.
 - Expanded [tile-ideas.md](../tile-ideas.md) with a source-backed inspection of
   `isene/tile`'s compositing (external `picom`, X RENDER glyphs only) and
   multi-monitor (RandR 1.5 `RRGetMonitors`, Xinerama fallback, hotplug,
