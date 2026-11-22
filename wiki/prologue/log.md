@@ -7,6 +7,21 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-22] audit | inspect isene/tile and file transferable ideas for PapyrWM
+
+- Inspected `isene/tile` (`8089393aaaebc783c752920d1e0fe64746d188ba`, `v0.1.91`)
+  across `tile.asm`, `strip.asm`, `PLAN.md`, `CLAUDE.md`, `tilerc.example`,
+  `ws0`, `gen_strip_glyphs.py`, and `test/run.sh`, comparing against PapyrWM
+  `66bc163511756183e920b6b043cd289c00b3f4d3`.
+- Added [tile-ideas.md](../tile-ideas.md) cataloging prioritized transferable
+  concepts (three-pass transient/dialog/menu handling, smart workspace cycling
+  and back-and-forth, cold-until-opened HyperList overview & searchable key
+  reference, EWMH pager ClientMessages & map-before-unmap switch, `exec-here`
+  CWD spawning, declarative `WM_CLASS` rules/stash, in-place restart/soft
+  recovery, and workspace-indicator visual cadence) plus out-of-scope items.
+- Listed [tile-ideas.md](../tile-ideas.md) in [index.md](../index.md); docs-only
+  branch, no runtime code changed.
+
 ## [2026-11-21] audit | fix logic, performance, and test/CI gaps across codebase
 
 - Fixed workspace-aware `_NET_WM_STATE_FULLSCREEN` handling (`wm_fullscreen.go`)
