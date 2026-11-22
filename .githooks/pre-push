@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+if [ "${SKIP_PRE_PUSH:-0}" = "1" ]; then
+	echo "pre-push: skipped (SKIP_PRE_PUSH=1)"
+	exit 0
+fi
+
+echo "==> pre-push: running local CI parity suite (make ci-local)..."
+echo "    (set SKIP_PRE_PUSH=1 to bypass)"
+exec make ci-local

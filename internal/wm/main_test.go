@@ -395,10 +395,10 @@ func TestDebugfActiveFile(t *testing.T) {
 	}
 }
 
-func TestIsTransientNilX(t *testing.T) {
+func TestInspectWindowKindNilX(t *testing.T) {
 	wm := &PapyrWM{X: nil}
-	if wm.isTransient(42) {
-		t.Error("isTransient should return false with nil X")
+	if kind, _, _, _ := wm.inspectWindowKind(42, nil); kind != windowManaged {
+		t.Errorf("inspectWindowKind should return windowManaged with nil X, got %v", kind)
 	}
 }
 

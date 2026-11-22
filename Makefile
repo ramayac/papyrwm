@@ -3,11 +3,12 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test check coverage cover-html test-integration test-integration-race test-matrix test-matrix-ci test-matrix-artifacts theme-snapshots cover-integration verify race lint mock docker-build docker-run docker-run-vnc docker-test
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test check coverage cover-html test-integration test-integration-race test-matrix test-matrix-ci test-matrix-artifacts theme-snapshots cover-integration verify race lint lint-local fuzz-smoke ci-local install-hooks mock docker-build docker-run docker-run-vnc docker-test
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
 PKG          := ./cmd/papyrwm
+GOLANGCI_LINT_VERSION := v2.15.0
 TARGET_DISP  := :1
 HOST_DISP    := $(or $(DISPLAY),:0)
 XEPHYR_RES   := 1280x720
@@ -16,7 +17,7 @@ INSTALL_DIR  := /usr/local/bin
 DOC_DIR      := /usr/local/share/doc/papyrwm
 COVER_FILE   := coverage.out
 INTEG_COVER  := coverage_integration.out
-MATRIX_TESTS := TestIntegration_(ThemePicker|ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|TrueType|ConfigMatrix|FourWindowsWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen)
+MATRIX_TESTS := TestIntegration_(ThemePicker|ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|TrueType|ConfigMatrix|FourWindowsWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen|FloatingDialogScreenshots)
 
 # Version info injected at build time.
 VERSION  ?= dev
@@ -57,12 +58,58 @@ race:
 check: verify
 	@echo "==> Running local guardrail suite (gofmt, vet, CGO_ENABLED=0 build, race tests, wiki lint)..."
 	@unformatted=$$(gofmt -l .); if [ -n "$$unformatted" ]; then echo "gofmt needed: $$unformatted"; exit 1; fi
-	sh -n papyrwm-ctl docker/*.sh
+	sh -n papyrwm-ctl docker/*.sh .githooks/pre-push
 	go vet ./...
 	CGO_ENABLED=0 go build ./...
 	go test -count=1 -race ./...
 	@if command -v wiki-engine >/dev/null 2>&1; then wiki-engine lint --skip=stale-content; else echo "wiki-engine not installed; skipping wiki lint"; fi
 	@echo "==> All local guardrails passed."
+
+lint-local:
+	@echo "==> Running local golangci-lint (v2), shell checks, and govulncheck..."
+	@if ! command -v golangci-lint >/dev/null 2>&1; then \
+		echo "ERROR: golangci-lint not found. Install CI version with:"; \
+		echo "  go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)"; \
+		exit 1; \
+	fi
+	@if ! golangci-lint version 2>/dev/null | grep -Eq 'version v?2\.'; then \
+		echo "ERROR: golangci-lint v2 required (CI uses $(GOLANGCI_LINT_VERSION)). Current:"; \
+		golangci-lint version; \
+		echo "Upgrade with: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)"; \
+		exit 1; \
+	fi
+	golangci-lint run
+	sh -n papyrwm-ctl docker/*.sh .githooks/pre-push
+	@if command -v govulncheck >/dev/null 2>&1; then \
+		PATH="$$(go env GOROOT)/bin:$$PATH" govulncheck ./...; \
+	else \
+		echo "WARNING: govulncheck not installed (install: go install golang.org/x/vuln/cmd/govulncheck@latest)"; \
+	fi
+	@echo "==> Local lint checks passed."
+
+fuzz-smoke:
+	@echo "==> Running CI fuzz smoke tests (5s each)..."
+	go test -fuzz=FuzzWorkspaceStateMachine -fuzztime=5s ./internal/wm
+	go test -fuzz=FuzzImageTiles -fuzztime=5s ./internal/wm
+
+ci-local:
+	@echo "==> Running full local CI parity suite..."
+	$(MAKE) check
+	$(MAKE) lint-local
+	$(MAKE) fuzz-smoke
+	@if [ "$${SKIP_INTEGRATION:-0}" = "1" ]; then \
+		echo "==> Skipping Xvfb integration & matrix tests (SKIP_INTEGRATION=1)"; \
+	else \
+		$(MAKE) test-integration-race; \
+		$(MAKE) test-matrix-artifacts; \
+	fi
+	$(MAKE) build mock
+	@echo "==> Full local CI parity suite passed."
+
+install-hooks:
+	chmod +x .githooks/pre-push
+	git config core.hooksPath .githooks
+	@echo "==> Installed git pre-push hook (.githooks/pre-push -> make ci-local)."
 
 lint:
 	@echo "==> Running golangci-lint (Docker test image, v2)..."

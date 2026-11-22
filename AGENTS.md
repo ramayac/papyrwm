@@ -29,9 +29,12 @@ All design notes, audits, and plans live in `wiki/`. **Keep the wiki up to date*
 
 ## Guardrails & Harness
 
-Keep all guardrails green before every push:
+Keep all guardrails green **before every push** — run **`make ci-local`** (also enforced automatically when `.githooks/pre-push` is installed via `make install-hooks`):
 
-- **`make check`**: runs `go mod verify`, `go vet ./...`, `CGO_ENABLED=0 go build ./...`, `go test -count=1 -race ./...`, and `wiki-engine lint --skip=stale-content`.
+- **`make ci-local`** *(exact pre-push CI parity)*: runs `make check`, `make lint-local` (`golangci-lint` v2.15.0 + `sh -n` + `govulncheck`), `make fuzz-smoke` (5s fuzz targets), `make test-integration-race`, `make test-matrix-artifacts`, and `make build mock`.
+- **`make check`**: fast inner-loop suite (`go mod verify`, `gofmt`, `sh -n`, `go vet ./...`, `CGO_ENABLED=0 go build ./...`, `go test -count=1 -race ./...`, and `wiki-engine lint --skip=stale-content`).
+- **`make lint-local`**: runs `golangci-lint` v2 (`v2.15.0`), shell checks, and `govulncheck` directly without Docker.
+- **`make install-hooks`**: activates `.githooks/pre-push` (`git config core.hooksPath .githooks`) so `git push` runs `make ci-local` automatically.
 - **Race-detected Xvfb integration tests**: `make test-integration-race` (`go test -race -tags=integration -timeout=120s ./...`) — also enforced in CI.
 - **Zero CGo & dependency budget**: `CGO_ENABLED=0` in `Makefile`/CI; `TestGuardrail_ZeroCGo` and `TestGuardrail_DependencyBudget` (`internal/wm/guardrails_test.go`) enforce 0 CGo and ≤ 3 direct Go modules.
 - **Leak checks**: `assertNoGoroutineLeak` (`anim/anim_test.go`, `internal/wm/testhelpers_test.go`) and `assertCleanWMState` verify goroutines, IPC sockets, decoration resources, and per-window maps are cleanly released.
@@ -40,7 +43,10 @@ Keep all guardrails green before every push:
 ## Common Commands
 
 ```bash
-make check                 # Full local guardrail suite (verify, vet, CGO=0 build, race tests, wiki lint)
+make ci-local              # Full local CI parity suite (check + lint-local + fuzz + Xvfb race + matrix + build)
+make install-hooks         # Enable .githooks/pre-push to run make ci-local before every git push
+make check                 # Fast inner-loop guardrail suite (verify, gofmt, vet, CGO=0 build, race tests, wiki lint)
+make lint-local            # Run local golangci-lint v2 + sh -n + govulncheck
 make build mock            # Compile ./bin/papyrwm and ./bin/papyr-mock (CGO_ENABLED=0)
 make test / make race      # Unit tests (no X server needed)
 make test-integration      # Xvfb integration tests (needs xvfb)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -32,6 +33,7 @@ type layoutMetadata struct {
 	FocusIdx      int             `json:"focus_idx"`
 	FullscreenWin uint32          `json:"fullscreen_win,omitempty"`
 	Windows       []layoutWindow  `json:"windows"`
+	Dialogs       []layoutDialog  `json:"dialogs,omitempty"`
 	Picker        *layoutRect     `json:"theme_picker,omitempty"`
 	Strips        []panoramaStrip `json:"panorama_strips,omitempty"`
 	Warnings      []string        `json:"warnings,omitempty"`
@@ -103,6 +105,14 @@ type layoutWindow struct {
 	ActualClient  *layoutRect   `json:"actual_client,omitempty"`
 	Margins       layoutMargins `json:"screen_margins"`
 	GapToNext     *int          `json:"gap_to_next,omitempty"`
+}
+
+type layoutDialog struct {
+	Window    uint32      `json:"window"`
+	Parent    uint32      `json:"parent,omitempty"`
+	Workspace int         `json:"workspace"`
+	Mapped    bool        `json:"mapped"`
+	Rect      *layoutRect `json:"rect,omitempty"`
 }
 
 type panoramaStrip struct {
@@ -221,6 +231,23 @@ func collectLayoutMetadata(X *xgbutil.XUtil, wm *PapyrWM, label, kind, image str
 		}
 		if w.GapToNext != nil && *w.GapToNext != m.Gap {
 			m.Warnings = append(m.Warnings, fmt.Sprintf("window %d (%s): gap to next %d != configured gap %d", i, w.Name, *w.GapToNext, m.Gap))
+		}
+	}
+	if len(wm.dialogs) > 0 {
+		ids := make([]xproto.Window, 0, len(wm.dialogs))
+		for id := range wm.dialogs {
+			ids = append(ids, id)
+		}
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		for _, id := range ids {
+			dlg := wm.dialogs[id]
+			ld := layoutDialog{
+				Window:    uint32(dlg.WinID),
+				Parent:    uint32(dlg.Parent),
+				Workspace: dlg.Workspace,
+			}
+			ld.Rect, _, ld.Mapped = actualRects(X, dlg.WinID, nil)
+			m.Dialogs = append(m.Dialogs, ld)
 		}
 	}
 	return m
