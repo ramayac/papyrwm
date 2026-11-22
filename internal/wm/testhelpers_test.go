@@ -69,4 +69,10 @@ func assertCleanWMState(t *testing.T, wm *PapyrWM) {
 	if len(wm.suppressUnmap) != 0 {
 		t.Errorf("leaked suppressUnmap entries: %d", len(wm.suppressUnmap))
 	}
+	if len(wm.dialogs) != 0 {
+		t.Errorf("leaked dialogs entries: %d", len(wm.dialogs))
+	}
+	if wm.focusedDialog != 0 {
+		t.Errorf("leaked focusedDialog: 0x%x", wm.focusedDialog)
+	}
 }

@@ -7,6 +7,24 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-22] feature | implement 3-pass transient/dialog classifier and tile-inspired roadmap
+
+- Implemented three-pass floating/transient window classification and
+  workspace-following dialogs in `internal/wm/floating.go` (pipelined
+  `GetGeometry`, `WM_TRANSIENT_FOR`, `_NET_WM_WINDOW_TYPE`, `WM_NORMAL_HINTS`,
+  `WM_CLIENT_LEADER` inspection; pure `classifyWindow` and `centerDialogRect`;
+  no-focus-steal popups/menus; workspace/fullscreen/move-to-workspace dialog
+  tracking and focus restoration on close; unit + Xvfb race integration tests).
+- Expanded [tile-ideas.md](../tile-ideas.md) with a source-backed inspection of
+  `isene/tile`'s compositing (external `picom`, X RENDER glyphs only) and
+  multi-monitor (RandR 1.5 `RRGetMonitors`, Xinerama fallback, hotplug,
+  workspace-to-output pinning) designs and usability takeaways for PapyrWM.
+- Added [tile_inspired_roadmap.md](../tile_inspired_roadmap.md) planning
+  Phases T1–T5 for the remaining transferable features (EWMH pager & smart
+  cycling, cold overlays, `exec-here`/rules/stash, soft recovery/compositor
+  polish, and optional RandR 1.5 multi-monitor).
+- Updated [repo-map.md](repo-map.md) and [index.md](../index.md).
+
 ## [2026-11-22] audit | inspect isene/tile and file transferable ideas for PapyrWM
 
 - Inspected `isene/tile` (`8089393aaaebc783c752920d1e0fe64746d188ba`, `v0.1.91`)
