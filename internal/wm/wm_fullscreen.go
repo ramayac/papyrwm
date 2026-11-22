@@ -58,6 +58,7 @@ func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 			return
 		}
 		wm.cancelFramePress()
+		wm.hideWorkspaceDialogs(wsIdx, winID)
 		// Hide all other windows on the active workspace.
 		for _, w := range ws.Windows {
 			if w != winID {
@@ -93,5 +94,6 @@ func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 			}
 		}
 		wm.Relayout()
+		wm.showWorkspaceDialogs(wsIdx)
 	}
 }

@@ -107,7 +107,9 @@ func (wm *PapyrWM) SwitchWorkspace(targetIdx int) bool {
 	wm.IsDragging = false
 	wm.invalidateAnimation()
 
-	oldWS := wm.Workspaces[wm.ActiveWS]
+	oldWSIdx := wm.ActiveWS
+	oldWS := wm.Workspaces[oldWSIdx]
+	wm.hideWorkspaceDialogs(oldWSIdx, 0)
 	wm.unmapWorkspace(oldWS)
 
 	wm.ActiveWS = targetIdx
@@ -117,6 +119,7 @@ func (wm *PapyrWM) SwitchWorkspace(targetIdx int) bool {
 	wm.mapUnframedWorkspace(wm.Workspace)
 	wm.setCurrentDesktopHint()
 	wm.Relayout()
+	wm.showWorkspaceDialogs(targetIdx)
 	return true
 }
 
@@ -168,6 +171,7 @@ func (wm *PapyrWM) MoveFocusedToWorkspace(targetIdx int) bool {
 	dst.Insert(win, len(dst.Windows), ratioIdx)
 	dst.FocusIdx = len(dst.Windows) - 1
 	wm.setWindowDesktop(win, targetIdx)
+	wm.moveParentDialogs(win, targetIdx)
 
 	wm.lastFocusedWindow = 0
 	wm.Relayout()
@@ -208,13 +212,20 @@ func (wm *PapyrWM) resizeWorkspaces(count int) {
 			}
 		}
 		wm.Workspaces = wm.Workspaces[:count]
+		for _, dlg := range wm.dialogs {
+			if dlg.Workspace >= count {
+				dlg.Workspace = last
+			}
+		}
 		if activeMoved {
 			wm.ActiveWS = last
 			wm.Workspace = wm.Workspaces[last]
 			wm.lastFocusedWindow = 0
 			wm.mapUnframedWorkspace(wm.Workspace)
+			wm.showWorkspaceDialogs(last)
 		} else if wm.ActiveWS == last {
 			wm.mapUnframedWorkspace(wm.Workspace)
+			wm.showWorkspaceDialogs(last)
 		}
 	}
 	wm.setNumberOfDesktopsHint()
