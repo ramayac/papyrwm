@@ -7,6 +7,16 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-22] audit | add audit006 covering logic, security, performance, and doc drift
+
+- Audited `main` (`dee36f2`, post PR #15) across all production Go packages,
+  shell scripts, `Dockerfile`, `Makefile`, `README.md`, `CHANGELOG.md`, and
+  `wiki/`.
+- Added [audit006.md](../audit006.md) recording 23 verified findings (5 security,
+  9 logic/correctness, 5 performance, 4 documentation drift) with prioritized
+  remediation order; listed in [index.md](../index.md). Docs-only branch, no
+  runtime code changed.
+
 ## [2026-11-22] feature | implement 3-pass transient/dialog classifier and tile-inspired roadmap
 
 - Implemented three-pass floating/transient window classification and
