@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/jezek/xgb/xproto"
@@ -21,11 +20,12 @@ import (
 
 // SavedWindow represents a single window entry in the session file.
 type SavedWindow struct {
-	Class         string `json:"class"`
-	Exec          string `json:"exec"`
-	Index         int    `json:"index"`
-	WidthRatioIdx *int   `json:"width_ratio_idx,omitempty"`
-	workspace     int    // target 0-based workspace during restore (not serialized)
+	Class         string   `json:"class"`
+	Exec          string   `json:"exec"`
+	Args          []string `json:"args,omitempty"`
+	Index         int      `json:"index"`
+	WidthRatioIdx *int     `json:"width_ratio_idx,omitempty"`
+	workspace     int      // target 0-based workspace during restore (not serialized)
 }
 
 // SavedWorkspace represents one workspace's saved ribbon state in v2 sessions.
@@ -148,11 +148,12 @@ func (wm *PapyrWM) SaveSession() error {
 		for i, winID := range ws.Windows {
 			wmClass, err := icccm.WmClassGet(wm.X, winID)
 			if err == nil && wmClass != nil {
-				execCmd := resolveExec(wm.X, winID, wmClass.Class)
+				execCmd, execArgs := resolveExecArgs(wm.X, winID, wmClass.Class)
 				ratioIdx := ws.RatioIdx(i)
 				savedWins = append(savedWins, SavedWindow{
 					Class:         wmClass.Class,
 					Exec:          execCmd,
+					Args:          execArgs,
 					Index:         i,
 					WidthRatioIdx: &ratioIdx,
 				})
@@ -179,9 +180,40 @@ func (wm *PapyrWM) SaveSession() error {
 	return nil
 }
 
-// resolveExec attempts to determine the binary name for a window.
-// Tries _NET_WM_PID → /proc/PID/cmdline → /proc/PID/comm, falling back to WM_CLASS lowercased.
-func resolveExec(X *xgbutil.XUtil, winID xproto.Window, class string) string {
+// joinCommandLine encodes argv into a shell-like string that splitCommandLine
+// decodes losslessly (handling whitespace, quotes, and backslashes).
+func joinCommandLine(args []string) string {
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		if a == "" {
+			out = append(out, "''")
+			continue
+		}
+		if !strings.ContainsAny(a, " \t'\"\\") {
+			out = append(out, a)
+			continue
+		}
+		var b strings.Builder
+		b.WriteByte('\'')
+		for _, r := range a {
+			switch r {
+			case '\'':
+				b.WriteString(`'\''`)
+			case '\\':
+				b.WriteString(`\\`)
+			default:
+				b.WriteRune(r)
+			}
+		}
+		b.WriteByte('\'')
+		out = append(out, b.String())
+	}
+	return strings.Join(out, " ")
+}
+
+// resolveExecArgs attempts to determine the command line and exact argv for a window.
+// Tries _NET_WM_PID -> /proc/PID/cmdline -> /proc/PID/comm, falling back to WM_CLASS lowercased.
+func resolveExecArgs(X *xgbutil.XUtil, winID xproto.Window, class string) (string, []string) {
 	pid, err := ewmh.WmPidGet(X, winID)
 	if err == nil && pid > 0 {
 		cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
@@ -189,28 +221,24 @@ func resolveExec(X *xgbutil.XUtil, winID xproto.Window, class string) string {
 			parts := strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")
 			args := make([]string, 0, len(parts))
 			for _, p := range parts {
-				if p == "" {
-					continue
-				}
-				if strings.ContainsAny(p, " \t") {
-					args = append(args, strconv.Quote(p))
-				} else {
+				if p != "" {
 					args = append(args, p)
 				}
 			}
 			if len(args) > 0 {
-				return strings.Join(args, " ")
+				return joinCommandLine(args), args
 			}
 		}
 		comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
 		if err == nil {
 			name := strings.TrimSpace(string(comm))
 			if name != "" {
-				return name
+				return name, []string{name}
 			}
 		}
 	}
-	return strings.ToLower(class)
+	fallback := strings.ToLower(class)
+	return fallback, nil
 }
 
 // LoadSession reads session.json (v1 or v2) and re-launches saved applications
@@ -247,6 +275,14 @@ func (wm *PapyrWM) LoadSession() {
 	wm.restoreFocusAppliedByWS = make(map[int]bool)
 
 	for _, win := range norm.Pending {
+		if len(win.Args) > 0 {
+			wm.debugf("LoadSession: spawning args=%v for ws %d", win.Args, win.workspace)
+			if err := wm.Exec.Exec(win.Args[0], win.Args[1:]...); err != nil {
+				wm.debugf("LoadSession: FAILED %v: %v", win.Args, err)
+				log.Printf("Failed to restore app %v: %v", win.Args, err)
+			}
+			continue
+		}
 		if win.Exec == "" {
 			continue
 		}
@@ -255,8 +291,5 @@ func (wm *PapyrWM) LoadSession() {
 			wm.debugf("LoadSession: FAILED '%s': %v", win.Exec, err)
 			log.Printf("Failed to restore app '%s': %v", win.Exec, err)
 		}
-	}
-	if fIdx, ok := norm.FocusByWS[wm.ActiveWS]; ok {
-		wm.FocusIdx = fIdx
 	}
 }

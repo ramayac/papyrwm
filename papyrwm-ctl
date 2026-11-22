@@ -48,8 +48,12 @@ case "$CMD" in
 esac
 
 DISP="${DISPLAY:-:0}"
-DISP_NUM=$(echo "$DISP" | sed 's/^://' | cut -d. -f1)
-[ -z "$DISP_NUM" ] && DISP_NUM="0"
+DISP_NUM=$(printf '%s' "$DISP" | sed 's/.*://; s/\..*//')
+case "$DISP_NUM" in
+    ''|*[!A-Za-z0-9_-]*)
+        DISP_NUM="0"
+        ;;
+esac
 
 RUN_DIR="${XDG_RUNTIME_DIR:-${HOME}/.config/papyrwm}"
 SOCK="${RUN_DIR}/papyrwm-${DISP_NUM}.sock"

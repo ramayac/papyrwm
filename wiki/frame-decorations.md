@@ -164,7 +164,8 @@ Font resources are prepared before committing a live reload. A preparation
 failure preserves the previous configuration and returns an IPC error. If an
 enabled TrueType font cannot load at startup, the WM logs it and retries the
 same theme with the core font; if that also fails, a logged fallback switches
-effective appearance to `papyr`. Temporary drawing GCs match each frame's depth, including
+effective appearance to `papyr`. Per-frame cached GCs (`Frame.gc`, with a temporary
+GC fallback if unset) match each frame's depth, including
 32-bit clients; colors have opaque alpha. Normal quit releases resources while
 the connection remains usable; the X server releases them on disconnect/crash.
 

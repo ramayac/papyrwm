@@ -7,6 +7,24 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-11-22] fix | resolve all 23 audit006 findings (security, logic, perf, docs)
+
+- Resolved all 23 findings from [audit006.md](../audit006.md) on `docs/audit-006`:
+  - **Security (S1–S5):** Bounded IPC concurrency (16), 5s deadlines, `Stop()` active-connection teardown, `DISPLAY` sanitization + `fs.ModeSocket` unlink guard in `ipc.go` and `papyrwm-ctl`, atomic `0700` temp-dir socket creation, lossless session `Args` + `joinCommandLine`, and atomic default `config.json`.
+  - **Logic (L1–L9):** Reordered `Quit()` teardown & `ClearSession()` dialog cleanup, restored theme-picker focus to `focusedDialog`, unified `validateConfig` bounds (`gap`, `border_width`, `animation_duration_ms`), removed premature `LoadSession` `FocusIdx` write, added empty-workspace `SetInputFocus` & dialog `_NET_ACTIVE_WINDOW` hint, added RandR `recenterDialogs()`, unmapped inactive adopted dialogs, added `setClientMapped` `xDead` guard + `resizeFrameFullscreen` diffing, and clamped `papyr` `stripH` + checked `initStipple()` GC.
+  - **Performance (P1–P5):** Removed synchronous theme-picker `Expose` round-trip, added partial-row picker redraw, skipped unframed border/pixel updates during pan ticks, diffed `_NET_CLIENT_LIST`/`_NET_ACTIVE_WINDOW` in `applyState()`, and called `activeTween.Stop()` immediately on supersede/invalidate.
+  - **Docs (D1–D4):** Removed dead `wiki/retro-ui-plan.md` link in `README.md`, synced `README.md`, `CHANGELOG.md`, [frame-decorations.md](../frame-decorations.md), [margins.md](../margins.md), [dependencies.md](../dependencies.md), [ipc_plan.md](../ipc_plan.md), `Makefile`, and `Dockerfile`.
+
+## [2026-11-22] audit | add audit006 covering logic, security, performance, and doc drift
+
+- Audited `main` (`dee36f2`, post PR #15) across all production Go packages,
+  shell scripts, `Dockerfile`, `Makefile`, `README.md`, `CHANGELOG.md`, and
+  `wiki/`.
+- Added [audit006.md](../audit006.md) recording 23 verified findings (5 security,
+  9 logic/correctness, 5 performance, 4 documentation drift) with prioritized
+  remediation order; listed in [index.md](../index.md). Docs-only branch, no
+  runtime code changed.
+
 ## [2026-11-22] feature | implement 3-pass transient/dialog classifier and tile-inspired roadmap
 
 - Implemented three-pass floating/transient window classification and

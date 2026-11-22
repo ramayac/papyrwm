@@ -86,63 +86,31 @@ Examples:
 // ipc.go
 
 type IPCServer struct {
-    listener net.Listener
-    wm       *PapyrWM
-    quitting atomic.Bool
+    listener   net.Listener
+    socketPath string
+    wm         *PapyrWM
+    quitting   atomic.Bool
+    sem        chan struct{}
+    connsMu    sync.Mutex
+    conns      map[net.Conn]struct{}
+    wg         sync.WaitGroup
 }
 
-func (s *IPCServer) Start(socketPath string) error {
-    os.Remove(socketPath) // clean up stale socket from previous session
-    listener, err := net.Listen("unix", socketPath)
-    if err != nil {
-        return fmt.Errorf("ipc: listen: %w", err)
-    }
-    if err := os.Chmod(socketPath, 0600); err != nil {
-        return fmt.Errorf("ipc: chmod: %w", err)
-    }
-    s.listener = listener
-    go s.acceptLoop()
-    return nil
+func StartIPC(wm *PapyrWM, socketPath string) (*IPCServer, error) {
+    // 1. Dial-check existing socket; unlink stale socket only if fs.ModeSocket.
+    // 2. Listen inside a 0700 temp dir, chmod 0600, and atomically rename.
+    // 3. Start acceptLoop() bounded to 16 concurrent connections.
+    ...
 }
 
 func (s *IPCServer) Stop() {
-    s.quitting.Store(true)
-    if s.listener != nil {
-        s.listener.Close()
-    }
-}
-
-func (s *IPCServer) acceptLoop() {
-    for {
-        conn, err := s.listener.Accept()
-        if err != nil {
-            if s.quitting.Load() {
-                return
-            }
-            continue
-        }
-        go s.handleConn(conn)
-    }
+    // Closes listener, closes all active client connections, waits on wg,
+    // and removes s.socketPath if it is a socket.
 }
 
 func (s *IPCServer) handleConn(conn net.Conn) {
-    defer conn.Close()
-    scanner := bufio.NewScanner(conn)
-    // Increase buffer for large list-windows responses.
-    scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-    for scanner.Scan() {
-        line := scanner.Bytes()
-        var req struct {
-            Command string          `json:"command"`
-            Args    json.RawMessage `json:"args,omitempty"`
-        }
-        if err := json.Unmarshal(line, &req); err != nil {
-            writeResponse(conn, false, "invalid JSON: "+err.Error(), nil)
-            continue
-        }
-        resp := s.wm.handleIPCCommand(req.Command, req.Args)
-        fmt.Fprintln(conn, resp)
-    }
+    // Reads newline-delimited JSON with 5s read/write deadlines (64 KiB-1 MiB buffer)
+    // and dispatches read-only queries or mutating ClientMessage commands.
 }
 ```
 
@@ -175,7 +143,7 @@ exits non-zero when reply includes `"ok":false`.
 
 - **Startup:** `main()` computes `ipcSocketPath()` from `DISPLAY` and starts
   `IPCServer` on that per-display path.
-- **Shutdown:** `Quit()` stops IPC via `ipc.Stop(wm.ipcPath)` during teardown.
+- **Shutdown:** `Quit()` stops IPC via `wm.ipcServer.Stop()` during teardown.
 - **Crash recovery:** startup first dials the socket; if no listener answers,
   stale socket files are removed before binding.
 

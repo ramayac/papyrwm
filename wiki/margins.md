@@ -106,5 +106,6 @@ The top-level `warnings` lists asymmetric margins, unexpected gaps and
 expected/actual mismatches. Panorama files also list `panorama_strips` (source
 crop X, panorama X, width and camera per strip). `theme.font` records the
 text backend (`core`/`truetype`), source, file name, size, ascent and descent,
-and `theme_picker` gives the picker rectangle when it is open. Generate them with
-`PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1`.
+and `theme_picker` gives the picker rectangle when it is open. `dialogs` records
+tracked floating dialogs (window ID, parent, workspace, mapped state, geometry).
+Generate them with `PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1`.
