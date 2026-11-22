@@ -4,6 +4,7 @@ package wm
 
 import (
 	"encoding/binary"
+	"image"
 	"testing"
 
 	"github.com/jezek/xgb/xproto"
@@ -237,6 +238,121 @@ func TestIntegration_FloatingClassificationAndWorkspaceDialogs(t *testing.T) {
 
 	// Cleanup & leak check.
 	wm.unmanage(parent)
+	wm.releaseDecorationResources()
+	assertCleanWMState(t, wm)
+}
+
+func TestIntegration_FloatingDialogScreenshots(t *testing.T) {
+	disp, stop := startXvfb(t)
+	defer stop()
+
+	X, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatalf("NewConnDisplay: %v", err)
+	}
+	defer X.Conn().Close()
+
+	client, err := xgbutil.NewConnDisplay(disp)
+	if err != nil {
+		t.Fatalf("client NewConnDisplay: %v", err)
+	}
+	defer client.Conn().Close()
+
+	cfg := DefaultConfig()
+	cfg.AnimationDurationMs = 0
+	wm := newWM(X, cfg, xvfbWidth, xvfbHeight)
+	wm.internAtoms()
+	wm.initStipple()
+	wm.setupRootBackground()
+	wm.setNumberOfDesktopsHint()
+	wm.setCurrentDesktopHint()
+	defer wm.releaseDecorationResources()
+
+	const (
+		leftFill   uint32 = 0xffcc3333
+		centerFill uint32 = 0xff33aa33
+		dialogFill uint32 = 0xffddaa22
+	)
+	bgRGB := rgb(wm.decorationTheme().Palette.Background)
+
+	wLeft := createColoredSquare(t, client, "left-ribbon", leftFill)
+	wCenter := createColoredSquare(t, client, "focused-parent", centerFill)
+	client.Sync()
+	wm.manageWindow(wLeft, false)
+	wm.manageWindow(wCenter, true)
+	themePump(t, X)
+
+	// Create a centered EWMH dialog transient for wCenter with an explicit fill.
+	dlg := createSizedWindow(t, client, 0, 0, 360, 220, dialogFill)
+	if err := icccm.WmTransientForSet(client, dlg, wCenter); err != nil {
+		t.Fatalf("WmTransientForSet: %v", err)
+	}
+	if err := ewmh.WmWindowTypeSet(client, dlg, []string{"_NET_WM_WINDOW_TYPE_DIALOG"}); err != nil {
+		t.Fatalf("WmWindowTypeSet: %v", err)
+	}
+	client.Sync()
+	wm.manageWindow(dlg, true)
+	themePump(t, X)
+
+	imgRGB := func(img *image.RGBA, x, y int) uint32 {
+		c := img.RGBAAt(x, y)
+		return uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B)
+	}
+	capturePhase := func(label string) *image.RGBA {
+		t.Helper()
+		themePump(t, X)
+		assertLayoutClean(t, X, wm)
+		img := captureRoot(t, X)
+		path, err := writeArtifactPNG(img, label+".png")
+		if err != nil {
+			t.Fatalf("writeArtifactPNG(%s): %v", label, err)
+		}
+		t.Logf("screenshot saved: %s", path)
+		logLayoutMetadata(t, X, wm, label, "screenshot", path, nil)
+		return img
+	}
+
+	// Phase 1: Dialog centered over focused ribbon window.
+	openImg := capturePhase("floating-dialog-open")
+	if gotBg := imgRGB(openImg, 4, 4); gotBg != bgRGB {
+		t.Errorf("[open] desktop margin (4,4) pixel=%06x, want background %06x", gotBg, bgRGB)
+	}
+	if gotCenter := imgRGB(openImg, xvfbWidth/2, xvfbHeight/2); gotCenter != rgb(dialogFill) {
+		t.Errorf("[open] screen center pixel=%06x, want dialog fill %06x", gotCenter, rgb(dialogFill))
+	}
+	// Ribbon parent interior below the centered dialog must still show parent fill.
+	if gotParent := imgRGB(openImg, xvfbWidth/2, xvfbHeight-60); gotParent != rgb(centerFill) {
+		t.Errorf("[open] parent interior below dialog pixel=%06x, want %06x", gotParent, rgb(centerFill))
+	}
+
+	// Phase 2: Switch to empty workspace 1 -> both ribbon and dialog hidden.
+	if !wm.SwitchWorkspace(1) {
+		t.Fatal("SwitchWorkspace(1) returned false")
+	}
+	switchedImg := capturePhase("floating-dialog-ws-switched")
+	if gotCenter := imgRGB(switchedImg, xvfbWidth/2, xvfbHeight/2); gotCenter != bgRGB {
+		t.Errorf("[ws-switched] screen center pixel=%06x, want desktop background %06x", gotCenter, bgRGB)
+	}
+
+	// Phase 3: Switch back to workspace 0 -> dialog remapped above ribbon.
+	if !wm.SwitchWorkspace(0) {
+		t.Fatal("SwitchWorkspace(0) returned false")
+	}
+	restoredImg := capturePhase("floating-dialog-ws-restored")
+	if gotCenter := imgRGB(restoredImg, xvfbWidth/2, xvfbHeight/2); gotCenter != rgb(dialogFill) {
+		t.Errorf("[ws-restored] screen center pixel=%06x, want dialog fill %06x", gotCenter, rgb(dialogFill))
+	}
+
+	// Phase 4: Dismiss dialog -> underlying focused ribbon client fills screen center.
+	xwindow.New(client, dlg).Unmap()
+	client.Sync()
+	dismissedImg := capturePhase("floating-dialog-dismissed")
+	if gotCenter := imgRGB(dismissedImg, xvfbWidth/2, xvfbHeight/2); gotCenter != rgb(centerFill) {
+		t.Errorf("[dismissed] screen center pixel=%06x, want parent fill %06x", gotCenter, rgb(centerFill))
+	}
+
+	wm.unmanage(wLeft)
+	wm.unmanage(wCenter)
 	wm.releaseDecorationResources()
 	assertCleanWMState(t, wm)
 }
