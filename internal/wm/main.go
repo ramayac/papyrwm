@@ -46,7 +46,6 @@ type PapyrWM struct {
 	X                  *xgbutil.XUtil
 	Theme              Theme
 	titleFont          *titleFont
-	picker             *themePicker
 	drawer             *pluginDrawer
 	plugins            *PluginHost
 	pressedFrame       *Frame
@@ -933,7 +932,7 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 	}
 	wm.setTheme(theme)
 	wm.plugins = newDefaultPluginHost()
-	if err := wm.plugins.SyncConfig(wm); err != nil {
+	if err := wm.plugins.SyncConfig(wm, wm.Cfg); err != nil {
 		log.Printf("Plugin initialization warning: %v", err)
 	}
 	wm.publishIPCSnapshot()

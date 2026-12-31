@@ -54,9 +54,6 @@ func assertCleanWMState(t *testing.T, wm *PapyrWM) {
 	if wm.stipplePixmap != 0 {
 		t.Errorf("leaked stipplePixmap: 0x%x", wm.stipplePixmap)
 	}
-	if wm.picker != nil {
-		t.Errorf("leaked theme picker: %+v", wm.picker)
-	}
 	if wm.drawer != nil {
 		t.Errorf("leaked plugin drawer: %+v", wm.drawer)
 	}

@@ -62,6 +62,7 @@ type debugSessionFileInfo struct {
 	Version         int    `json:"version,omitempty"`
 	ActiveWorkspace int    `json:"active_workspace,omitempty"`
 	SavedWindows    int    `json:"saved_windows"`
+	ParseError      string `json:"parse_error,omitempty"`
 }
 
 // DebugSnapshot is the deterministic JSON diagnostic report emitted by the
@@ -84,7 +85,7 @@ type DebugSnapshot struct {
 	SavedPath       string               `json:"saved_path,omitempty"`
 }
 
-func inspectSessionFileMetadata() debugSessionFileInfo {
+func inspectSessionFileMetadata(wsCount, ratiosLen int) debugSessionFileInfo {
 	path := filepath.Join(configDir(), "session.json")
 	info := debugSessionFileInfo{Path: path}
 	data, err := os.ReadFile(path)
@@ -93,24 +94,17 @@ func inspectSessionFileMetadata() debugSessionFileInfo {
 	}
 	info.Exists = true
 	var sf SessionState
-	if err := json.Unmarshal(data, &sf); err == nil && (sf.Version > 0 || len(sf.Workspaces) > 0) {
-		info.Version = sf.Version
-		info.ActiveWorkspace = sf.ActiveWorkspace + 1
-		for _, ws := range sf.Workspaces {
-			info.SavedWindows += len(ws.Windows)
-		}
+	if err := json.Unmarshal(data, &sf); err != nil {
+		info.ParseError = err.Error()
 		return info
 	}
-	if len(sf.Windows) > 0 {
+	norm := normalizeSession(sf, wsCount, ratiosLen)
+	info.Version = sf.Version
+	if info.Version == 0 && len(sf.Windows) > 0 {
 		info.Version = 1
-		info.SavedWindows = len(sf.Windows)
-		return info
 	}
-	var legacy []SavedWindow
-	if err := json.Unmarshal(data, &legacy); err == nil {
-		info.Version = 1
-		info.SavedWindows = len(legacy)
-	}
+	info.ActiveWorkspace = norm.ActiveWorkspace + 1
+	info.SavedWindows = len(norm.Pending)
 	return info
 }
 
@@ -129,16 +123,12 @@ func buildDebugSnapshot(wm *PapyrWM) DebugSnapshot {
 		placements := ws.ComputeLayout(params, camX)
 		wins := make([]debugWindowInfo, 0, len(ws.Windows))
 		for i, wid := range ws.Windows {
-			ratioIdx := 0
-			if len(ratios) > 0 {
-				ratioIdx = ws.RatioIdx(i) % len(ratios)
-			}
 			dw := debugWindowInfo{
 				Index:      i,
 				ID:         uint32(wid),
 				Focused:    i == ws.FocusIdx,
 				Fullscreen: wid == ws.FullscreenWin && wid != 0,
-				WidthRatio: ratios[ratioIdx],
+				WidthRatio: ws.WindowWidthRatio(i, ratios),
 			}
 			if f := wm.Frames[wid]; f != nil {
 				dw.FrameID = uint32(f.FrameID)
@@ -198,7 +188,7 @@ func buildDebugSnapshot(wm *PapyrWM) DebugSnapshot {
 		Plugins:         plugins,
 		Workspaces:      workspaces,
 		Dialogs:         dialogs,
-		SessionFile:     inspectSessionFileMetadata(),
+		SessionFile:     inspectSessionFileMetadata(len(wm.Workspaces), len(ratios)),
 	}
 }
 

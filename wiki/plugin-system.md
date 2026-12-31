@@ -79,11 +79,11 @@ Pressing `Mod4-p` (or running `papyrwm-ctl plugins-popup`) opens the interactive
 | ID | Group | Default | Shortcut | IPC Command | Purpose |
 |---|---|---|---|---|---|
 | `workspaces` | Navigation & Layout | ON | `Mod4-1..0`, `Mod4-Shift-1..0` | `workspace <N>`, `move-to-workspace <N>` | Multi-workspace switching and window movement. Disabling consolidates open windows onto workspace 1 (`resizeWorkspaces(1)`) for single-ribbon mode. |
-| `window_overview` | Navigation & Layout | ON | `Mod4-o` | `overview` | Searchable cross-workspace window jump list with live type-to-filter and `Enter` jump. |
+| `window_overview` | Navigation & Layout | ON | `Mod4-o` | `overview` | Searchable cross-workspace jump list covering both ribbon windows and floating dialogs (`[floating]`), with live type-to-filter (`Ctrl+U` clears, `Ctrl+C`/`Mod4-o`/`Esc` closes) and `Enter` jump. |
 | `window_rules` | Navigation & Layout | ON | — | — | Matches `config.json` `rules` (`class`, `instance`) to assign initial `workspace`, `width_ratio`, or `float: true`. |
 | `theme_picker` | UI & Overlays | ON | `Mod4-t` | `theme-picker` | Live keyboard theme selector with atomic `config.json` persistence. |
 | `minimap` | UI & Overlays | ON | `Mod4-m` | `minimap` | Non-focus-stealing HUD combining clickable workspace pips (`1..N`) with a clickable 1D active-ribbon radar and camera viewport bracket (`mode`: `toggle`, `auto`, `always`). |
-| `screenshots` | Tools & Capture | ON | `Print`, `Mod4-Print` | `screenshot [root\|window\|panorama]` | Pure-Go X11 PNG capture (`root` viewport, focused `window` crop, or stitched active-ribbon `panorama`). |
+| `screenshots` | Tools & Capture | ON | `Print`, `Mod4-Print` | `screenshot [root\|window\|panorama]` | Pure-Go X11 PNG capture (`root` viewport, focused `window` crop, or stitched active-ribbon `panorama`); `plugins.screenshots.mode` sets the default mode for `Print` and bare `papyrwm-ctl screenshot`. |
 | `debug_session` | Debug & Testing | OFF | `Mod4-F12` | `debug-snapshot` | Writes `~/.config/papyrwm/debug-snapshot.json` (`0600`) and returns live WM diagnostic state over IPC. |
 | `spawn_test_windows` | Debug & Testing | OFF | `Mod4-F9` | `spawn-test-window [color]` | Spawns solid-coloured test windows cycling through `internal/mockcolors` via `papyr-mock` or `papyrwm --internal-test-window`. |
 
@@ -100,6 +100,7 @@ Pressing `Mod4-p` (or running `papyrwm-ctl plugins-popup`) opens the interactive
     },
     "screenshots": {
       "enabled": true,
+      "mode": "root",
       "dir": "/home/user/Pictures/papyrwm"
     },
     "debug_session": { "enabled": false },

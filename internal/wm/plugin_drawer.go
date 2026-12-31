@@ -18,12 +18,9 @@ type drawerRow struct {
 
 type pluginDrawer struct {
 	overlaySurface
-	rows       []drawerRow
-	selectable []int // indices into rows for selectable plugin items
-	selPos     int   // index into selectable
-	first      int   // first visible row index
-	visRows    int   // number of visible rows
-	err        string
+	groupedListCursor
+	rows []drawerRow
+	err  string
 }
 
 // buildDrawerRows constructs the grouped display rows and selectable row indices
@@ -68,19 +65,16 @@ func buildDrawerRows(infos []PluginInfo) ([]drawerRow, []int) {
 	return rows, selectable
 }
 
-func (d *pluginDrawer) selectedRowIdx() int {
-	if len(d.selectable) == 0 {
-		return 0
-	}
-	d.selPos = max(0, min(len(d.selectable)-1, d.selPos))
-	return d.selectable[d.selPos]
+func (d *pluginDrawer) isHeaderRow(idx int) bool {
+	return idx >= 0 && idx < len(d.rows) && d.rows[idx].header
 }
 
 func (d *pluginDrawer) selectedPluginID() string {
-	if len(d.selectable) == 0 {
+	idx, ok := d.selectedRowIdx()
+	if !ok {
 		return ""
 	}
-	return d.rows[d.selectedRowIdx()].pluginID
+	return d.rows[idx].pluginID
 }
 
 func (d *pluginDrawer) syncModel(infos []PluginInfo, preserveID string) {
@@ -99,27 +93,7 @@ func (d *pluginDrawer) syncModel(infos []PluginInfo, preserveID string) {
 		}
 	}
 	d.selPos = max(0, min(len(d.selectable)-1, d.selPos))
-	d.keepSelectionVisible()
-}
-
-func (d *pluginDrawer) keepSelectionVisible() {
-	if len(d.rows) == 0 || d.visRows <= 0 {
-		d.first = 0
-		return
-	}
-	rowIdx := d.selectedRowIdx()
-	// Include the group header above the first plugin in a group when scrolling up.
-	anchor := rowIdx
-	if anchor > 0 && d.rows[anchor-1].header {
-		anchor--
-	}
-	if anchor < d.first {
-		d.first = anchor
-	}
-	if rowIdx >= d.first+d.visRows {
-		d.first = rowIdx - d.visRows + 1
-	}
-	d.first = max(0, min(d.first, max(0, len(d.rows)-d.visRows)))
+	d.keepVisible(len(d.rows), d.isHeaderRow)
 }
 
 func (wm *PapyrWM) openPluginDrawer() error {
@@ -130,7 +104,6 @@ func (wm *PapyrWM) openPluginDrawer() error {
 	if wm.quitting || wm.X == nil || wm.xDead.Load() {
 		return fmt.Errorf("window manager is not available")
 	}
-	wm.closeModalsExcept("plugins", false)
 
 	d := &pluginDrawer{}
 	if wm.plugins != nil {
@@ -139,6 +112,8 @@ func (wm *PapyrWM) openPluginDrawer() error {
 	if err := d.open(wm, "PapyrWM Plugins", true, 0); err != nil {
 		return fmt.Errorf("create plugin drawer: %w", err)
 	}
+
+	wm.closeModalsExcept("plugins", false)
 	wm.drawer = d
 	ok := false
 	defer func() {
@@ -161,14 +136,20 @@ func (wm *PapyrWM) openPluginDrawer() error {
 		}
 		switch keybind.LookupString(wm.X, 0, e.Detail) {
 		case "Up", "k":
-			wm.movePluginDrawer(-1)
+			if d.move(-1, len(d.rows), d.isHeaderRow) {
+				wm.drawPluginDrawer()
+			}
 		case "Down", "j":
-			wm.movePluginDrawer(1)
+			if d.move(1, len(d.rows), d.isHeaderRow) {
+				wm.drawPluginDrawer()
+			}
 		case "Home":
-			wm.jumpPluginDrawer(0)
+			if d.jump(0, len(d.rows), d.isHeaderRow) {
+				wm.drawPluginDrawer()
+			}
 		case "End":
-			if len(d.selectable) > 0 {
-				wm.jumpPluginDrawer(len(d.selectable) - 1)
+			if len(d.selectable) > 0 && d.jump(len(d.selectable)-1, len(d.rows), d.isHeaderRow) {
+				wm.drawPluginDrawer()
 			}
 		case " ", "space":
 			wm.toggleSelectedDrawerPlugin()
@@ -191,30 +172,12 @@ func (wm *PapyrWM) positionPluginDrawer() {
 	if d == nil || d.window == 0 {
 		return
 	}
-	d.visRows = d.configureCentered(wm, 520, 12, max(1, len(d.rows)), 5)
-	d.keepSelectionVisible()
-}
-
-func (wm *PapyrWM) movePluginDrawer(delta int) {
-	d := wm.drawer
-	if d == nil || len(d.selectable) == 0 {
-		return
+	chromeRows := 3
+	if d.err != "" {
+		chromeRows = 4
 	}
-	wm.jumpPluginDrawer(max(0, min(len(d.selectable)-1, d.selPos+delta)))
-}
-
-func (wm *PapyrWM) jumpPluginDrawer(pos int) {
-	d := wm.drawer
-	if d == nil || len(d.selectable) == 0 {
-		return
-	}
-	next := max(0, min(len(d.selectable)-1, pos))
-	if next == d.selPos {
-		return
-	}
-	d.selPos = next
-	d.keepSelectionVisible()
-	wm.drawPluginDrawer()
+	d.visRows = d.configureCentered(wm, 520, 12, max(1, len(d.rows)), chromeRows)
+	d.keepVisible(len(d.rows), d.isHeaderRow)
 }
 
 func (wm *PapyrWM) toggleSelectedDrawerPlugin() {
@@ -267,34 +230,14 @@ func (wm *PapyrWM) drawPluginDrawer() {
 	if d == nil || d.window == 0 || d.gc == 0 || wm.xDead.Load() {
 		return
 	}
-	pal := wm.Theme.Palette
+	pal := wm.decorationTheme().Palette
 	d.drawBevelPanel(wm, "Plugins & Mods")
-
-	if len(d.rows) == 0 {
-		d.drawLineText(wm, "No plugins registered.", 6, 4+d.rowH, pal.Outline, pal.Face)
-	} else {
-		selIdx := d.selectedRowIdx()
-		for vis := 0; vis < d.visRows && d.first+vis < len(d.rows); vis++ {
-			idx := d.first + vis
-			row := d.rows[idx]
-			y := 4 + (vis+1)*d.rowH
-			fg, bg := pal.Outline, pal.Face
-			if row.header {
-				fg, bg = pal.TextInactive, pal.TitleInactive
-			} else if idx == selIdx {
-				fg, bg = pal.TextActive, pal.TitleActive
-			}
-			d.fill(wm, 6, y, d.width-12, d.rowH, bg)
-			d.drawLineText(wm, row.label, 6, y, fg, bg)
-		}
-	}
+	d.drawGroupedRows(wm, len(d.rows), d.groupedListCursor, func(idx int) groupedDisplayRow {
+		return groupedDisplayRow{header: d.rows[idx].header, label: d.rows[idx].label}
+	}, "No plugins registered.")
 
 	y := 4 + (d.visRows+1)*d.rowH
-	countLabel := "0/0"
-	if len(d.selectable) > 0 {
-		countLabel = fmt.Sprintf("%d/%d", d.selPos+1, len(d.selectable))
-	}
-	d.drawLineText(wm, countLabel+"  Up/Down: select   Space: toggle + save", 4, y, pal.Outline, pal.Face)
+	d.drawLineText(wm, d.countLabel()+"  Up/Down: select   Space: toggle + save", 4, y, pal.Outline, pal.Face)
 	d.drawLineText(wm, "Enter/Esc: close   [x] active plugin", 4, y+d.rowH, pal.Outline, pal.Face)
 	if d.err != "" {
 		d.drawLineText(wm, "Error: "+d.err, 4, y+2*d.rowH, pal.Outline, pal.Face)

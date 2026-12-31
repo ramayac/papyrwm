@@ -177,9 +177,9 @@ func collectLayoutMetadata(X *xgbutil.XUtil, wm *PapyrWM, label, kind, image str
 		FullscreenWin: uint32(wm.FullscreenWin),
 	}
 	font := wm.titleFont
-	if wm.picker != nil {
-		font = wm.picker.font
-		if g, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(wm.picker.window)).Reply(); err == nil {
+	if p := wm.activeThemePicker(); p != nil {
+		font = p.font
+		if g, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(p.window)).Reply(); err == nil {
 			m.Picker = &layoutRect{int(g.X), int(g.Y), int(g.Width), int(g.Height)}
 		}
 	}

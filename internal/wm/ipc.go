@@ -53,6 +53,10 @@ type ipcResponse struct {
 	Data  json.RawMessage `json:"data,omitempty"`
 }
 
+func isASCIIIdentChar(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-'
+}
+
 // sanitizeDisplayName extracts the display identifier after the last ':' and
 // before '.', restricting it strictly to [A-Za-z0-9_-] to prevent path traversal.
 func sanitizeDisplayName(raw string) string {
@@ -64,10 +68,8 @@ func sanitizeDisplayName(raw string) string {
 	if d == "" {
 		return "0"
 	}
-	for i := 0; i < len(d); i++ {
-		c := d[i]
-		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
-		if !isValid {
+	for _, r := range d {
+		if !isASCIIIdentChar(r) {
 			return "0"
 		}
 	}
@@ -424,14 +426,10 @@ func (wm *PapyrWM) publishIPCSnapshot() {
 	ratios := wm.widthRatios()
 	wins := make([]winInfo, 0, len(ws.Windows))
 	for i, winID := range ws.Windows {
-		ratioIdx := 0
-		if len(ratios) > 0 {
-			ratioIdx = ws.RatioIdx(i) % len(ratios)
-		}
 		wins = append(wins, winInfo{
 			ID:         winID,
 			Focused:    i == ws.FocusIdx,
-			WidthRatio: ratios[ratioIdx],
+			WidthRatio: ws.WindowWidthRatio(i, ratios),
 		})
 	}
 	var plugins []PluginInfo

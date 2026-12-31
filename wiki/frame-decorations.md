@@ -50,8 +50,8 @@ sit in the title bar (raised `face` squares of `titlebar-4` px): miniaturize □
 (collapse), slide ◄, slide ►, close ✕. The focused title bar is black with
 white centered text; unfocused is grey with black text. The resize bar is
 decorative (PapyrWM sizes windows via width ratios), with Window Maker-style
-grip notches 28px from each corner. Collapsed width is `4·(titlebar-4)+12`
-(68px at 20px). Press/release semantics match win31.
+grip notches 28px from each corner. Collapsed width is `4 + 4·(titlebar-2)`
+(76px at 20px). Press/release semantics match win31.
 
 ## FastTracker II style
 
@@ -79,7 +79,7 @@ panel seam. When the bottom row has no controls and frame width exceeds 120px,
 the 6px bottom strip draws 1px chiseled divider grooves at `32` and `width - 34`.
 When controls move to `bottom_left` or `bottom_right`, the bottom extent grows
 to `titlebar+6` and omits the divider grooves. Collapsed width is
-`4·(titlebar-4)+20` (84px at 20px).
+`12 + 4·(titlebar-2)` (84px at 20px).
 
 ## Configurable button placement
 
@@ -153,11 +153,12 @@ client insets and button rectangles to drawing, hit-testing and layout.
 | Preset | Left/right | Top/bottom | Collapsed outer width |
 |---|---|---|---|
 | `win31` | 4px each | caption height + 4px each (26px by default) | 2 x caption height + 8px (52px by default) |
-| `fasttracker` | 4px each | top caption height + 6px, bottom 6px (26px / 6px by default) | 4 x (caption height - 4) + 20px (84px by default) |
+| `windowmaker` | 1px each | top caption height + 2px, bottom 8px (22px / 8px by default) | 4 + 4 x (caption height - 2) (76px by default) |
+| `fasttracker` | 4px each | top caption height + 6px, bottom 6px (26px / 6px by default) | 12 + 4 x (caption height - 2) (84px by default) |
 | `papyr` | 8px each | 8px each | 32px |
 
 Retro controls are caption height minus 4px square. `titlebar_height` accepts
-18..40px for `win31`, subject to measured font fit; omitted means 22px.
+18..40px for `win31`, `windowmaker`, and `fasttracker`, subject to measured font fit; omitted means 22px (`win31`) or 20px (`windowmaker`/`fasttracker`).
 `papyr` is titleless and accepts only zero or an omitted height.
 Collapsed entries hide title and client while retaining all four controls.
 Frame/client sizes remain positive and within the signed drawing coordinate

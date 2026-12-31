@@ -52,15 +52,23 @@ func (p *workspacesPlugin) KeyBindings(wm *PapyrWM) []PluginKeyBinding {
 	return bindings
 }
 
+func validateWorkspaceArg(wm *PapyrWM, arg int) (int, error) {
+	target := arg - 1
+	if target < 0 || target >= len(wm.Workspaces) {
+		return -1, fmt.Errorf("workspace %d out of range [1, %d]", arg, len(wm.Workspaces))
+	}
+	return target, nil
+}
+
 func (p *workspacesPlugin) IPCCommands() []PluginIPCCommand {
 	return []PluginIPCCommand{
 		{
 			Name:     "workspace",
 			ReadOnly: false,
 			Run: func(wm *PapyrWM, req ipcRequest) (json.RawMessage, error) {
-				target := req.Arg - 1
-				if target < 0 || target >= len(wm.Workspaces) {
-					return nil, fmt.Errorf("workspace %d out of range [1, %d]", req.Arg, len(wm.Workspaces))
+				target, err := validateWorkspaceArg(wm, req.Arg)
+				if err != nil {
+					return nil, err
 				}
 				wm.SwitchWorkspace(target)
 				return nil, nil
@@ -70,9 +78,9 @@ func (p *workspacesPlugin) IPCCommands() []PluginIPCCommand {
 			Name:     "move-to-workspace",
 			ReadOnly: false,
 			Run: func(wm *PapyrWM, req ipcRequest) (json.RawMessage, error) {
-				target := req.Arg - 1
-				if target < 0 || target >= len(wm.Workspaces) {
-					return nil, fmt.Errorf("workspace %d out of range [1, %d]", req.Arg, len(wm.Workspaces))
+				target, err := validateWorkspaceArg(wm, req.Arg)
+				if err != nil {
+					return nil, err
 				}
 				wm.MoveFocusedToWorkspace(target)
 				return nil, nil

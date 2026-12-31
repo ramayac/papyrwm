@@ -91,32 +91,46 @@ func TestWindowOverviewPureModelAndFiltering(t *testing.T) {
 		10: "Alpha Browser",
 		11: "Kitty Terminal",
 		20: "FastTracker Studio",
+		30: "CopyQ Clipboard",
 	}
 	minimized := map[xproto.Window]bool{20: true}
+	floating := []overviewFloating{{WinID: 30, Workspace: 1}}
 
-	rows, sel, initPos := buildOverviewRows([]*Workspace{ws0, ws1, ws2}, 0, titles, minimized, "")
-	// Expect: [hdr ws1, win10, win11, hdr ws3, win20] => 5 rows, 3 selectable, initPos=1 (win11).
-	if len(rows) != 5 || len(sel) != 3 || initPos != 1 {
+	rows, sel, initPos := buildOverviewRows([]*Workspace{ws0, ws1, ws2}, 0, titles, minimized, floating, 0, "")
+	// Expect: [hdr ws1, win10, win11, hdr ws2, dlg30, hdr ws3, win20] => 7 rows, 4 selectable, initPos=1 (win11).
+	if len(rows) != 7 || len(sel) != 4 || initPos != 1 {
 		t.Fatalf("unexpected overview rows=%d sel=%d initPos=%d", len(rows), len(sel), initPos)
 	}
-	if !strings.Contains(rows[0].label, "(active)") || !strings.HasPrefix(rows[2].label, "* ") || !strings.Contains(rows[4].label, "[collapsed]") {
+	if !strings.Contains(rows[0].label, "(active)") || !strings.HasPrefix(rows[2].label, "* ") || !strings.Contains(rows[4].label, "[floating]") || !strings.Contains(rows[6].label, "[collapsed]") {
 		t.Fatalf("unexpected row labels: %+v", rows)
 	}
 
+	// When a floating dialog is focused on the active workspace, initial selection points to it.
+	_, _, dlgPos := buildOverviewRows([]*Workspace{ws0, ws1, ws2}, 1, titles, minimized, floating, 30, "")
+	if dlgPos != 2 {
+		t.Fatalf("expected initialSel=2 on focused floating dialog, got %d", dlgPos)
+	}
+
 	// Substring filter by title ("kitty") narrows to win11.
-	fRows, fSel, _ := buildOverviewRows([]*Workspace{ws0, ws1, ws2}, 0, titles, minimized, "KITTY")
+	fRows, fSel, _ := buildOverviewRows([]*Workspace{ws0, ws1, ws2}, 0, titles, minimized, floating, 0, "KITTY")
 	if len(fSel) != 1 || fRows[fSel[0]].winID != 11 {
 		t.Fatalf("title filter failed: rows=%+v sel=%v", fRows, fSel)
 	}
 
+	// Substring filter by "floating" narrows to CopyQ floating window.
+	flRows, flSel, _ := buildOverviewRows([]*Workspace{ws0, ws1, ws2}, 0, titles, minimized, floating, 0, "floating")
+	if len(flSel) != 1 || flRows[flSel[0]].winID != 30 || !flRows[flSel[0]].floating {
+		t.Fatalf("floating filter failed: rows=%+v sel=%v", flRows, flSel)
+	}
+
 	// Substring filter by workspace number ("ws 3") narrows to workspace 3 windows.
-	wRows, wSel, _ := buildOverviewRows([]*Workspace{ws0, ws1, ws2}, 0, titles, minimized, "ws 3")
+	wRows, wSel, _ := buildOverviewRows([]*Workspace{ws0, ws1, ws2}, 0, titles, minimized, floating, 0, "ws 3")
 	if len(wSel) != 1 || wRows[wSel[0]].winID != 20 {
 		t.Fatalf("workspace filter failed: rows=%+v sel=%v", wRows, wSel)
 	}
 
 	// Non-matching filter returns empty slices cleanly.
-	eRows, eSel, _ := buildOverviewRows([]*Workspace{ws0, ws1, ws2}, 0, titles, minimized, "nonexistent")
+	eRows, eSel, _ := buildOverviewRows([]*Workspace{ws0, ws1, ws2}, 0, titles, minimized, floating, 0, "nonexistent")
 	if len(eRows) != 0 || len(eSel) != 0 {
 		t.Fatalf("expected empty filter result, got %+v", eRows)
 	}

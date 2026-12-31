@@ -18,6 +18,20 @@ import (
 	"github.com/jezek/xgbutil"
 )
 
+// saveIntegrationImageIfRequested writes img and its layout JSON sidecar only
+// when the test failed or PAPYRWM_TEST_DUMP_SCREENSHOTS=1 (such as make test-matrix-artifacts).
+func saveIntegrationImageIfRequested(t *testing.T, X *xgbutil.XUtil, wm *PapyrWM, img image.Image, label string) {
+	t.Helper()
+	if os.Getenv("PAPYRWM_TEST_DUMP_SCREENSHOTS") != "1" && !t.Failed() {
+		return
+	}
+	path, err := writeArtifactPNG(img, sanitizeArtifactLabel(label)+".png")
+	if err != nil {
+		t.Fatalf("writeArtifactPNG(%s): %v", label, err)
+	}
+	logLayoutMetadata(t, X, wm, label, "screenshot", path, nil)
+}
+
 // screenshotOnExit captures the root window (and, when wm is non-nil, a
 // <label>.json sidecar) on failure or when PAPYRWM_TEST_DUMP_SCREENSHOTS=1.
 func screenshotOnExit(t *testing.T, X *xgbutil.XUtil, wm *PapyrWM, label string) func() {

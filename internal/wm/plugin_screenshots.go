@@ -68,6 +68,17 @@ func (p *screenshotsPlugin) outputDir(wm *PapyrWM) string {
 	return filepath.Join(configDir(), "screenshots")
 }
 
+func (p *screenshotsPlugin) defaultMode(wm *PapyrWM) string {
+	if wm != nil && wm.Cfg.Plugins != nil {
+		if m := strings.TrimSpace(wm.Cfg.Plugins[pluginIDScreenshots].Mode); m != "" {
+			if norm, err := normalizeScreenshotMode(m); err == nil {
+				return norm
+			}
+		}
+	}
+	return screenshotModeRoot
+}
+
 func normalizeScreenshotMode(raw string) (string, error) {
 	m := strings.ToLower(strings.TrimSpace(raw))
 	if m == "" {
@@ -82,6 +93,9 @@ func normalizeScreenshotMode(raw string) (string, error) {
 }
 
 func (p *screenshotsPlugin) captureAndSave(wm *PapyrWM, rawMode string) (screenshotResult, error) {
+	if strings.TrimSpace(rawMode) == "" {
+		rawMode = p.defaultMode(wm)
+	}
 	mode, err := normalizeScreenshotMode(rawMode)
 	if err != nil {
 		return screenshotResult{}, err
@@ -125,7 +139,7 @@ func (p *screenshotsPlugin) KeyBindings(wm *PapyrWM) []PluginKeyBinding {
 			Name: "Screenshot",
 			Key:  wm.Cfg.Keys.Screenshot,
 			Run: func() {
-				res, err := p.captureAndSave(wm, screenshotModeRoot)
+				res, err := p.captureAndSave(wm, "")
 				if err != nil {
 					log.Printf("Screenshot failed: %v", err)
 					return

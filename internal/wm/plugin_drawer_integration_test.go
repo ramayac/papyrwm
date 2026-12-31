@@ -4,6 +4,7 @@
 package wm
 
 import (
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +18,24 @@ import (
 	"github.com/jezek/xgbutil/xwindow"
 )
 
-func overlayTapKey(t *testing.T, wm *PapyrWM, win xproto.Window, sym string) {
+func createTitledClient(t *testing.T, wm *PapyrWM, client *xgbutil.XUtil, title string, fill uint32) *xwindow.Window {
+	t.Helper()
+	w, err := xwindow.Create(client, client.RootWin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := xproto.ChangeWindowAttributesChecked(client.Conn(), w.Id, xproto.CwBackPixel, []uint32{fill}).Check(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ewmh.WmNameSet(client, w.Id, title); err != nil {
+		t.Fatal(err)
+	}
+	client.Sync()
+	wm.manageWindow(w.Id, true)
+	return w
+}
+
+func overlayTapModifiedKey(t *testing.T, wm *PapyrWM, win xproto.Window, sym string, modState uint16) {
 	t.Helper()
 	var code xproto.Keycode
 	for _, c := range keybind.StrToKeycodes(wm.X, sym) {
@@ -36,6 +54,7 @@ func overlayTapKey(t *testing.T, wm *PapyrWM, win xproto.Window, sym string) {
 	for _, press := range []bool{true, false} {
 		raw := xproto.KeyPressEvent{
 			Detail:     code,
+			State:      modState,
 			Root:       wm.X.RootWin(),
 			Event:      win,
 			SameScreen: true,
@@ -48,44 +67,62 @@ func overlayTapKey(t *testing.T, wm *PapyrWM, win xproto.Window, sym string) {
 			payload = string(rel.Bytes())
 		}
 		if err := xproto.SendEventChecked(wm.X.Conn(), false, win, xproto.EventMaskKeyPress, payload).Check(); err != nil {
-			t.Fatalf("send %s (press=%v): %v", sym, press, err)
+			t.Fatalf("send %s (state=0x%x press=%v): %v", sym, modState, press, err)
 		}
 	}
 	themePump(t, wm.X)
+}
+
+func overlayTapKey(t *testing.T, wm *PapyrWM, win xproto.Window, sym string) {
+	t.Helper()
+	overlayTapModifiedKey(t, wm, win, sym, 0)
 }
 
 func TestIntegration_PluginDrawerLifecycleAndMutualExclusion(t *testing.T) {
 	wm, client := pickerTestWM(t)
 	pA := &stubPlugin{id: "nav_mod", title: "Nav Mod", group: pluginGroupNavigation, defEnabled: true}
 	pB := &stubPlugin{id: "dbg_mod", title: "Debug Mod", group: pluginGroupDebug, defEnabled: false}
-	wm.plugins = newPluginHost(pA, pB)
-	if err := wm.plugins.SyncConfig(wm); err != nil {
+	wm.plugins = newPluginHost(newThemePickerPlugin(), pA, pB)
+	if err := wm.plugins.SyncConfig(wm, wm.Cfg); err != nil {
 		t.Fatal(err)
 	}
 	wm.publishIPCSnapshot()
 
-	win, err := xwindow.Create(client, client.RootWin())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := xproto.ChangeWindowAttributesChecked(client.Conn(), win.Id, xproto.CwBackPixel, []uint32{0xff336699}).Check(); err != nil {
-		t.Fatal(err)
-	}
-	wm.manageWindow(win.Id, true)
+	win := createTitledClient(t, wm, client, "Drawer Client", 0xff336699)
 	themePump(t, wm.X)
 
 	// Open theme picker first, then open plugin drawer: modal mutual exclusion closes picker cleanly.
 	if err := wm.openThemePicker(); err != nil {
 		t.Fatal(err)
 	}
-	if wm.picker == nil {
+	if wm.activeThemePicker() == nil {
 		t.Fatal("expected theme picker to open")
 	}
 	if err := wm.openPluginDrawer(); err != nil {
 		t.Fatal(err)
 	}
-	if wm.picker != nil || wm.drawer == nil {
-		t.Fatalf("expected drawer to replace picker cleanly: picker=%v drawer=%v", wm.picker, wm.drawer)
+	if wm.activeThemePicker() != nil || wm.drawer == nil {
+		t.Fatalf("expected drawer to replace picker cleanly: picker=%v drawer=%v", wm.activeThemePicker(), wm.drawer)
+	}
+
+	// Verify failed modal-to-modal handoff preserves the active modal and its X11 input focus.
+	notADir := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(notADir, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldThemeDir := userThemeDir
+	userThemeDir = func() string { return notADir }
+	err := wm.openThemePicker()
+	userThemeDir = oldThemeDir
+	if err == nil {
+		t.Fatal("expected openThemePicker error when userThemeDir is a regular file")
+	}
+	if wm.drawer == nil {
+		t.Fatal("failed openThemePicker closed existing plugin drawer")
+	}
+	focusDuringErr, err := xproto.GetInputFocus(wm.X.Conn()).Reply()
+	if err != nil || focusDuringErr.Focus != wm.drawer.window {
+		t.Fatalf("failed modal handoff dropped drawer focus: got 0x%x want 0x%x (err=%v)", focusDuringErr.Focus, wm.drawer.window, err)
 	}
 
 	// Verify WM_CLASS tagging on drawer window.
@@ -94,10 +131,13 @@ func TestIntegration_PluginDrawerLifecycleAndMutualExclusion(t *testing.T) {
 		t.Fatalf("unexpected drawer WM_CLASS: %+v err=%v", cls, err)
 	}
 
-	// Navigate down to dbg_mod and press space to enable + persist to config.json.
-	overlayTapKey(t, wm, wm.drawer.window, "Down")
-	if wm.drawer.selectedPluginID() != "dbg_mod" {
-		t.Fatalf("expected selection on dbg_mod, got %q", wm.drawer.selectedPluginID())
+	// Navigate down past theme_picker + nav_mod to dbg_mod and press space to enable + persist.
+	for wm.drawer.selectedPluginID() != "dbg_mod" {
+		prev := wm.drawer.selectedPluginID()
+		overlayTapKey(t, wm, wm.drawer.window, "Down")
+		if wm.drawer.selectedPluginID() == prev {
+			t.Fatalf("failed to reach dbg_mod; stuck on %q", prev)
+		}
 	}
 	overlayTapKey(t, wm, wm.drawer.window, "space")
 	if !wm.plugins.IsEnabled("dbg_mod") {
@@ -167,7 +207,7 @@ func TestIntegration_PluginDrawerTextBackends(t *testing.T) {
 				&stubPlugin{id: "minimap", title: "Ribbon Minimap", group: pluginGroupUI, defEnabled: true},
 				&stubPlugin{id: "debug_session", title: "Debug Session", group: pluginGroupDebug, defEnabled: false},
 			)
-			if err := wm.plugins.SyncConfig(wm); err != nil {
+			if err := wm.plugins.SyncConfig(wm, wm.Cfg); err != nil {
 				t.Fatal(err)
 			}
 			wm.internAtoms()
@@ -176,15 +216,7 @@ func TestIntegration_PluginDrawerTextBackends(t *testing.T) {
 			defer wm.releaseDecorationResources()
 			wm.setupRootBackground()
 
-			win, err := xwindow.Create(client, client.RootWin())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := xproto.ChangeWindowAttributesChecked(client.Conn(), win.Id, xproto.CwBackPixel, []uint32{0xff228844}).Check(); err != nil {
-				t.Fatal(err)
-			}
-			_ = ewmh.WmNameSet(client, win.Id, "Drawer Preview Window")
-			wm.manageWindow(win.Id, true)
+			_ = createTitledClient(t, wm, client, "Drawer Preview Window", 0xff228844)
 			if err := wm.openPluginDrawer(); err != nil {
 				t.Fatal(err)
 			}
@@ -193,18 +225,19 @@ func TestIntegration_PluginDrawerTextBackends(t *testing.T) {
 			if wm.drawer == nil || wm.drawer.font == nil || wm.drawer.font.spec.Enabled != truetype {
 				t.Fatalf("unexpected drawer font backend for truetype=%v", truetype)
 			}
-			pal := wm.Theme.Palette
+			pal := wm.decorationTheme().Palette
 			if got := rgb(pixelAt(t, X, xproto.Drawable(wm.drawer.window), 8, 8)); got != rgb(pal.TitleActive) {
 				t.Fatalf("drawer header pixel %06x, want %06x", got, rgb(pal.TitleActive))
 			}
-
-			label := "plugin-drawer-" + mode
-			img := captureRoot(t, X)
-			path, err := writeArtifactPNG(img, label+".png")
+			geom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(wm.drawer.window)).Reply()
 			if err != nil {
 				t.Fatal(err)
 			}
-			logLayoutMetadata(t, X, wm, label, "screenshot", path, nil)
+
+			img := captureRoot(t, X)
+			headerRect := image.Rect(int(geom.X)+4, int(geom.Y)+4, int(geom.X)+wm.drawer.width-4, int(geom.Y)+4+wm.drawer.rowH)
+			assertTextBackend(t, "drawer header", img, headerRect, pal.TextActive, pal.TitleActive, truetype)
+			saveIntegrationImageIfRequested(t, X, wm, img, "plugin-drawer-"+mode)
 			assertLayoutClean(t, X, wm)
 		})
 	}

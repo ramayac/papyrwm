@@ -32,7 +32,6 @@ type preparedConfig struct {
 	cfg         Config
 	theme       Theme
 	font        *titleFont
-	pickerFont  *titleFont            // Fallback when theme_picker plugin is unregistered in custom tests.
 	drawerFont  *titleFont            // Replacement for an open plugin drawer whose font changed.
 	pluginFonts map[string]*titleFont // Replacements for open plugin overlays whose font changed.
 }
@@ -42,7 +41,6 @@ func (p preparedConfig) release(wm *PapyrWM) {
 	if p.font != wm.titleFont {
 		wm.closeTextFont(p.font)
 	}
-	wm.closeTextFont(p.pickerFont)
 	wm.closeTextFont(p.drawerFont)
 	if wm.plugins != nil {
 		wm.plugins.releasePreparedFonts(wm, p.pluginFonts)
@@ -69,15 +67,8 @@ func (wm *PapyrWM) prepareConfig(newCfg Config) (preparedConfig, error) {
 		return preparedConfig{}, err
 	}
 	prepared := preparedConfig{cfg: newCfg, theme: theme, font: font}
-	if (wm.plugins == nil || !wm.plugins.hasPlugin(pluginIDThemePicker)) &&
-		wm.picker != nil && wm.picker.font != nil && wm.picker.font.spec != theme.Font {
-		if prepared.pickerFont, err = wm.openTextFont(theme.Font); err != nil {
-			prepared.release(wm)
-			return preparedConfig{}, err
-		}
-	}
-	if wm.drawer != nil && wm.drawer.font != nil && wm.drawer.font.spec != theme.Font {
-		if prepared.drawerFont, err = wm.openTextFont(theme.Font); err != nil {
+	if wm.drawer != nil {
+		if prepared.drawerFont, err = wm.drawer.prepareFont(wm, theme.Font); err != nil {
 			prepared.release(wm)
 			return preparedConfig{}, err
 		}
@@ -109,7 +100,7 @@ func (wm *PapyrWM) commitConfigChecked(prepared preparedConfig) error {
 	// Reconcile plugin lifecycle before swapping remaining resources; roll back on error.
 	wm.Cfg = newCfg
 	if wm.plugins != nil {
-		if err := wm.plugins.SyncConfig(wm); err != nil {
+		if err := wm.plugins.SyncConfig(wm, oldCfg); err != nil {
 			wm.Cfg = oldCfg
 			prepared.release(wm)
 			return err
@@ -121,19 +112,9 @@ func (wm *PapyrWM) commitConfigChecked(prepared preparedConfig) error {
 	wm.invalidateAnimation()
 	oldFont := wm.titleFont
 	wm.setTheme(theme)
-	if wm.picker != nil && (wm.plugins == nil || !wm.plugins.hasPlugin(pluginIDThemePicker)) {
-		wm.picker.err = ""
-		if prepared.pickerFont != nil {
-			wm.closeTextFont(wm.picker.font)
-			wm.picker.setFont(prepared.pickerFont)
-		}
-	}
 	if wm.drawer != nil {
 		wm.drawer.err = ""
-		if prepared.drawerFont != nil {
-			wm.closeTextFont(wm.drawer.font)
-			wm.drawer.setFont(prepared.drawerFont)
-		}
+		wm.drawer.commitFont(wm, prepared.drawerFont)
 	}
 	if wm.plugins != nil && len(prepared.pluginFonts) > 0 {
 		wm.plugins.commitFonts(wm, prepared.pluginFonts)

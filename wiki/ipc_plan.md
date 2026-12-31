@@ -2,12 +2,12 @@
 status: current
 description: "Unix-socket IPC and papyrwm-ctl commands (implemented v1)."
 created: 2026-08-08
-updated: 2026-11-21
+updated: 2026-12-31
 tags: [ipc, papyrwm-ctl]
 ---
 # IPC / Control Socket Plan
 
-**Status:** ✅ Implemented | **Updated:** 2026-11-21
+**Status:** ✅ Implemented | **Updated:** 2026-12-31
 
 ## Motivation
 
@@ -102,7 +102,7 @@ type IPCServer struct {
     quitting   atomic.Bool
     sem        chan struct{}
     connsMu    sync.Mutex
-    conns      map[net.Conn]struct{}
+    conns      map[net.Conn]bool // true while dispatching an in-flight command
     wg         sync.WaitGroup
 }
 

@@ -24,22 +24,34 @@ type themePicker struct {
 	lastDrawnTheme    string
 }
 
-func (wm *PapyrWM) themePickerEnabled() bool {
-	return wm.plugins == nil || !wm.plugins.hasPlugin(pluginIDThemePicker) || wm.plugins.IsEnabled(pluginIDThemePicker)
+func (wm *PapyrWM) themePickerPlugin() *themePickerPlugin {
+	if wm == nil || wm.plugins == nil {
+		return nil
+	}
+	e, ok := wm.plugins.byID[pluginIDThemePicker]
+	if !ok {
+		return nil
+	}
+	tp, _ := e.plugin.(*themePickerPlugin)
+	return tp
 }
 
 func (wm *PapyrWM) openThemePicker() error {
-	if !wm.themePickerEnabled() {
+	tp := wm.themePickerPlugin()
+	if tp == nil || !wm.plugins.IsEnabled(pluginIDThemePicker) {
 		return fmt.Errorf("plugin %q is disabled", pluginIDThemePicker)
 	}
-	if wm.picker != nil {
-		wm.refreshThemePicker()
+	return tp.openPopup(wm)
+}
+
+func (tp *themePickerPlugin) openPopup(wm *PapyrWM) error {
+	if tp.picker != nil {
+		tp.refreshPopup(wm)
 		return nil
 	}
 	if wm.quitting || wm.X == nil || wm.xDead.Load() {
 		return fmt.Errorf("window manager is not available")
 	}
-	wm.closeModalsExcept(pluginIDThemePicker, false)
 	names, err := availableThemes()
 	if err != nil {
 		return err
@@ -47,45 +59,47 @@ func (wm *PapyrWM) openThemePicker() error {
 
 	p := &themePicker{
 		names:    names,
-		selected: max(0, slices.Index(names, wm.Theme.Name)),
+		selected: max(0, slices.Index(names, wm.decorationTheme().Name)),
 	}
 	if err := p.open(wm, "Choose theme", true, 0); err != nil {
 		return fmt.Errorf("create theme picker: %w", err)
 	}
-	wm.picker = p
+
+	wm.closeModalsExcept(pluginIDThemePicker, false)
+	tp.picker = p
 	ok := false
 	defer func() {
 		if !ok {
-			wm.closeThemePicker(true)
+			tp.closePopup(wm, true)
 		}
 	}()
 
 	p.connectExposeAndDestroy(
 		wm,
 		"Theme picker",
-		func() bool { return wm.picker == p },
-		func() { wm.drawThemePicker(true) },
-		func() { wm.closeThemePicker(true) },
+		func() bool { return tp.picker == p },
+		func() { tp.drawPopup(wm, true) },
+		func() { tp.closePopup(wm, true) },
 	)
 	xevent.KeyPressFun(func(_ *xgbutil.XUtil, e xevent.KeyPressEvent) {
-		if wm.picker != p {
+		if tp.picker != p {
 			return
 		}
 		switch keybind.LookupString(wm.X, 0, e.Detail) {
 		case "Up":
-			wm.moveThemePicker(-1)
+			tp.moveSelection(wm, -1)
 		case "Down":
-			wm.moveThemePicker(1)
+			tp.moveSelection(wm, 1)
 		case "Return", "KP_Enter", "Escape":
-			wm.closeThemePicker(true)
+			tp.closePopup(wm, true)
 		}
 	}).Connect(wm.X, p.window)
 
-	wm.positionThemePicker()
+	tp.positionPopup(wm)
 	if err := p.mapAndActivate(wm, "theme picker"); err != nil {
 		return err
 	}
-	wm.drawThemePicker(true)
+	tp.drawPopup(wm, true)
 	ok = true
 	return nil
 }
@@ -94,8 +108,8 @@ func (p *themePicker) keepVisible() {
 	p.first = keepScrollVisible(p.selected, p.first, p.rows, len(p.names))
 }
 
-func (wm *PapyrWM) moveThemePicker(delta int) {
-	p := wm.picker
+func (tp *themePickerPlugin) moveSelection(wm *PapyrWM, delta int) {
+	p := tp.picker
 	if p == nil || len(p.names) == 0 {
 		return
 	}
@@ -106,17 +120,17 @@ func (wm *PapyrWM) moveThemePicker(delta int) {
 	p.selected = next
 	p.keepVisible()
 	p.err = ""
-	if name := p.names[next]; name != wm.Theme.Name {
+	if name := p.names[next]; name != wm.decorationTheme().Name {
 		if err := wm.selectTheme(name); err != nil {
 			p.err = err.Error()
 			log.Printf("Select theme %q: %v", name, err)
 		}
 	}
-	wm.drawThemePicker(false)
+	tp.drawPopup(wm, false)
 }
 
-func (wm *PapyrWM) positionThemePicker() {
-	p := wm.picker
+func (tp *themePickerPlugin) positionPopup(wm *PapyrWM) {
+	p := tp.picker
 	if p == nil || p.window == 0 {
 		return
 	}
@@ -124,30 +138,24 @@ func (wm *PapyrWM) positionThemePicker() {
 	p.keepVisible()
 }
 
-func (wm *PapyrWM) raiseThemePicker() {
-	if wm.picker == nil {
-		return
-	}
-	wm.picker.raise(wm)
-}
-
-func (wm *PapyrWM) refreshThemePicker() {
-	p := wm.picker
+func (tp *themePickerPlugin) refreshPopup(wm *PapyrWM) {
+	p := tp.picker
 	if p == nil || wm.xDead.Load() {
 		return
 	}
-	wm.positionThemePicker()
+	tp.positionPopup(wm)
 	p.raise(wm)
 	p.refocusIfGrabbed(wm, "theme picker")
-	wm.drawThemePicker(true)
+	tp.drawPopup(wm, true)
 }
 
-func (wm *PapyrWM) drawThemePicker(forceFull bool) {
-	p := wm.picker
+func (tp *themePickerPlugin) drawPopup(wm *PapyrWM, forceFull bool) {
+	p := tp.picker
 	if p == nil || p.window == 0 || p.gc == 0 || wm.xDead.Load() {
 		return
 	}
-	pal := wm.Theme.Palette
+	t := wm.decorationTheme()
+	pal := t.Palette
 	drawRow := func(i int) {
 		if i < p.first || i >= p.first+p.rows || i < 0 || i >= len(p.names) {
 			return
@@ -160,7 +168,7 @@ func (wm *PapyrWM) drawThemePicker(forceFull bool) {
 		y := 4 + (row+1)*p.rowH
 		p.fill(wm, 6, y, p.width-12, p.rowH, bg)
 		marker := "  "
-		if p.names[i] == wm.Theme.Name {
+		if p.names[i] == t.Name {
 			marker = "* "
 		}
 		p.drawLineText(wm, marker+p.names[i], 6, y, fg, bg)
@@ -169,7 +177,7 @@ func (wm *PapyrWM) drawThemePicker(forceFull bool) {
 	canPartial := !forceFull && p.drawnOnce &&
 		p.first == p.lastDrawnFirst &&
 		p.err == p.lastDrawnErr &&
-		wm.Theme.Name == p.lastDrawnTheme
+		t.Name == p.lastDrawnTheme
 	if canPartial {
 		if p.lastDrawnSelected != p.selected {
 			drawRow(p.lastDrawnSelected)
@@ -197,14 +205,14 @@ func (wm *PapyrWM) drawThemePicker(forceFull bool) {
 	p.lastDrawnFirst = p.first
 	p.lastDrawnSelected = p.selected
 	p.lastDrawnErr = p.err
-	p.lastDrawnTheme = wm.Theme.Name
+	p.lastDrawnTheme = t.Name
 }
 
-func (wm *PapyrWM) closeThemePicker(restoreFocus bool) {
-	p := wm.picker
+func (tp *themePickerPlugin) closePopup(wm *PapyrWM, restoreFocus bool) {
+	p := tp.picker
 	if p == nil {
 		return
 	}
-	wm.picker = nil
+	tp.picker = nil
 	p.close(wm, restoreFocus)
 }

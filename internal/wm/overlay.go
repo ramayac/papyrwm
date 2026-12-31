@@ -37,11 +37,27 @@ func (s *overlaySurface) setFont(f *titleFont) {
 	}
 }
 
+func (s *overlaySurface) prepareFont(wm *PapyrWM, spec fontSpec) (*titleFont, error) {
+	if s != nil && s.font != nil && s.font.spec != spec {
+		return wm.openTextFont(spec)
+	}
+	return nil, nil
+}
+
+func (s *overlaySurface) commitFont(wm *PapyrWM, font *titleFont) {
+	if s != nil && font != nil {
+		wm.closeTextFont(s.font)
+		s.setFont(font)
+		return
+	}
+	wm.closeTextFont(font)
+}
+
 func (s *overlaySurface) open(wm *PapyrWM, title string, modal bool, extraMask uint32) error {
 	if wm.quitting || wm.X == nil || wm.xDead.Load() {
 		return fmt.Errorf("window manager is not available")
 	}
-	font, err := wm.openTextFont(wm.Theme.Font)
+	font, err := wm.openTextFont(wm.decorationTheme().Font)
 	if err != nil {
 		return err
 	}
@@ -203,13 +219,47 @@ func (s *overlaySurface) fill(wm *PapyrWM, x, y, w, h int, color uint32) {
 	})
 }
 
+func (s *overlaySurface) strokeRect(wm *PapyrWM, r frameRect, thickness int, color uint32) {
+	if r.W <= 0 || r.H <= 0 || thickness <= 0 || s.window == 0 || s.gc == 0 || wm.X == nil || wm.xDead.Load() {
+		return
+	}
+	t := min(thickness, min(r.W, r.H))
+	rects := []xproto.Rectangle{
+		{X: int16(r.X), Y: int16(r.Y), Width: uint16(r.W), Height: uint16(t)},
+		{X: int16(r.X), Y: int16(r.Y + r.H - t), Width: uint16(r.W), Height: uint16(t)},
+	}
+	if r.H > 2*t {
+		sideH := uint16(r.H - 2*t)
+		rects = append(rects,
+			xproto.Rectangle{X: int16(r.X), Y: int16(r.Y + t), Width: uint16(t), Height: sideH},
+			xproto.Rectangle{X: int16(r.X + r.W - t), Y: int16(r.Y + t), Width: uint16(t), Height: sideH},
+		)
+	}
+	xproto.ChangeGC(wm.X.Conn(), s.gc, xproto.GcForeground, []uint32{color})
+	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(s.window), s.gc, rects)
+}
+
+func (s *overlaySurface) bevelRect(wm *PapyrWM, r frameRect, thickness int, topLeftCol, bottomRightCol uint32) {
+	if r.W <= 0 || r.H <= 0 || thickness <= 0 || s.window == 0 || s.gc == 0 || wm.X == nil || wm.xDead.Load() {
+		return
+	}
+	t := min(thickness, min(r.W, r.H))
+	xproto.ChangeGC(wm.X.Conn(), s.gc, xproto.GcForeground, []uint32{topLeftCol})
+	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(s.window), s.gc, []xproto.Rectangle{
+		{X: int16(r.X), Y: int16(r.Y), Width: uint16(r.W), Height: uint16(t)},
+		{X: int16(r.X), Y: int16(r.Y), Width: uint16(t), Height: uint16(r.H)},
+	})
+	xproto.ChangeGC(wm.X.Conn(), s.gc, xproto.GcForeground, []uint32{bottomRightCol})
+	xproto.PolyFillRectangle(wm.X.Conn(), xproto.Drawable(s.window), s.gc, []xproto.Rectangle{
+		{X: int16(r.X), Y: int16(r.Y + r.H - t), Width: uint16(r.W), Height: uint16(t)},
+		{X: int16(r.X + r.W - t), Y: int16(r.Y), Width: uint16(t), Height: uint16(r.H)},
+	})
+}
+
 func (s *overlaySurface) drawBevelPanel(wm *PapyrWM, header string) {
-	pal := wm.Theme.Palette
+	pal := wm.decorationTheme().Palette
 	s.fill(wm, 0, 0, s.width, s.height, pal.Face)
-	s.fill(wm, 0, 0, s.width, 2, pal.Highlight)
-	s.fill(wm, 0, 0, 2, s.height, pal.Highlight)
-	s.fill(wm, 0, s.height-2, s.width, 2, pal.Shadow)
-	s.fill(wm, s.width-2, 0, 2, s.height, pal.Shadow)
+	s.bevelRect(wm, frameRect{0, 0, s.width, s.height}, 2, pal.Highlight, pal.Shadow)
 	if header != "" {
 		s.fill(wm, 4, 4, s.width-8, s.rowH, pal.TitleActive)
 		s.drawLineText(wm, header, 4, 4, pal.TextActive, pal.TitleActive)
@@ -275,6 +325,109 @@ func keepScrollVisible(selected, first, rows, total int) int {
 	return max(0, min(first, max(0, total-rows)))
 }
 
+type groupedDisplayRow struct {
+	header bool
+	label  string
+}
+
+// groupedListCursor manages selection and group-header-aware scrolling for
+// modal grouped list popups (Plugins drawer and Window overview).
+type groupedListCursor struct {
+	selectable []int
+	selPos     int
+	first      int
+	visRows    int
+}
+
+func (c *groupedListCursor) selectedRowIdx() (int, bool) {
+	if len(c.selectable) == 0 {
+		return 0, false
+	}
+	c.selPos = max(0, min(len(c.selectable)-1, c.selPos))
+	return c.selectable[c.selPos], true
+}
+
+func (c *groupedListCursor) keepVisible(totalRows int, isHeader func(int) bool) {
+	if totalRows <= 0 || c.visRows <= 0 {
+		c.first = 0
+		return
+	}
+	rowIdx, ok := c.selectedRowIdx()
+	if !ok {
+		c.first = 0
+		return
+	}
+	anchor := rowIdx
+	if anchor > 0 && isHeader != nil && isHeader(anchor-1) {
+		anchor--
+	}
+	if anchor < c.first {
+		c.first = anchor
+	}
+	if rowIdx >= c.first+c.visRows {
+		c.first = rowIdx - c.visRows + 1
+	}
+	c.first = max(0, min(c.first, max(0, totalRows-c.visRows)))
+}
+
+func (c *groupedListCursor) jump(pos, totalRows int, isHeader func(int) bool) bool {
+	if len(c.selectable) == 0 {
+		return false
+	}
+	next := max(0, min(len(c.selectable)-1, pos))
+	if next == c.selPos {
+		return false
+	}
+	c.selPos = next
+	c.keepVisible(totalRows, isHeader)
+	return true
+}
+
+func (c *groupedListCursor) move(delta, totalRows int, isHeader func(int) bool) bool {
+	if len(c.selectable) == 0 {
+		return false
+	}
+	return c.jump(c.selPos+delta, totalRows, isHeader)
+}
+
+func (c groupedListCursor) countLabel() string {
+	if len(c.selectable) == 0 {
+		return "0/0"
+	}
+	return fmt.Sprintf("%d/%d", c.selPos+1, len(c.selectable))
+}
+
+func (s *overlaySurface) drawGroupedRows(
+	wm *PapyrWM,
+	totalRows int,
+	cur groupedListCursor,
+	rowAt func(int) groupedDisplayRow,
+	emptyMsg string,
+) {
+	pal := wm.decorationTheme().Palette
+	if totalRows == 0 {
+		s.drawLineText(wm, emptyMsg, 6, 4+s.rowH, pal.Outline, pal.Face)
+		return
+	}
+	selRowIdx := -1
+	if idx, ok := cur.selectedRowIdx(); ok {
+		selRowIdx = idx
+	}
+	for vis := 0; vis < cur.visRows && cur.first+vis < totalRows; vis++ {
+		idx := cur.first + vis
+		row := rowAt(idx)
+		y := 4 + (vis+1)*s.rowH
+		fg, bg := pal.Outline, pal.Face
+		if row.header {
+			fg, bg = pal.TextInactive, pal.TitleInactive
+		} else if idx == selRowIdx {
+			fg, bg = pal.TextActive, pal.TitleActive
+		}
+		s.fill(wm, 6, y, s.width-12, s.rowH, bg)
+		s.drawLineText(wm, row.label, 6, y, fg, bg)
+	}
+}
+
 // restoreClientFocus hands X11 input focus back to the active workspace's
 // focused floating dialog, focused ribbon window, or root window after a modal
 // popup closes.
@@ -308,9 +461,6 @@ func (wm *PapyrWM) ownsOverlayWindow(win xproto.Window) bool {
 	if win == 0 {
 		return false
 	}
-	if wm.picker != nil && wm.picker.window == win {
-		return true
-	}
 	if wm.drawer != nil && wm.drawer.window == win {
 		return true
 	}
@@ -319,21 +469,17 @@ func (wm *PapyrWM) ownsOverlayWindow(win xproto.Window) bool {
 
 // hasModalOpen reports whether any keyboard-grabbing WM modal popup is active.
 func (wm *PapyrWM) hasModalOpen() bool {
-	if wm.picker != nil || wm.drawer != nil {
+	if wm.drawer != nil {
 		return true
 	}
 	return wm.plugins != nil && wm.plugins.hasModalOpen()
 }
 
-// closeModalsExcept closes every open modal popup except keepID ("plugins",
-// "theme_picker", or a plugin ID) so two modal popups never fight for the X11
-// keyboard grab.
+// closeModalsExcept closes every open modal popup except keepID ("plugins" or a
+// plugin ID) so two modal popups never fight for the X11 keyboard grab.
 func (wm *PapyrWM) closeModalsExcept(keepID string, restoreFocus bool) {
 	if keepID != "plugins" && wm.drawer != nil {
 		wm.closePluginDrawer(restoreFocus)
-	}
-	if keepID != "theme_picker" && wm.picker != nil {
-		wm.closeThemePicker(restoreFocus)
 	}
 	if wm.plugins != nil {
 		wm.plugins.closeModalsExcept(wm, keepID, restoreFocus)
@@ -350,7 +496,6 @@ func (wm *PapyrWM) raiseOverlays() {
 		wm.plugins.raiseOverlays(wm, false)
 		wm.plugins.raiseOverlays(wm, true)
 	}
-	wm.raiseThemePicker()
 	wm.raisePluginDrawer()
 }
 
@@ -359,9 +504,6 @@ func (wm *PapyrWM) raiseOverlays() {
 func (wm *PapyrWM) refreshOverlays() {
 	if wm.plugins != nil {
 		wm.plugins.emitRelayout(wm)
-	}
-	if wm.plugins == nil || !wm.plugins.hasPlugin(pluginIDThemePicker) {
-		wm.refreshThemePicker()
 	}
 	wm.refreshPluginDrawer()
 }
