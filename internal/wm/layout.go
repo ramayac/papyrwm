@@ -82,9 +82,7 @@ func (wm *PapyrWM) CycleWidth() {
 
 // currentWidthRatio returns the ratio value for the focused window preset.
 func (wm *PapyrWM) currentWidthRatio() float64 {
-	ratios := wm.widthRatios()
-	ratioIdx := wm.windowRatioIdx(wm.FocusIdx) % len(ratios)
-	return ratios[ratioIdx]
+	return wm.activeWS().WindowWidthRatio(wm.FocusIdx, wm.widthRatios())
 }
 
 // ---------------------------------------------------------------------------

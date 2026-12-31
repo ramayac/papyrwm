@@ -8,7 +8,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
@@ -97,11 +96,13 @@ func Run(args []string) error {
 	}
 
 	initW, initH := uint16(400), uint16(300)
+	var reqW, reqH int
+	hasReqSize := false
 	if *requestSizeFlag != "" {
-		var rw, rh int
-		if _, err := fmt.Sscanf(*requestSizeFlag, "%dx%d", &rw, &rh); err == nil && rw > 0 && rh > 0 {
-			initW = uint16(rw)
-			initH = uint16(rh)
+		if _, err := fmt.Sscanf(*requestSizeFlag, "%dx%d", &reqW, &reqH); err == nil && reqW > 0 && reqH > 0 {
+			initW = uint16(reqW)
+			initH = uint16(reqH)
+			hasReqSize = true
 		}
 	}
 
@@ -220,9 +221,21 @@ func Run(args []string) error {
 		curH = int(ev.Height)
 		draw()
 	}).Connect(X, win)
+	didPostMapRequests := false
 	xevent.ExposeFun(func(_ *xgbutil.XUtil, ev xevent.ExposeEvent) {
 		if ev.Count == 0 {
 			draw()
+			if !didPostMapRequests {
+				didPostMapRequests = true
+				if hasReqSize {
+					_ = xproto.ConfigureWindowChecked(X.Conn(), win,
+						xproto.ConfigWindowWidth|xproto.ConfigWindowHeight,
+						[]uint32{uint32(reqW), uint32(reqH)}).Check()
+				}
+				if *fullscreenFlag {
+					_ = ewmh.WmStateReq(X, win, ewmh.StateAdd, "_NET_WM_STATE_FULLSCREEN")
+				}
+			}
 		}
 	}).Connect(X, win)
 	xevent.ClientMessageFun(func(_ *xgbutil.XUtil, ev xevent.ClientMessageEvent) {
@@ -240,24 +253,6 @@ func Run(args []string) error {
 	}).Connect(X, win)
 
 	_ = xproto.MapWindowChecked(X.Conn(), win).Check()
-
-	if *fullscreenFlag {
-		go func() {
-			time.Sleep(100 * time.Millisecond)
-			_ = ewmh.WmStateReq(X, win, ewmh.StateAdd, "_NET_WM_STATE_FULLSCREEN")
-		}()
-	}
-	if *requestSizeFlag != "" {
-		var rw, rh int
-		if _, err := fmt.Sscanf(*requestSizeFlag, "%dx%d", &rw, &rh); err == nil && rw > 0 && rh > 0 {
-			go func() {
-				time.Sleep(50 * time.Millisecond)
-				_ = xproto.ConfigureWindowChecked(X.Conn(), win,
-					xproto.ConfigWindowWidth|xproto.ConfigWindowHeight,
-					[]uint32{uint32(rw), uint32(rh)}).Check()
-			}()
-		}
-	}
 
 	xevent.Main(X)
 	return nil

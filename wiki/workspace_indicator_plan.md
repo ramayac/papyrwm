@@ -1,10 +1,11 @@
 ---
-status: planned
-description: "Implementation and test plan for a minimalist, theme-aware X11 workspace indicator overlay."
+status: legacy
+description: "Historical implementation plan for the X11 workspace indicator overlay, shipped and extended as the minimap plugin."
+superseded_by: "plugin-system.md"
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2026-12-31
 tags: [workspaces, ui, overlay, plan]
-references: ["source:internal/wm/theme_picker.go", "source:internal/wm/text.go", "source:internal/wm/workspace.go", "source:internal/wm/workspace_ops.go", "source:internal/wm/config.go", "source:internal/wm/config_reload.go", "source:internal/wm/main.go", "source:internal/wm/ipc.go"]
+references: ["source:internal/wm/plugin_minimap.go", "source:internal/wm/overlay.go", "source:internal/wm/text.go", "source:internal/wm/workspace.go", "source:internal/wm/workspace_ops.go", "source:internal/wm/config.go", "source:internal/wm/config_reload.go", "source:internal/wm/main.go", "source:internal/wm/ipc.go"]
 ---
 # Workspace Indicator Overlay Plan
 

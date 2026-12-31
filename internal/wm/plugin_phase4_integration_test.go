@@ -13,9 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
-	"github.com/jezek/xgbutil/ewmh"
 	"github.com/jezek/xgbutil/keybind"
 	"github.com/jezek/xgbutil/mousebind"
 	"github.com/jezek/xgbutil/xevent"
@@ -44,28 +42,14 @@ func TestIntegration_ScreenshotsRootWindowAndPanorama(t *testing.T) {
 	shotsDir := t.TempDir()
 	cfg := wm.Cfg
 	cfg.Plugins = map[string]PluginConfig{
-		pluginIDScreenshots: {Dir: shotsDir},
+		pluginIDScreenshots: {Dir: shotsDir, Mode: screenshotModeWindow},
 	}
 	if err := wm.applyConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 
-	w1, err := xwindow.Create(client, client.RootWin())
-	if err != nil {
-		t.Fatal(err)
-	}
-	w2, err := xwindow.Create(client, client.RootWin())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = xproto.ChangeWindowAttributesChecked(client.Conn(), w1.Id, xproto.CwBackPixel, []uint32{0xffcc3333}).Check()
-	_ = xproto.ChangeWindowAttributesChecked(client.Conn(), w2.Id, xproto.CwBackPixel, []uint32{0xff33aa44}).Check()
-	_ = ewmh.WmNameSet(client, w1.Id, "Shot One")
-	_ = ewmh.WmNameSet(client, w2.Id, "Shot Two")
-	client.Sync()
-
-	wm.manageWindow(w1.Id, true)
-	wm.manageWindow(w2.Id, true)
+	w1 := createTitledClient(t, wm, client, "Shot One", 0xffcc3333)
+	w2 := createTitledClient(t, wm, client, "Shot Two", 0xff33aa44)
 	themePump(t, wm.X)
 
 	sp := wm.plugins.byID[pluginIDScreenshots].plugin.(*screenshotsPlugin)
@@ -79,9 +63,10 @@ func TestIntegration_ScreenshotsRootWindowAndPanorama(t *testing.T) {
 		t.Fatalf("root PNG = %dx%d center=%06x, want %dx%d 33aa44", rw, rh, rCenter, xvfbWidth, xvfbHeight)
 	}
 
-	winRes, err := sp.captureAndSave(wm, screenshotModeWindow)
+	// Empty mode honours configured plugins.screenshots.mode ("window").
+	winRes, err := sp.captureAndSave(wm, "")
 	if err != nil {
-		t.Fatalf("capture window: %v", err)
+		t.Fatalf("capture default configured window mode: %v", err)
 	}
 	f2 := wm.Frames[w2.Id]
 	ww, wh, wCenter := decodePNGFile(t, winRes.Path)
@@ -97,6 +82,32 @@ func TestIntegration_ScreenshotsRootWindowAndPanorama(t *testing.T) {
 	wantPanoW := wm.windowOuterWidth(0) + wm.windowOuterWidth(1)
 	if pw != wantPanoW || ph != xvfbHeight {
 		t.Fatalf("panorama PNG = %dx%d, want %dx%d", pw, ph, wantPanoW, xvfbHeight)
+	}
+
+	// Active fullscreen rejects panorama cleanly instead of stitching duplicate fullscreen frames.
+	wm.setFullscreen(w2.Id, true)
+	themePump(t, wm.X)
+	if _, err := sp.captureAndSave(wm, screenshotModePanorama); err == nil {
+		t.Fatal("expected panorama error while fullscreen is active")
+	}
+	wm.setFullscreen(w2.Id, false)
+	themePump(t, wm.X)
+
+	// Full-width ratio 1.0 with gap=0 (outerW > screenW) clamps cleanly instead of failing out of bounds.
+	wideCfg := wm.Cfg
+	wideCfg.Gap = 0
+	wideCfg.WidthRatios = []float64{1.0}
+	if err := wm.applyConfig(wideCfg); err != nil {
+		t.Fatal(err)
+	}
+	themePump(t, wm.X)
+	widePano, err := sp.captureAndSave(wm, screenshotModePanorama)
+	if err != nil {
+		t.Fatalf("wide ratio=1.0 gap=0 panorama failed: %v", err)
+	}
+	wpw, wph, _ := decodePNGFile(t, widePano.Path)
+	if wpw != 2*xvfbWidth || wph != xvfbHeight {
+		t.Fatalf("wide panorama PNG = %dx%d, want %dx%d", wpw, wph, 2*xvfbWidth, xvfbHeight)
 	}
 
 	w1.Unmap()
@@ -184,10 +195,16 @@ func TestIntegration_EndToEndPluginCLISpawnSnapshotAndDrawer(t *testing.T) {
 		return resp
 	}
 
-	// 1. list-plugins reports all 8 registered plugins.
+	// 1. list-plugins reports all 8 registered plugins; zero-padded workspace args emit valid JSON.
 	listResp := ctl("list-plugins")
 	if !listResp.OK || !strings.Contains(string(listResp.Data), `"total":8`) {
 		t.Fatalf("list-plugins unexpected: %+v %s", listResp, listResp.Data)
+	}
+	if r := ctl("workspace", "02"); !r.OK {
+		t.Fatalf("zero-padded workspace 02 failed: %s", r.Error)
+	}
+	if r := ctl("workspace", "01"); !r.OK {
+		t.Fatalf("zero-padded workspace 01 failed: %s", r.Error)
 	}
 
 	// 2. Enable debug_session and spawn_test_windows over CLI.
@@ -252,8 +269,10 @@ func TestIntegration_EndToEndPluginCLISpawnSnapshotAndDrawer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeArtifactPNG(drawerImg, "plugin-drawer-all8.png"); err != nil {
-		t.Fatal(err)
+	if os.Getenv("PAPYRWM_TEST_DUMP_SCREENSHOTS") == "1" || t.Failed() {
+		if _, err := writeArtifactPNG(drawerImg, "plugin-drawer-all8.png"); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// 6. Quit cleanly via CLI and verify WM event loop exits with clean state.
@@ -280,22 +299,10 @@ func TestIntegration_FastTrackerWithPluginsShowcase(t *testing.T) {
 		t.Fatalf("apply fasttracker theme: %v", err)
 	}
 
-	makeWin := func(title string, fill uint32) *xwindow.Window {
-		w, err := xwindow.Create(client, client.RootWin())
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = xproto.ChangeWindowAttributesChecked(client.Conn(), w.Id, xproto.CwBackPixel, []uint32{fill}).Check()
-		_ = ewmh.WmNameSet(client, w.Id, title)
-		client.Sync()
-		wm.manageWindow(w.Id, true)
-		return w
-	}
-
-	w1 := makeWin("FT2 Pattern Editor [00:00]", 0xff1c2b4a)
-	w2 := makeWin("Sample Editor - Kick909.wav", 0xff22382c)
+	w1 := createTitledClient(t, wm, client, "FT2 Pattern Editor [00:00]", 0xff1c2b4a)
+	w2 := createTitledClient(t, wm, client, "Sample Editor - Kick909.wav", 0xff22382c)
 	wm.MoveFocusedToWorkspace(2)
-	w3 := makeWin("Instrument 01: Synth Lead.xi", 0xff243456)
+	w3 := createTitledClient(t, wm, client, "Instrument 01: Synth Lead.xi", 0xff243456)
 	themePump(t, wm.X)
 
 	// 1. Show Ribbon Minimap over FastTracker II theme.
@@ -304,11 +311,7 @@ func TestIntegration_FastTrackerWithPluginsShowcase(t *testing.T) {
 		t.Fatal(err)
 	}
 	themePump(t, wm.X)
-	path1, err := writeArtifactPNG(captureRoot(t, wm.X), "fasttracker-minimap-showcase.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	logLayoutMetadata(t, wm.X, wm, "fasttracker-minimap-showcase", "screenshot", path1, nil)
+	saveIntegrationImageIfRequested(t, wm.X, wm, captureRoot(t, wm.X), "fasttracker-minimap-showcase")
 	assertLayoutClean(t, wm.X, wm)
 
 	// 2. Open Mod4-p Plugins & Mods drawer over FastTracker II + Minimap.
@@ -316,11 +319,7 @@ func TestIntegration_FastTrackerWithPluginsShowcase(t *testing.T) {
 		t.Fatal(err)
 	}
 	themePump(t, wm.X)
-	path2, err := writeArtifactPNG(captureRoot(t, wm.X), "fasttracker-plugins-drawer.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	logLayoutMetadata(t, wm.X, wm, "fasttracker-plugins-drawer", "screenshot", path2, nil)
+	saveIntegrationImageIfRequested(t, wm.X, wm, captureRoot(t, wm.X), "fasttracker-plugins-drawer")
 	assertLayoutClean(t, wm.X, wm)
 
 	// 3. Switch directly to Mod4-o Window Overview (verifying modal handoff with Minimap stacked underneath).
@@ -332,11 +331,7 @@ func TestIntegration_FastTrackerWithPluginsShowcase(t *testing.T) {
 	if wm.drawer != nil {
 		t.Fatal("opening overview did not close plugin drawer")
 	}
-	path3, err := writeArtifactPNG(captureRoot(t, wm.X), "fasttracker-window-overview.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	logLayoutMetadata(t, wm.X, wm, "fasttracker-window-overview", "screenshot", path3, nil)
+	saveIntegrationImageIfRequested(t, wm.X, wm, captureRoot(t, wm.X), "fasttracker-window-overview")
 	assertLayoutClean(t, wm.X, wm)
 	ov.closePopup(wm, true)
 	themePump(t, wm.X)

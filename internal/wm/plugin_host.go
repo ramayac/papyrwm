@@ -138,6 +138,16 @@ type pluginEntry struct {
 	enabled atomic.Bool
 }
 
+func (e *pluginEntry) info() PluginInfo {
+	return PluginInfo{
+		ID:             e.plugin.ID(),
+		Title:          e.plugin.Title(),
+		Group:          e.plugin.Group(),
+		Enabled:        e.enabled.Load(),
+		DefaultEnabled: e.plugin.DefaultEnabled(),
+	}
+}
+
 // PluginHost manages plugin registration, enable/disable state transitions,
 // configuration validation, and opt-in hook dispatch on the main event loop.
 type PluginHost struct {
@@ -227,18 +237,23 @@ func (h *PluginHost) ValidateConfigs(configs map[string]PluginConfig) error {
 }
 
 func (cfg Config) pluginEnabled(p Plugin) bool {
-	if cfg.Plugins != nil {
-		if pc, ok := cfg.Plugins[p.ID()]; ok && pc.Enabled != nil {
-			return *pc.Enabled
-		}
+	return cfg.pluginEnabledByID(p.ID(), p.DefaultEnabled())
+}
+
+func disablePluginEntry(wm *PapyrWM, entry *pluginEntry) {
+	if ov, ok := entry.plugin.(PluginOverlayHook); ok {
+		ov.CloseModal(wm, true)
+		ov.ReleaseResources(wm)
 	}
-	return p.DefaultEnabled()
+	entry.plugin.OnDisable(wm)
+	entry.enabled.Store(false)
 }
 
 // SyncConfig reconciles every registered plugin's live enabled state with wm.Cfg.
-// If any newly enabled plugin returns an error from OnEnable, already-toggled
-// plugins in this batch are rolled back and the error is returned.
-func (h *PluginHost) SyncConfig(wm *PapyrWM) error {
+// If any newly enabled plugin returns an error from OnEnable, wm.Cfg is restored
+// to rollbackCfg, already-toggled plugins in this batch are rolled back cleanly,
+// and the error is returned.
+func (h *PluginHost) SyncConfig(wm *PapyrWM, rollbackCfg Config) error {
 	if h == nil {
 		return nil
 	}
@@ -258,24 +273,20 @@ func (h *PluginHost) SyncConfig(wm *PapyrWM) error {
 			entry.enabled.Store(true)
 			if err := entry.plugin.OnEnable(wm); err != nil {
 				entry.enabled.Store(false)
+				wm.Cfg = rollbackCfg
 				for i := len(applied) - 1; i >= 0; i-- {
 					tr := applied[i]
-					tr.entry.enabled.Store(tr.prev)
 					if tr.prev {
+						tr.entry.enabled.Store(true)
 						_ = tr.entry.plugin.OnEnable(wm)
 					} else {
-						tr.entry.plugin.OnDisable(wm)
+						disablePluginEntry(wm, tr.entry)
 					}
 				}
 				return fmt.Errorf("enable plugin %q: %w", entry.plugin.ID(), err)
 			}
 		} else {
-			if ov, ok := entry.plugin.(PluginOverlayHook); ok {
-				ov.CloseModal(wm, true)
-				ov.ReleaseResources(wm)
-			}
-			entry.plugin.OnDisable(wm)
-			entry.enabled.Store(false)
+			disablePluginEntry(wm, entry)
 		}
 		applied = append(applied, transition{entry: entry, prev: prev})
 	}
@@ -298,13 +309,7 @@ func (h *PluginHost) Infos() []PluginInfo {
 	}
 	out := make([]PluginInfo, 0, len(h.entries))
 	for _, e := range h.entries {
-		out = append(out, PluginInfo{
-			ID:             e.plugin.ID(),
-			Title:          e.plugin.Title(),
-			Group:          e.plugin.Group(),
-			Enabled:        e.enabled.Load(),
-			DefaultEnabled: e.plugin.DefaultEnabled(),
-		})
+		out = append(out, e.info())
 	}
 	return out
 }
@@ -576,13 +581,7 @@ func (wm *PapyrWM) SetPluginEnabled(id string, enabled bool, persist bool) (Plug
 	if err := wm.commitConfigChecked(prepared); err != nil {
 		return PluginInfo{}, err
 	}
-	return PluginInfo{
-		ID:             entry.plugin.ID(),
-		Title:          entry.plugin.Title(),
-		Group:          entry.plugin.Group(),
-		Enabled:        entry.enabled.Load(),
-		DefaultEnabled: entry.plugin.DefaultEnabled(),
-	}, nil
+	return entry.info(), nil
 }
 
 // TogglePlugin flips plugin id's live enabled state and optionally persists it.

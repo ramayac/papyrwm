@@ -2,6 +2,7 @@ package wm
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 
 	"github.com/jezek/xgb/xproto"
@@ -9,7 +10,9 @@ import (
 
 const pluginIDThemePicker = "theme_picker"
 
-type themePickerPlugin struct{}
+type themePickerPlugin struct {
+	picker *themePicker
+}
 
 func newThemePickerPlugin() Plugin { return &themePickerPlugin{} }
 
@@ -21,7 +24,7 @@ func (p *themePickerPlugin) DefaultEnabled() bool { return true }
 func (p *themePickerPlugin) OnEnable(_ *PapyrWM) error { return nil }
 
 func (p *themePickerPlugin) OnDisable(wm *PapyrWM) {
-	wm.closeThemePicker(true)
+	p.closePopup(wm, true)
 }
 
 func (p *themePickerPlugin) KeyBindings(wm *PapyrWM) []PluginKeyBinding {
@@ -30,7 +33,7 @@ func (p *themePickerPlugin) KeyBindings(wm *PapyrWM) []PluginKeyBinding {
 			Name: "ThemePicker",
 			Key:  wm.Cfg.Keys.ThemePicker,
 			Run: func() {
-				if err := wm.openThemePicker(); err != nil {
+				if err := p.openPopup(wm); err != nil {
 					log.Printf("Theme picker: %v", err)
 				}
 			},
@@ -44,7 +47,7 @@ func (p *themePickerPlugin) IPCCommands() []PluginIPCCommand {
 			Name:     "theme-picker",
 			ReadOnly: false,
 			Run: func(wm *PapyrWM, _ ipcRequest) (json.RawMessage, error) {
-				if err := wm.openThemePicker(); err != nil {
+				if err := p.openPopup(wm); err != nil {
 					return nil, err
 				}
 				return nil, nil
@@ -53,37 +56,46 @@ func (p *themePickerPlugin) IPCCommands() []PluginIPCCommand {
 	}
 }
 
-func (p *themePickerPlugin) OnRelayout(wm *PapyrWM)                 { wm.refreshThemePicker() }
+func (p *themePickerPlugin) OnRelayout(wm *PapyrWM) {
+	p.refreshPopup(wm)
+}
 func (p *themePickerPlugin) OnWorkspaceChange(_ *PapyrWM, _, _ int) {}
 func (p *themePickerPlugin) OnFullscreenChange(_ *PapyrWM, _ bool)  {}
 
-func (p *themePickerPlugin) OwnsWindow(_ xproto.Window) bool { return false }
-func (p *themePickerPlugin) HasModalOpen() bool              { return false }
+func (p *themePickerPlugin) OwnsWindow(win xproto.Window) bool {
+	return p.picker != nil && p.picker.window == win
+}
+func (p *themePickerPlugin) HasModalOpen() bool {
+	return p.picker != nil
+}
 func (p *themePickerPlugin) CloseModal(wm *PapyrWM, restoreFocus bool) {
-	wm.closeThemePicker(restoreFocus)
+	p.closePopup(wm, restoreFocus)
 }
 func (p *themePickerPlugin) RaiseOverlay(wm *PapyrWM, modalTier bool) {
-	if modalTier {
-		wm.raiseThemePicker()
+	if modalTier && p.picker != nil {
+		p.picker.raise(wm)
 	}
 }
 func (p *themePickerPlugin) PrepareFont(wm *PapyrWM, spec fontSpec) (*titleFont, error) {
-	if wm.picker != nil && wm.picker.font != nil && wm.picker.font.spec != spec {
-		return wm.openTextFont(spec)
+	if p.picker == nil {
+		return nil, nil
 	}
-	return nil, nil
+	return p.picker.prepareFont(wm, spec)
 }
 func (p *themePickerPlugin) CommitFont(wm *PapyrWM, font *titleFont) {
-	if wm.picker != nil {
-		wm.picker.err = ""
-		if font != nil {
-			wm.closeTextFont(wm.picker.font)
-			wm.picker.setFont(font)
-		}
+	if p.picker == nil {
+		wm.closeTextFont(font)
 		return
 	}
-	wm.closeTextFont(font)
+	p.picker.err = ""
+	p.picker.commitFont(wm, font)
 }
 func (p *themePickerPlugin) ReleaseResources(wm *PapyrWM) {
-	wm.closeThemePicker(false)
+	p.closePopup(wm, false)
+}
+func (p *themePickerPlugin) CleanErr() error {
+	if p.picker != nil {
+		return fmt.Errorf("theme_picker popup still open")
+	}
+	return nil
 }

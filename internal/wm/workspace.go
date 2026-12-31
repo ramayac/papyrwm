@@ -82,6 +82,14 @@ func (ws *Workspace) RatioIdx(idx int) int {
 	return ws.widthRatioIdx
 }
 
+// WindowWidthRatio returns the resolved width ratio preset for window idx.
+func (ws *Workspace) WindowWidthRatio(idx int, ratios []float64) float64 {
+	if len(ratios) == 0 {
+		ratios = defaultWidthRatios
+	}
+	return ratios[ws.RatioIdx(idx)%len(ratios)]
+}
+
 // WindowWidth returns the client pixel width for the window at ribbon index idx.
 func (ws *Workspace) WindowWidth(idx int, p LayoutParams) int {
 	if idx >= 0 && idx < len(ws.Windows) && p.isMinimized(ws.Windows[idx]) {

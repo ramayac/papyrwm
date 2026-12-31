@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Built-in Plugin System & `Super+P` Plugins Drawer (`plugin_host.go`, `overlay.go`, `plugin_drawer.go`):**
+  Catacumba-inspired in-process `PluginHost` with narrow opt-in hooks, shared modal/HUD `overlaySurface`, atomic raw-JSON `config.json` persistence, lock-free `list-plugins` IPC snapshots, and 8 built-in toggleable plugins: `workspaces` (consolidates onto workspace 1 when disabled), `window_overview` (`Super+O` searchable cross-workspace & floating-dialog jump list), `window_rules` (`WM_CLASS`/instance routing and `float: true`), `theme_picker` (`Super+T`), `minimap` (`Super+M` clickable workspace pips + 1D active-ribbon radar), `screenshots` (`Print`/`Super+Print` pure-Go `root`, `window`, and `panorama` PNG capture), `debug_session` (`Super+F12` opt-in `debug-snapshot.json`), and `spawn_test_windows` (`Super+F9` opt-in coloured test client spawner with `--internal-test-window` fallback). Added `FuzzMinimapGeometry` and `python3` `AF_UNIX` fallback to `papyrwm-ctl`. See [`wiki/plugin-system.md`](wiki/plugin-system.md).
+- **Added `fasttracker` theme & renderer (`theme/fasttracker.json`, `styleFastTracker`):**
+  Triton FastTracker II-inspired chiseled grey panels (`#9C9A9C`) over a `#101420` tracker desktop, sunken `#142448` navy LCD readout caption bar with `#FFFF55` yellow text, pixel tracker control glyphs, and a 6px chiseled bottom strip with divider grooves.
 - **Audit 006 hardening & fixes (`audit006`):** Bounded IPC connection cap (16),
   5s I/O deadlines, `Stop()` active-connection teardown, sanitized `DISPLAY`
   socket paths + `fs.ModeSocket` unlink check, atomic `0700` socket creation,

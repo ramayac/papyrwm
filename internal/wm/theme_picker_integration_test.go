@@ -26,6 +26,13 @@ import (
 	"github.com/jezek/xgbutil/xwindow"
 )
 
+func (wm *PapyrWM) activeThemePicker() *themePicker {
+	if tp := wm.themePickerPlugin(); tp != nil {
+		return tp.picker
+	}
+	return nil
+}
+
 func pickerTestWM(t *testing.T) (*PapyrWM, *xgbutil.XUtil) {
 	t.Helper()
 	display, cleanup := startXvfb(t)
@@ -100,22 +107,26 @@ func pickerOpenShortcut(t *testing.T, wm *PapyrWM) {
 	pickerKey(t, wm, "t", true)
 	pickerKey(t, wm, "t", false)
 	pickerKey(t, wm, "Super_L", false)
-	if wm.picker == nil {
+	if wm.activeThemePicker() == nil {
 		t.Fatal("Super+T did not open picker")
 	}
 }
 
 func pickerAssertTop(t *testing.T, wm *PapyrWM) {
 	t.Helper()
+	p := wm.activeThemePicker()
+	if p == nil {
+		t.Fatal("theme picker is not open")
+	}
 	tree, err := xproto.QueryTree(wm.X.Conn(), wm.X.RootWin()).Reply()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tree.Children) == 0 || tree.Children[len(tree.Children)-1] != wm.picker.window {
+	if len(tree.Children) == 0 || tree.Children[len(tree.Children)-1] != p.window {
 		t.Fatalf("picker is not topmost: %v", tree.Children)
 	}
 	focus, err := xproto.GetInputFocus(wm.X.Conn()).Reply()
-	if err != nil || focus.Focus != wm.picker.window {
+	if err != nil || focus.Focus != p.window {
 		t.Fatalf("picker lost focus: %+v %v", focus, err)
 	}
 }
@@ -207,7 +218,7 @@ func themePickerScreenshot(t *testing.T, name string, truetype bool, label strin
 	themePump(t, wm.X)
 	order := slices.Clone(wm.Windows)
 	pickerOpenShortcut(t, wm)
-	p := wm.picker
+	p := wm.activeThemePicker()
 	target := slices.Index(p.names, name)
 	if target < 0 {
 		t.Fatalf("missing theme %s", name)
@@ -250,8 +261,8 @@ func themePickerScreenshot(t *testing.T, name string, truetype bool, label strin
 	if got := rgb(pixelAt(t, wm.X, xproto.Drawable(wm.X.RootWin()), 0, 0)); got != rgb(wm.Theme.Palette.Background) {
 		t.Fatalf("desktop palette=%06x, want %06x", got, rgb(wm.Theme.Palette.Background))
 	}
-	if wm.picker.font.spec.Enabled != truetype || wm.Theme.Font.Enabled != truetype {
-		t.Fatalf("picker font backend %s, want truetype=%v", wm.picker.font.spec.backend(), truetype)
+	if p.font.spec.Enabled != truetype || wm.Theme.Font.Enabled != truetype {
+		t.Fatalf("picker font backend %s, want truetype=%v", p.font.spec.backend(), truetype)
 	}
 	img := captureRoot(t, wm.X)
 	pal := wm.Theme.Palette
@@ -283,14 +294,14 @@ func TestIntegration_ThemePicker(t *testing.T) {
 	originalFrame := frame.FrameID
 	originalRatio := wm.windowRatioIdx(0)
 	pickerOpenShortcut(t, wm)
-	p := wm.picker
+	p := wm.activeThemePicker()
 	if p.names[p.selected] != "win31" {
 		t.Fatal("did not select current theme")
 	}
 	if _, err := os.Stat(configPath()); !os.IsNotExist(err) {
 		t.Fatalf("opening picker wrote config: %v", err)
 	}
-	if err := wm.openThemePicker(); err != nil || wm.picker != p {
+	if err := wm.openThemePicker(); err != nil || wm.activeThemePicker() != p {
 		t.Fatal("duplicate popup created")
 	}
 	attrs, err := xproto.GetWindowAttributes(wm.X.Conn(), p.window).Reply()
@@ -328,7 +339,7 @@ func TestIntegration_ThemePicker(t *testing.T) {
 	}
 	active := wm.Theme.Name
 	pickerTap(t, wm, "Escape")
-	if wm.picker != nil || wm.Theme.Name != active {
+	if wm.activeThemePicker() != nil || wm.Theme.Name != active {
 		t.Fatal("Escape did not close while keeping selection")
 	}
 	focus, err := xproto.GetInputFocus(wm.X.Conn()).Reply()
@@ -339,7 +350,7 @@ func TestIntegration_ThemePicker(t *testing.T) {
 	pickerTap(t, wm, "Down")
 	active = wm.Theme.Name
 	pickerTap(t, wm, "Return")
-	if wm.picker != nil || wm.Theme.Name != active {
+	if wm.activeThemePicker() != nil || wm.Theme.Name != active {
 		t.Fatal("Enter did not close while keeping selection")
 	}
 	cfg, err := reloadConfig()
@@ -367,7 +378,7 @@ func TestIntegration_ThemePickerLifecycle(t *testing.T) {
 	wm.manageWindow(win.Id, true)
 	wm.setFullscreen(win.Id, true)
 	pickerOpenShortcut(t, wm)
-	p := wm.picker
+	p := wm.activeThemePicker()
 	pickerTap(t, wm, "Down")
 	if wm.FullscreenWin != win.Id {
 		t.Fatal("theme selection left fullscreen")
@@ -389,7 +400,7 @@ func TestIntegration_ThemePickerLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	themePump(t, wm.X)
-	if !wm.Frames[win.Id].Minimized || !reflect.DeepEqual(wm.Windows, oldOrder) || wm.picker != p {
+	if !wm.Frames[win.Id].Minimized || !reflect.DeepEqual(wm.Windows, oldOrder) || wm.activeThemePicker() != p {
 		t.Fatal("reload changed collapse/order/popup state")
 	}
 	pickerAssertTop(t, wm)
@@ -413,7 +424,7 @@ func TestIntegration_ThemePickerLifecycle(t *testing.T) {
 	second.Destroy()
 	win.Destroy()
 	pickerTap(t, wm, "Escape")
-	if len(wm.Windows) != 0 || wm.picker != nil {
+	if len(wm.Windows) != 0 || wm.activeThemePicker() != nil {
 		t.Fatal("destroyed clients/picker retained")
 	}
 	focus, err := xproto.GetInputFocus(wm.X.Conn()).Reply()
@@ -424,9 +435,9 @@ func TestIntegration_ThemePickerLifecycle(t *testing.T) {
 	if err := wm.openThemePicker(); err != nil {
 		t.Fatal(err)
 	}
-	xproto.DestroyWindow(wm.X.Conn(), wm.picker.window)
+	xproto.DestroyWindow(wm.X.Conn(), wm.activeThemePicker().window)
 	themePump(t, wm.X)
-	if wm.picker != nil {
+	if wm.activeThemePicker() != nil {
 		t.Fatal("destroyed popup retained")
 	}
 }
@@ -437,7 +448,7 @@ func TestIntegration_ThemePickerErrors(t *testing.T) {
 	if err := keybind.GrabKeyboard(client, client.RootWin()); err != nil {
 		t.Fatal(err)
 	}
-	if err := wm.openThemePicker(); err == nil || wm.picker != nil {
+	if err := wm.openThemePicker(); err == nil || wm.activeThemePicker() != nil {
 		t.Fatal("grab failure did not clean up")
 	}
 	keybind.UngrabKeyboard(client)
@@ -460,18 +471,18 @@ func TestIntegration_ThemePickerErrors(t *testing.T) {
 	}
 	pickerTap(t, wm, "Down") // zz-broken
 	after, err := os.ReadFile(configPath())
-	if err != nil || string(after) != string(before) || wm.Theme.Name != "windowmaker" || wm.picker.err == "" {
+	if err != nil || string(after) != string(before) || wm.Theme.Name != "windowmaker" || wm.activeThemePicker().err == "" {
 		t.Fatal("broken theme changed live or saved state without an error")
 	}
 	pickerTap(t, wm, "Down") // zz-custom
-	if wm.Theme.Name != "zz-custom" || wm.picker.err != "" || wm.Theme.Palette.Background&0xffffff != 0x123456 {
+	if wm.Theme.Name != "zz-custom" || wm.activeThemePicker().err != "" || wm.Theme.Palette.Background&0xffffff != 0x123456 {
 		t.Fatal("custom theme was not applied")
 	}
 	writeThemeTestFile(t, configPath(), "invalid config")
 	pickerTap(t, wm, "Up") // broken theme fails
 	pickerTap(t, wm, "Up") // valid theme but save fails
-	if wm.Theme.Name != "zz-custom" || !strings.Contains(wm.picker.err, "config") {
-		t.Fatalf("save failure not visible/atomic: %s", wm.picker.err)
+	if wm.Theme.Name != "zz-custom" || !strings.Contains(wm.activeThemePicker().err, "config") {
+		t.Fatalf("save failure not visible/atomic: %s", wm.activeThemePicker().err)
 	}
 	pickerTap(t, wm, "Escape")
 	// Incompatible explicit height is rejected without losing the live override.
@@ -485,14 +496,15 @@ func TestIntegration_ThemePickerErrors(t *testing.T) {
 	if err := wm.openThemePicker(); err != nil {
 		t.Fatal(err)
 	}
-	target := slices.Index(wm.picker.names, stylePapyr)
+	p2 := wm.activeThemePicker()
+	target := slices.Index(p2.names, stylePapyr)
 	if target < 0 {
 		t.Fatal("missing papyr theme")
 	}
-	for wm.picker.selected > target {
+	for p2.selected > target {
 		pickerTap(t, wm, "Up")
 	}
-	if wm.picker.names[wm.picker.selected] != stylePapyr || wm.Theme.Name == stylePapyr || !strings.Contains(wm.picker.err, "titlebar_height") {
+	if p2.names[p2.selected] != stylePapyr || wm.Theme.Name == stylePapyr || !strings.Contains(p2.err, "titlebar_height") {
 		t.Fatal("incompatible theme did not show error")
 	}
 	screenshotOnExit(t, wm.X, wm, "theme-picker-error")()
@@ -508,7 +520,7 @@ func TestIntegration_ThemePickerScrolling(t *testing.T) {
 	if err := wm.openThemePicker(); err != nil {
 		t.Fatal(err)
 	}
-	p := wm.picker
+	p := wm.activeThemePicker()
 	assertVisible := func() {
 		t.Helper()
 		if p.rows != 10 || p.selected < p.first || p.selected >= p.first+p.rows || p.height > wm.ScreenHeight {
@@ -555,7 +567,7 @@ func TestIntegration_TrueTypeLiveSwitch(t *testing.T) {
 	wm.manageWindow(win.Id, true)
 	frame := wm.Frames[win.Id]
 	pickerOpenShortcut(t, wm)
-	p := wm.picker
+	p := wm.activeThemePicker()
 	setFont := func(f *ConfigFont) error {
 		cfg := wm.Cfg
 		cfg.Appearance.Font = f
@@ -568,7 +580,7 @@ func TestIntegration_TrueTypeLiveSwitch(t *testing.T) {
 		if err := setFont(&ConfigFont{Enabled: ptr(enabled)}); err != nil {
 			t.Fatalf("switch %d: %v", i, err)
 		}
-		if wm.picker != p || p.font.spec.Enabled != enabled || wm.titleFont.spec.Enabled != enabled {
+		if wm.activeThemePicker() != p || p.font.spec.Enabled != enabled || wm.titleFont.spec.Enabled != enabled {
 			t.Fatalf("switch %d: picker=%s caption=%s, want truetype=%v", i, p.font.spec.backend(), wm.titleFont.spec.backend(), enabled)
 		}
 		if p.rowH != p.font.height()+8 {
@@ -608,7 +620,7 @@ func TestIntegration_TrueTypeLiveSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	pickerTap(t, wm, "Escape")
-	if wm.picker != nil || pickerFont.face != nil {
+	if wm.activeThemePicker() != nil || pickerFont.face != nil {
 		t.Fatal("closing picker did not release its TrueType face")
 	}
 }

@@ -31,14 +31,14 @@ func TestIntegration_WorkspacesAndThemePickerPluginToggles(t *testing.T) {
 	themePump(t, wm.X)
 
 	// Open theme picker, then disable theme_picker plugin live: picker closes immediately.
-	if err := wm.openThemePicker(); err != nil || wm.picker == nil {
+	if err := wm.openThemePicker(); err != nil || wm.activeThemePicker() == nil {
 		t.Fatalf("openThemePicker: %v", err)
 	}
 	if _, err := wm.SetPluginEnabled(pluginIDThemePicker, false, true); err != nil {
 		t.Fatal(err)
 	}
 	themePump(t, wm.X)
-	if wm.picker != nil {
+	if wm.activeThemePicker() != nil {
 		t.Fatal("disabling theme_picker did not close active picker popup")
 	}
 	if err := wm.openThemePicker(); err == nil || !strings.Contains(err.Error(), "disabled") {

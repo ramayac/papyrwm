@@ -4,10 +4,10 @@
 package wm
 
 import (
+	"image"
 	"testing"
 
 	"github.com/jezek/xgb/xproto"
-	"github.com/jezek/xgbutil/ewmh"
 	"github.com/jezek/xgbutil/icccm"
 	"github.com/jezek/xgbutil/xevent"
 	"github.com/jezek/xgbutil/xwindow"
@@ -120,27 +120,26 @@ func TestIntegration_WindowOverviewFilterJumpAndTextBackends(t *testing.T) {
 			wm.initEWMH()
 			cfg := wm.Cfg
 			cfg.Appearance.Font = &ConfigFont{Enabled: &truetype}
+			cfg.Rules = []WindowRule{{Class: "CopyQ", Workspace: intPtr(2), Float: true}}
 			if err := wm.applyConfig(cfg); err != nil {
 				t.Fatal(err)
 			}
 			X := wm.X
 
-			createNamed := func(title string, fill uint32) *xwindow.Window {
-				w, err := xwindow.Create(client, client.RootWin())
-				if err != nil {
-					t.Fatal(err)
-				}
-				_ = xproto.ChangeWindowAttributesChecked(client.Conn(), w.Id, xproto.CwBackPixel, []uint32{fill}).Check()
-				_ = ewmh.WmNameSet(client, w.Id, title)
-				client.Sync()
-				wm.manageWindow(w.Id, true)
-				return w
-			}
-
-			w1 := createNamed("Alpha Editor", 0xffcc3333)
-			w2 := createNamed("Kitty Shell", 0xff33aa44)
+			w1 := createTitledClient(t, wm, client, "Alpha Editor", 0xffcc3333)
+			w2 := createTitledClient(t, wm, client, "Kitty Shell", 0xff33aa44)
 			wm.MoveFocusedToWorkspace(2)
-			w3 := createNamed("Bravo Docs", 0xff3366cc)
+			w3 := createTitledClient(t, wm, client, "Bravo Docs", 0xff3366cc)
+
+			cq, err := xwindow.Create(client, client.RootWin())
+			if err != nil {
+				t.Fatal(err)
+			}
+			cq.Resize(220, 140)
+			_ = xproto.ChangeWindowAttributesChecked(client.Conn(), cq.Id, xproto.CwBackPixel, []uint32{0xff44aa66}).Check()
+			_ = icccm.WmClassSet(client, cq.Id, &icccm.WmClass{Instance: "copyq", Class: "CopyQ"})
+			client.Sync()
+			wm.manageWindow(cq.Id, true)
 			themePump(t, X)
 
 			entry := wm.plugins.byID[pluginIDWindowOverview]
@@ -152,17 +151,58 @@ func TestIntegration_WindowOverviewFilterJumpAndTextBackends(t *testing.T) {
 			if ov.popup == nil || ov.popup.font.spec.Enabled != truetype {
 				t.Fatalf("overview font backend mismatch for truetype=%v", truetype)
 			}
-
-			label := "window-overview-" + mode
-			img := captureRoot(t, X)
-			path, err := writeArtifactPNG(img, label+".png")
+			geom, err := xproto.GetGeometry(X.Conn(), xproto.Drawable(ov.popup.window)).Reply()
 			if err != nil {
 				t.Fatal(err)
 			}
-			logLayoutMetadata(t, X, wm, label, "screenshot", path, nil)
+			pal := wm.decorationTheme().Palette
+			img := captureRoot(t, X)
+			headerRect := image.Rect(int(geom.X)+4, int(geom.Y)+4, int(geom.X)+ov.popup.width-4, int(geom.Y)+4+ov.popup.rowH)
+			assertTextBackend(t, "overview header", img, headerRect, pal.TextActive, pal.TitleActive, truetype)
+			saveIntegrationImageIfRequested(t, X, wm, img, "window-overview-"+mode)
 			assertLayoutClean(t, X, wm)
 
-			// Filter by typing "kitty" (verifying 'k' types into filter!) and press Return to jump to workspace 3.
+			// Verify modified keys (Super+x, Alt+y) never type into the filter, Ctrl+u clears, and Super+o toggles closed.
+			overlayTapKey(t, wm, ov.popup.window, "a")
+			overlayTapModifiedKey(t, wm, ov.popup.window, "x", xproto.ModMask4)
+			overlayTapModifiedKey(t, wm, ov.popup.window, "y", xproto.ModMask1)
+			if ov.popup.filter != "a" {
+				t.Fatalf("modified keys leaked into filter: got %q, want %q", ov.popup.filter, "a")
+			}
+			overlayTapModifiedKey(t, wm, ov.popup.window, "u", xproto.ModMaskControl)
+			if ov.popup.filter != "" {
+				t.Fatalf("Ctrl+u did not clear filter: got %q", ov.popup.filter)
+			}
+			overlayTapModifiedKey(t, wm, ov.popup.window, "o", xproto.ModMask4)
+			if ov.popup != nil {
+				t.Fatal("Mod4+o did not close open window overview")
+			}
+
+			// Re-open, filter for floating window "copyq" on workspace 2, and press Return to jump & focus it.
+			if err := ov.openPopup(wm); err != nil {
+				t.Fatal(err)
+			}
+			for _, ch := range []string{"c", "o", "p", "y"} {
+				overlayTapKey(t, wm, ov.popup.window, ch)
+			}
+			overlayTapKey(t, wm, ov.popup.window, "Return")
+			if wm.ActiveWS != 1 || wm.focusedDialog != cq.Id {
+				t.Fatalf("overview Return did not jump to floating CopyQ on ws 1: activeWS=%d focusedDialog=0x%x want=0x%x",
+					wm.ActiveWS, wm.focusedDialog, cq.Id)
+			}
+
+			// Re-open, verify Ctrl+c closes cleanly, then filter "kitty" and jump to workspace 3.
+			if err := ov.openPopup(wm); err != nil {
+				t.Fatal(err)
+			}
+			overlayTapModifiedKey(t, wm, ov.popup.window, "c", xproto.ModMaskControl)
+			if ov.popup != nil {
+				t.Fatal("Ctrl+c did not close window overview")
+			}
+
+			if err := ov.openPopup(wm); err != nil {
+				t.Fatal(err)
+			}
 			for _, ch := range []string{"k", "i", "t", "t", "y"} {
 				overlayTapKey(t, wm, ov.popup.window, ch)
 			}
@@ -173,14 +213,20 @@ func TestIntegration_WindowOverviewFilterJumpAndTextBackends(t *testing.T) {
 			if ov.popup != nil {
 				t.Fatal("Return did not close window overview")
 			}
-			if wm.ActiveWS != 2 || wm.Windows[wm.FocusIdx] != w2.Id {
-				t.Fatalf("overview Return did not jump to Kitty Shell on ws 2: activeWS=%d focused=0x%x want=0x%x",
-					wm.ActiveWS, wm.Windows[wm.FocusIdx], w2.Id)
+			if wm.ActiveWS != 2 || wm.Windows[wm.FocusIdx] != w2.Id || wm.focusedDialog != 0 {
+				t.Fatalf("overview Return did not jump to Kitty Shell on ws 2: activeWS=%d focused=0x%x dialog=0x%x",
+					wm.ActiveWS, wm.Windows[wm.FocusIdx], wm.focusedDialog)
 			}
 
 			w2.Unmap()
 			themePump(t, X)
 			w2.Destroy()
+			themePump(t, X)
+			wm.SwitchWorkspace(1)
+			themePump(t, X)
+			cq.Unmap()
+			themePump(t, X)
+			cq.Destroy()
 			themePump(t, X)
 			wm.SwitchWorkspace(0)
 			themePump(t, X)
@@ -212,22 +258,8 @@ func TestIntegration_MinimapHUDClicksFullscreenAutoHideAndBackends(t *testing.T)
 				t.Fatal(err)
 			}
 
-			w1, err := xwindow.Create(client, client.RootWin())
-			if err != nil {
-				t.Fatal(err)
-			}
-			w2, err := xwindow.Create(client, client.RootWin())
-			if err != nil {
-				t.Fatal(err)
-			}
-			_ = xproto.ChangeWindowAttributesChecked(client.Conn(), w1.Id, xproto.CwBackPixel, []uint32{0xffcc3333}).Check()
-			_ = xproto.ChangeWindowAttributesChecked(client.Conn(), w2.Id, xproto.CwBackPixel, []uint32{0xff33aa44}).Check()
-			_ = ewmh.WmNameSet(client, w1.Id, "Left Ribbon")
-			_ = ewmh.WmNameSet(client, w2.Id, "Right Ribbon")
-			client.Sync()
-
-			wm.manageWindow(w1.Id, true)
-			wm.manageWindow(w2.Id, true)
+			w1 := createTitledClient(t, wm, client, "Left Ribbon", 0xffcc3333)
+			w2 := createTitledClient(t, wm, client, "Right Ribbon", 0xff33aa44)
 			themePump(t, wm.X)
 
 			mm := wm.plugins.byID[pluginIDMinimap].plugin.(*minimapPlugin)
@@ -245,20 +277,22 @@ func TestIntegration_MinimapHUDClicksFullscreenAutoHideAndBackends(t *testing.T)
 				t.Fatalf("minimap stole input focus: got 0x%x want 0x%x", focus.Focus, w2.Id)
 			}
 
-			// Active workspace cell 1 renders TitleActive background at cell corner.
+			// Active workspace cell 1 renders TitleActive background and proves text backend via pixel analysis.
 			c0 := mm.hud.geom.Cells[0].Rect
-			pal := wm.Theme.Palette
+			pal := wm.decorationTheme().Palette
 			if got := rgb(pixelAt(t, wm.X, xproto.Drawable(mm.hud.window), c0.X+2, c0.Y+2)); got != rgb(pal.TitleActive) {
 				t.Fatalf("minimap active cell pixel %06x, want %06x", got, rgb(pal.TitleActive))
 			}
 
-			label := "minimap-" + mode
 			img := captureRoot(t, wm.X)
-			path, err := writeArtifactPNG(img, label+".png")
-			if err != nil {
-				t.Fatal(err)
-			}
-			logLayoutMetadata(t, wm.X, wm, label, "screenshot", path, nil)
+			cellRect := image.Rect(
+				mm.hud.geom.X+c0.X+1,
+				mm.hud.geom.Y+c0.Y+1,
+				mm.hud.geom.X+c0.X+c0.W-1,
+				mm.hud.geom.Y+c0.Y+c0.H-1,
+			)
+			assertTextBackend(t, "minimap cell 1", img, cellRect, pal.TextActive, pal.TitleActive, truetype)
+			saveIntegrationImageIfRequested(t, wm.X, wm, img, "minimap-"+mode)
 			assertLayoutClean(t, wm.X, wm)
 
 			// Click strip 0 on the mini-ribbon radar -> focuses w1 (index 0)!
@@ -305,6 +339,30 @@ func TestIntegration_MinimapHUDClicksFullscreenAutoHideAndBackends(t *testing.T)
 			themePump(t, wm.X)
 			if !mm.isShowing() {
 				t.Fatal("minimap did not remap after exiting fullscreen")
+			}
+
+			// Hot-reloading mode from "always" to "toggle" unlatches visibility cleanly.
+			alwaysCfg := wm.Cfg
+			alwaysCfg.Plugins = map[string]PluginConfig{
+				pluginIDMinimap: {Mode: minimapModeAlways},
+			}
+			if err := wm.applyConfig(alwaysCfg); err != nil {
+				t.Fatal(err)
+			}
+			themePump(t, wm.X)
+			if !mm.isShowing() {
+				t.Fatal("always minimap did not stay visible")
+			}
+			toggleCfg := wm.Cfg
+			toggleCfg.Plugins = map[string]PluginConfig{
+				pluginIDMinimap: {Mode: minimapModeToggle},
+			}
+			if err := wm.applyConfig(toggleCfg); err != nil {
+				t.Fatal(err)
+			}
+			themePump(t, wm.X)
+			if mm.isShowing() || mm.wantVisible {
+				t.Fatalf("reloading minimap from always -> toggle left HUD latched: showing=%v wantVisible=%v", mm.isShowing(), mm.wantVisible)
 			}
 
 			// Auto mode + PAPYRWM_MINIMAP_HIDE ClientMessage generation safety.

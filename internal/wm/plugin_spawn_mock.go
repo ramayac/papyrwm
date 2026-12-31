@@ -28,8 +28,7 @@ func nextTestWindowSpec(seq int, requested string) (string, string, error) {
 	req := strings.TrimSpace(requested)
 	if req != "" {
 		for _, r := range req {
-			valid := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_'
-			if !valid {
+			if !isASCIIIdentChar(r) {
 				return "", "", fmt.Errorf("invalid test window label %q (use letters, digits, '-' or '_')", req)
 			}
 		}
@@ -56,7 +55,7 @@ func nextTestWindowSpec(seq int, requested string) (string, string, error) {
 
 func isExecutableFile(path string) bool {
 	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
 }
 
 func resolveTestWindowCommand(name, hexColor string) (string, []string, error) {

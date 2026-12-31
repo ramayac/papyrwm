@@ -2,7 +2,7 @@
 status: current
 description: "Gap, fallback border width and theme frame extents."
 created: 2026-08-02
-updated: 2026-10-17
+updated: 2026-12-31
 tags: [layout, themes]
 ---
 # Margins and frame extents
@@ -27,7 +27,9 @@ PapyrWM separates **gap**, fallback X11 **border width**, and theme-owned
   Default `win31`: left/right 4px, top/bottom `titlebar_height + 4px` (4px if no
   control sits in a bottom zone). `windowmaker`: left/right 1px, top
   `titlebar_height + 2px`, bottom an 8px resize bar (`titlebar_height + 2px` if
-  a control sits in a bottom zone). Explicit `papyr`: 8px on each side.
+  a control sits in a bottom zone). `fasttracker`: left/right 4px, top
+  `titlebar_height + 6px`, bottom a 6px chiseled strip (`titlebar_height + 6px`
+  if a control sits in a bottom zone). Explicit `papyr`: 8px on each side.
   `dark-plus` and `motif` use the `win31` style, so they have the `win31` extents.
 
 ## Geometry
@@ -71,11 +73,15 @@ At 1280x720, gap=16, border_width=3 and the 50% ratio:
 | Theme | Client width | Outer width | Client height | Outer height |
 |---|---|---|---|---|
 | Default `win31` (22px caption) | 608 | 616 | 636 | 688 |
+| `windowmaker` (20px caption) | 608 | 610 | 658 | 688 |
+| `fasttracker` (20px caption) | 608 | 616 | 656 | 688 |
 | Explicit `papyr` | 608 | 624 | 672 | 688 |
 | Unframed fallback | 608 | 614 | 682 | 688 |
 
-Collapsed frames do not use a ratio: `win31` outer width is
-`2 * titlebar_height + 8` (52px by default), while `papyr` retains 32px.
+Collapsed frames do not use a ratio: with default button placement, `win31`
+outer width is `2 * titlebar_height + 8` (52px at 22px), `windowmaker` is
+`4 + 4 * (titlebar_height - 2)` (76px at 20px), `fasttracker` is
+`12 + 4 * (titlebar_height - 2)` (84px at 20px), and `papyr` retains 32px.
 All controls remain available and client/title are hidden. Padding is not
 added a second time to collapsed outer widths.
 
@@ -88,7 +94,7 @@ silently shrunk or assigned negative dimensions.
 
 `gap: 0` removes spacing, **not decorations**. `border_width: 0` removes the
 fallback X11 border, **not themed frames**. A large border_width does not make a retro frame thicker; use
-`appearance.titlebar_height` (18..40 for `win31`) for larger controls.
+`appearance.titlebar_height` (18..40 for `win31`, `windowmaker`, and `fasttracker`) for larger controls.
 Fonts never change geometry: a caption must hold `ascent + descent + 4`, and a
 too-large TrueType `size_px` is rejected instead of growing the frame.
 

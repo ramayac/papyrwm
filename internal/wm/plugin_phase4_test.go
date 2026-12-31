@@ -17,14 +17,27 @@ func TestCaptureZPixmapAndScreenshotConfig(t *testing.T) {
 	if _, err := zPixmapToImage([]byte{1, 2}, 1, 1); err == nil {
 		t.Fatal("expected error on <3 bpp")
 	}
-	// 1x1 32-bit BGRA pixel: B=0x11, G=0x22, R=0x33, A=0xff.
-	img, err := zPixmapToImage([]byte{0x11, 0x22, 0x33, 0xff}, 1, 1)
+	// 1x1 32-bit BGRX pixel with undefined non-zero padding byte 0x10 must stay opaque A=0xff.
+	img, err := zPixmapToImage([]byte{0x11, 0x22, 0x33, 0x10}, 1, 1)
 	if err != nil {
 		t.Fatalf("zPixmapToImage: %v", err)
 	}
 	c := img.RGBAAt(0, 0)
 	if c.R != 0x33 || c.G != 0x22 || c.B != 0x11 || c.A != 0xff {
-		t.Fatalf("unexpected RGBA pixel: %+v", c)
+		t.Fatalf("unexpected RGBA pixel (want opaque A=0xff): %+v", c)
+	}
+
+	// 24bpp (bpp=3) with ScanlinePad=32 on width=3 (9 bytes data + 3 bytes row pad = stride 12).
+	padded24 := []byte{
+		0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0xaa, 0xbb, 0xcc,
+		0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0xdd, 0xee, 0xff,
+	}
+	img24, err := zPixmapToImageWithFormat(padded24, 3, 2, 12, 3, false)
+	if err != nil {
+		t.Fatalf("zPixmapToImageWithFormat 24bpp: %v", err)
+	}
+	if got := img24.RGBAAt(0, 1); got.R != 0x13 || got.G != 0x12 || got.B != 0x11 || got.A != 0xff {
+		t.Fatalf("24bpp scanline-pad row 1 corrupted: %+v", got)
 	}
 
 	for _, tc := range []struct {
@@ -58,9 +71,12 @@ func TestCaptureZPixmapAndScreenshotConfig(t *testing.T) {
 	if got := sp.outputDir(wm); got != filepath.Join(xdg, "papyrwm", "screenshots") {
 		t.Fatalf("unexpected XDG outputDir: %s", got)
 	}
-	wm.Cfg.Plugins = map[string]PluginConfig{pluginIDScreenshots: {Dir: "/custom/shots"}}
+	wm.Cfg.Plugins = map[string]PluginConfig{pluginIDScreenshots: {Dir: "/custom/shots", Mode: screenshotModeWindow}}
 	if got := sp.outputDir(wm); got != "/custom/shots" {
 		t.Fatalf("unexpected custom outputDir: %s", got)
+	}
+	if got := sp.defaultMode(wm); got != screenshotModeWindow {
+		t.Fatalf("expected configured defaultMode=%q, got %q", screenshotModeWindow, got)
 	}
 }
 
@@ -115,6 +131,15 @@ func TestDebugSessionDefaultOffAndSnapshotContents(t *testing.T) {
 	if err := json.Unmarshal(raw, &decoded); err != nil || decoded.Theme.Name != defaultThemeName {
 		t.Fatalf("snapshot JSON roundtrip failed: err=%v theme=%+v", err, decoded.Theme)
 	}
+
+	// Corrupt top-level JSON array in session.json must report ParseError instead of false-positive Version=1.
+	if err := os.WriteFile(filepath.Join(configDir(), "session.json"), []byte(`[]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	badMeta := inspectSessionFileMetadata(5, 4)
+	if !badMeta.Exists || badMeta.ParseError == "" || badMeta.Version != 0 {
+		t.Fatalf("expected ParseError on top-level array session.json, got %+v", badMeta)
+	}
 }
 
 func TestSpawnTestWindowsSequenceAndExecutor(t *testing.T) {
@@ -159,6 +184,25 @@ func TestSpawnTestWindowsSequenceAndExecutor(t *testing.T) {
 	res2, err := sp.spawnOne(wm, "cyan")
 	if err != nil || res2.Name != "cyan" || res2.Color != "00ffff" || len(rec.calledArgs) < 4 {
 		t.Fatalf("spawnOne cyan: res=%+v err=%v args=%v", res2, err, rec.calledArgs)
+	}
+
+	// Verify isExecutableFile requires a regular file with at least one execute bit.
+	tmpExecDir := t.TempDir()
+	if isExecutableFile(tmpExecDir) {
+		t.Fatal("directory must not be treated as executable file")
+	}
+	nonExec := filepath.Join(tmpExecDir, "papyr-mock")
+	if err := os.WriteFile(nonExec, []byte("#!/bin/sh\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if isExecutableFile(nonExec) {
+		t.Fatal("0600 regular file must not be treated as executable")
+	}
+	if err := os.Chmod(nonExec, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if !isExecutableFile(nonExec) {
+		t.Fatal("0700 regular file should be recognized as executable")
 	}
 
 	// Internal --internal-test-window flag delegates directly to mockclient.Run flag parser.

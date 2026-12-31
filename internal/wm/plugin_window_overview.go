@@ -4,33 +4,45 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
+	"github.com/jezek/xgbutil/ewmh"
+	"github.com/jezek/xgbutil/icccm"
 	"github.com/jezek/xgbutil/keybind"
 	"github.com/jezek/xgbutil/xevent"
+	"github.com/jezek/xgbutil/xwindow"
 )
 
 const pluginIDWindowOverview = "window_overview"
 
 type overviewRow struct {
 	header    bool
+	floating  bool
 	label     string
 	workspace int // 0-based
-	winIdx    int // 0-based ribbon index on workspace
+	winIdx    int // 0-based ribbon index on workspace (-1 when floating)
 	winID     xproto.Window
+}
+
+type overviewFloating struct {
+	WinID     xproto.Window
+	Workspace int
 }
 
 // buildOverviewRows constructs the pure cross-workspace window jump list filtered
 // case-insensitively by query, returning display rows, selectable row indices,
-// and the selectable position matching the currently focused window (or 0).
+// and the selectable position matching the currently focused window/dialog (or 0).
 func buildOverviewRows(
 	workspaces []*Workspace,
 	activeWS int,
 	titles map[xproto.Window]string,
 	minimized map[xproto.Window]bool,
+	floating []overviewFloating,
+	focusedDialog xproto.Window,
 	query string,
 ) ([]overviewRow, []int, int) {
 	needle := strings.ToLower(strings.TrimSpace(query))
@@ -38,8 +50,15 @@ func buildOverviewRows(
 	var selectable []int
 	initialSel := 0
 
+	floatByWS := make(map[int][]xproto.Window)
+	for _, fl := range floating {
+		if fl.Workspace >= 0 && fl.Workspace < len(workspaces) {
+			floatByWS[fl.Workspace] = append(floatByWS[fl.Workspace], fl.WinID)
+		}
+	}
+
 	for wsIdx, ws := range workspaces {
-		if ws == nil || len(ws.Windows) == 0 {
+		if ws == nil || (len(ws.Windows) == 0 && len(floatByWS[wsIdx]) == 0) {
 			continue
 		}
 		var wsMatches []overviewRow
@@ -54,7 +73,7 @@ func buildOverviewRows(
 				!strings.Contains(wsTag, needle) {
 				continue
 			}
-			isFocused := wsIdx == activeWS && winIdx == ws.FocusIdx
+			isFocused := wsIdx == activeWS && focusedDialog == 0 && winIdx == ws.FocusIdx
 			prefix := "  "
 			if isFocused {
 				prefix = "* "
@@ -72,6 +91,29 @@ func buildOverviewRows(
 				winID:     winID,
 			})
 		}
+		for _, dlgID := range floatByWS[wsIdx] {
+			title := strings.TrimSpace(titles[dlgID])
+			if title == "" {
+				title = fmt.Sprintf("Window 0x%x", dlgID)
+			}
+			if needle != "" &&
+				!strings.Contains(strings.ToLower(title), needle) &&
+				!strings.Contains("floating", needle) &&
+				!strings.Contains(wsTag, needle) {
+				continue
+			}
+			prefix := "  "
+			if wsIdx == activeWS && focusedDialog == dlgID {
+				prefix = "* "
+			}
+			wsMatches = append(wsMatches, overviewRow{
+				floating:  true,
+				label:     fmt.Sprintf("%s[F] %s [floating]", prefix, title),
+				workspace: wsIdx,
+				winIdx:    -1,
+				winID:     dlgID,
+			})
+		}
 		if len(wsMatches) == 0 {
 			continue
 		}
@@ -81,8 +123,12 @@ func buildOverviewRows(
 		}
 		rows = append(rows, overviewRow{header: true, label: hdr, workspace: wsIdx})
 		for _, m := range wsMatches {
-			if m.workspace == activeWS && m.winIdx == workspaces[activeWS].FocusIdx {
-				initialSel = len(selectable)
+			if m.workspace == activeWS {
+				if m.floating && focusedDialog == m.winID {
+					initialSel = len(selectable)
+				} else if !m.floating && focusedDialog == 0 && m.winIdx == workspaces[activeWS].FocusIdx {
+					initialSel = len(selectable)
+				}
 			}
 			selectable = append(selectable, len(rows))
 			rows = append(rows, m)
@@ -93,43 +139,21 @@ func buildOverviewRows(
 
 type windowOverviewPopup struct {
 	overlaySurface
-	filter     string
-	rows       []overviewRow
-	selectable []int
-	selPos     int
-	first      int
-	visRows    int
+	groupedListCursor
+	filter string
+	rows   []overviewRow
+}
+
+func (o *windowOverviewPopup) isHeaderRow(idx int) bool {
+	return idx >= 0 && idx < len(o.rows) && o.rows[idx].header
 }
 
 func (o *windowOverviewPopup) selectedRow() (overviewRow, bool) {
-	if len(o.selectable) == 0 {
+	idx, ok := o.selectedRowIdx()
+	if !ok {
 		return overviewRow{}, false
 	}
-	o.selPos = max(0, min(len(o.selectable)-1, o.selPos))
-	return o.rows[o.selectable[o.selPos]], true
-}
-
-func (o *windowOverviewPopup) keepVisible() {
-	if len(o.rows) == 0 || o.visRows <= 0 {
-		o.first = 0
-		return
-	}
-	if len(o.selectable) == 0 {
-		o.first = 0
-		return
-	}
-	rowIdx := o.selectable[max(0, min(len(o.selectable)-1, o.selPos))]
-	anchor := rowIdx
-	if anchor > 0 && o.rows[anchor-1].header {
-		anchor--
-	}
-	if anchor < o.first {
-		o.first = anchor
-	}
-	if rowIdx >= o.first+o.visRows {
-		o.first = rowIdx - o.visRows + 1
-	}
-	o.first = max(0, min(o.first, max(0, len(o.rows)-o.visRows)))
+	return o.rows[idx], true
 }
 
 type windowOverviewPlugin struct {
@@ -195,18 +219,17 @@ func (p *windowOverviewPlugin) RaiseOverlay(wm *PapyrWM, modalTier bool) {
 	}
 }
 func (p *windowOverviewPlugin) PrepareFont(wm *PapyrWM, spec fontSpec) (*titleFont, error) {
-	if p.popup != nil && p.popup.font != nil && p.popup.font.spec != spec {
-		return wm.openTextFont(spec)
+	if p.popup == nil {
+		return nil, nil
 	}
-	return nil, nil
+	return p.popup.prepareFont(wm, spec)
 }
 func (p *windowOverviewPlugin) CommitFont(wm *PapyrWM, font *titleFont) {
-	if p.popup != nil && font != nil {
-		wm.closeTextFont(p.popup.font)
-		p.popup.setFont(font)
+	if p.popup == nil {
+		wm.closeTextFont(font)
 		return
 	}
-	wm.closeTextFont(font)
+	p.popup.commitFont(wm, font)
 }
 func (p *windowOverviewPlugin) ReleaseResources(wm *PapyrWM) {
 	p.closePopup(wm, false)
@@ -218,8 +241,29 @@ func (p *windowOverviewPlugin) CleanErr() error {
 	return nil
 }
 
-func (p *windowOverviewPlugin) collectSnapshot(wm *PapyrWM) (map[xproto.Window]string, map[xproto.Window]bool) {
-	titles := make(map[xproto.Window]string, len(wm.Frames))
+func resolveDialogTitle(wm *PapyrWM, win xproto.Window) string {
+	if wm.X == nil || wm.xDead.Load() {
+		return fmt.Sprintf("Window 0x%x", win)
+	}
+	if name, err := ewmh.WmNameGet(wm.X, win); err == nil && strings.TrimSpace(name) != "" {
+		return normalizeTitle(name)
+	}
+	if name, err := icccm.WmNameGet(wm.X, win); err == nil && strings.TrimSpace(name) != "" {
+		return normalizeTitle(name)
+	}
+	if cls, err := icccm.WmClassGet(wm.X, win); err == nil && cls != nil {
+		if strings.TrimSpace(cls.Class) != "" {
+			return normalizeTitle(cls.Class)
+		}
+		if strings.TrimSpace(cls.Instance) != "" {
+			return normalizeTitle(cls.Instance)
+		}
+	}
+	return fmt.Sprintf("Window 0x%x", win)
+}
+
+func (p *windowOverviewPlugin) collectSnapshot(wm *PapyrWM) (map[xproto.Window]string, map[xproto.Window]bool, []overviewFloating) {
+	titles := make(map[xproto.Window]string, len(wm.Frames)+len(wm.dialogs))
 	minimized := make(map[xproto.Window]bool, len(wm.Frames))
 	for id, f := range wm.Frames {
 		if f != nil {
@@ -229,7 +273,23 @@ func (p *windowOverviewPlugin) collectSnapshot(wm *PapyrWM) (map[xproto.Window]s
 			}
 		}
 	}
-	return titles, minimized
+	var floating []overviewFloating
+	if len(wm.dialogs) > 0 {
+		ids := make([]xproto.Window, 0, len(wm.dialogs))
+		for id := range wm.dialogs {
+			ids = append(ids, id)
+		}
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		for _, id := range ids {
+			dlg := wm.dialogs[id]
+			if dlg == nil {
+				continue
+			}
+			titles[id] = resolveDialogTitle(wm, id)
+			floating = append(floating, overviewFloating{WinID: id, Workspace: dlg.Workspace})
+		}
+	}
+	return titles, minimized, floating
 }
 
 func (p *windowOverviewPlugin) rebuildRows(wm *PapyrWM, preserveWin xproto.Window, useInitialFocus bool) {
@@ -237,9 +297,11 @@ func (p *windowOverviewPlugin) rebuildRows(wm *PapyrWM, preserveWin xproto.Windo
 	if o == nil {
 		return
 	}
-	titles, minimized := p.collectSnapshot(wm)
+	titles, minimized, floating := p.collectSnapshot(wm)
 	var initialSel int
-	o.rows, o.selectable, initialSel = buildOverviewRows(wm.Workspaces, wm.ActiveWS, titles, minimized, o.filter)
+	o.rows, o.selectable, initialSel = buildOverviewRows(
+		wm.Workspaces, wm.ActiveWS, titles, minimized, floating, wm.focusedDialog, o.filter,
+	)
 	if useInitialFocus {
 		o.selPos = initialSel
 	} else if preserveWin != 0 {
@@ -260,7 +322,7 @@ func (p *windowOverviewPlugin) rebuildRows(wm *PapyrWM, preserveWin xproto.Windo
 	} else {
 		o.selPos = 0
 	}
-	o.keepVisible()
+	o.keepVisible(len(o.rows), o.isHeaderRow)
 }
 
 func (p *windowOverviewPlugin) openPopup(wm *PapyrWM) error {
@@ -271,12 +333,13 @@ func (p *windowOverviewPlugin) openPopup(wm *PapyrWM) error {
 	if wm.quitting || wm.X == nil || wm.xDead.Load() {
 		return fmt.Errorf("window manager is not available")
 	}
-	wm.closeModalsExcept(pluginIDWindowOverview, false)
 
 	o := &windowOverviewPopup{}
 	if err := o.open(wm, "PapyrWM Window Overview", true, 0); err != nil {
 		return fmt.Errorf("create window overview: %w", err)
 	}
+
+	wm.closeModalsExcept(pluginIDWindowOverview, false)
 	p.popup = o
 	ok := false
 	defer func() {
@@ -311,38 +374,69 @@ func (p *windowOverviewPlugin) openPopup(wm *PapyrWM) error {
 	return nil
 }
 
+func (p *windowOverviewPlugin) updateFilter(wm *PapyrWM, next string) {
+	o := p.popup
+	if o == nil || o.filter == next {
+		return
+	}
+	var keepWin xproto.Window
+	if r, ok := o.selectedRow(); ok {
+		keepWin = r.winID
+	}
+	o.filter = next
+	p.rebuildRows(wm, keepWin, false)
+	p.positionPopup(wm)
+	p.drawPopup(wm)
+}
+
 func (p *windowOverviewPlugin) handleKeyPress(wm *PapyrWM, e xevent.KeyPressEvent) {
 	o := p.popup
 	if o == nil {
 		return
 	}
 	baseSym := keybind.LookupString(wm.X, 0, e.Detail)
+
+	if e.State&xproto.ModMaskControl != 0 {
+		switch strings.ToLower(baseSym) {
+		case "c":
+			p.closePopup(wm, true)
+		case "u", "w":
+			p.updateFilter(wm, "")
+		}
+		return
+	}
+	if e.State&(xproto.ModMask1|xproto.ModMask4) != 0 {
+		if e.State&xproto.ModMask4 != 0 && strings.EqualFold(baseSym, "o") {
+			p.closePopup(wm, true)
+		}
+		return
+	}
+
 	switch baseSym {
 	case "Up", "KP_Up":
-		p.moveSelection(wm, -1)
+		if o.move(-1, len(o.rows), o.isHeaderRow) {
+			p.drawPopup(wm)
+		}
 		return
 	case "Down", "KP_Down":
-		p.moveSelection(wm, 1)
+		if o.move(1, len(o.rows), o.isHeaderRow) {
+			p.drawPopup(wm)
+		}
 		return
 	case "Home":
-		p.jumpSelection(wm, 0)
+		if o.jump(0, len(o.rows), o.isHeaderRow) {
+			p.drawPopup(wm)
+		}
 		return
 	case "End":
-		if len(o.selectable) > 0 {
-			p.jumpSelection(wm, len(o.selectable)-1)
+		if len(o.selectable) > 0 && o.jump(len(o.selectable)-1, len(o.rows), o.isHeaderRow) {
+			p.drawPopup(wm)
 		}
 		return
 	case "BackSpace":
 		if o.filter != "" {
 			_, size := utf8.DecodeLastRuneInString(o.filter)
-			o.filter = o.filter[:len(o.filter)-size]
-			var keepWin xproto.Window
-			if r, ok := o.selectedRow(); ok {
-				keepWin = r.winID
-			}
-			p.rebuildRows(wm, keepWin, false)
-			p.positionPopup(wm)
-			p.drawPopup(wm)
+			p.updateFilter(wm, o.filter[:len(o.filter)-size])
 		}
 		return
 	case "Return", "KP_Enter":
@@ -353,40 +447,11 @@ func (p *windowOverviewPlugin) handleKeyPress(wm *PapyrWM, e xevent.KeyPressEven
 		return
 	}
 
-	// Printable ASCII characters update the live substring filter.
+	// Printable ASCII characters (unmodified or Shift-modified only) update the live substring filter.
 	shiftedSym := keybind.LookupString(wm.X, e.State&(xproto.ModMaskShift), e.Detail)
 	if len(shiftedSym) == 1 && shiftedSym[0] >= 0x20 && shiftedSym[0] <= 0x7e && len(o.filter) < 64 {
-		var keepWin xproto.Window
-		if r, ok := o.selectedRow(); ok {
-			keepWin = r.winID
-		}
-		o.filter += shiftedSym
-		p.rebuildRows(wm, keepWin, false)
-		p.positionPopup(wm)
-		p.drawPopup(wm)
+		p.updateFilter(wm, o.filter+shiftedSym)
 	}
-}
-
-func (p *windowOverviewPlugin) moveSelection(wm *PapyrWM, delta int) {
-	o := p.popup
-	if o == nil || len(o.selectable) == 0 {
-		return
-	}
-	p.jumpSelection(wm, max(0, min(len(o.selectable)-1, o.selPos+delta)))
-}
-
-func (p *windowOverviewPlugin) jumpSelection(wm *PapyrWM, pos int) {
-	o := p.popup
-	if o == nil || len(o.selectable) == 0 {
-		return
-	}
-	next := max(0, min(len(o.selectable)-1, pos))
-	if next == o.selPos {
-		return
-	}
-	o.selPos = next
-	o.keepVisible()
-	p.drawPopup(wm)
 }
 
 func (p *windowOverviewPlugin) activateSelection(wm *PapyrWM) {
@@ -403,8 +468,27 @@ func (p *windowOverviewPlugin) activateSelection(wm *PapyrWM) {
 	if target.workspace != wm.ActiveWS && wm.workspacesEnabled() {
 		wm.SwitchWorkspace(target.workspace)
 	}
+	if target.floating {
+		if dlg, exists := wm.dialogs[target.winID]; exists && dlg.Workspace == wm.ActiveWS {
+			if wm.X != nil && !wm.xDead.Load() {
+				if !dlg.Mapped && wm.activeWS().FullscreenWin == 0 {
+					dlg.Mapped = true
+					xwindow.New(wm.X, dlg.WinID).Map()
+				}
+				_ = xproto.ConfigureWindow(wm.X.Conn(), dlg.WinID,
+					xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
+			}
+			dlg.PrevFocus = wm.currentFocusedManaged()
+			wm.focusedDialog = dlg.WinID
+			wm.focusWindow(dlg.WinID)
+			wm.raiseOverlays()
+			return
+		}
+	}
 	ws := wm.activeWS()
 	if idx := ws.IndexOf(target.winID); idx >= 0 {
+		wm.focusedDialog = 0
+		wm.lastFocusedWindow = 0
 		wm.focusAndAnimate(idx)
 		return
 	}
@@ -416,8 +500,8 @@ func (p *windowOverviewPlugin) positionPopup(wm *PapyrWM) {
 	if o == nil || o.window == 0 {
 		return
 	}
-	o.visRows = o.configureCentered(wm, 560, 12, max(1, len(o.rows)), 4)
-	o.keepVisible()
+	o.visRows = o.configureCentered(wm, 560, 12, max(1, len(o.rows)), 3)
+	o.keepVisible(len(o.rows), o.isHeaderRow)
 }
 
 func (p *windowOverviewPlugin) refreshPopup(wm *PapyrWM) {
@@ -441,45 +525,23 @@ func (p *windowOverviewPlugin) drawPopup(wm *PapyrWM) {
 	if o == nil || o.window == 0 || o.gc == 0 || wm.xDead.Load() {
 		return
 	}
-	pal := wm.Theme.Palette
+	pal := wm.decorationTheme().Palette
 	header := "Window Overview"
 	if o.filter != "" {
 		header = "Window Overview  Filter: " + o.filter
 	}
 	o.drawBevelPanel(wm, header)
 
-	if len(o.rows) == 0 {
-		msg := "No managed windows open."
-		if o.filter != "" {
-			msg = "No windows matching \"" + o.filter + "\"."
-		}
-		o.drawLineText(wm, msg, 6, 4+o.rowH, pal.Outline, pal.Face)
-	} else {
-		selRowIdx := -1
-		if len(o.selectable) > 0 {
-			selRowIdx = o.selectable[max(0, min(len(o.selectable)-1, o.selPos))]
-		}
-		for vis := 0; vis < o.visRows && o.first+vis < len(o.rows); vis++ {
-			idx := o.first + vis
-			row := o.rows[idx]
-			y := 4 + (vis+1)*o.rowH
-			fg, bg := pal.Outline, pal.Face
-			if row.header {
-				fg, bg = pal.TextInactive, pal.TitleInactive
-			} else if idx == selRowIdx {
-				fg, bg = pal.TextActive, pal.TitleActive
-			}
-			o.fill(wm, 6, y, o.width-12, o.rowH, bg)
-			o.drawLineText(wm, row.label, 6, y, fg, bg)
-		}
+	emptyMsg := "No managed windows open."
+	if o.filter != "" {
+		emptyMsg = "No windows matching \"" + o.filter + "\"."
 	}
+	o.drawGroupedRows(wm, len(o.rows), o.groupedListCursor, func(idx int) groupedDisplayRow {
+		return groupedDisplayRow{header: o.rows[idx].header, label: o.rows[idx].label}
+	}, emptyMsg)
 
 	y := 4 + (o.visRows+1)*o.rowH
-	countLabel := "0/0"
-	if len(o.selectable) > 0 {
-		countLabel = fmt.Sprintf("%d/%d", o.selPos+1, len(o.selectable))
-	}
-	o.drawLineText(wm, countLabel+"  Type: filter   Up/Down: select", 4, y, pal.Outline, pal.Face)
+	o.drawLineText(wm, o.countLabel()+"  Type: filter   Up/Down: select", 4, y, pal.Outline, pal.Face)
 	o.drawLineText(wm, "Enter: jump to window   Esc: close", 4, y+o.rowH, pal.Outline, pal.Face)
 }
 

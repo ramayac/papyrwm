@@ -22,15 +22,17 @@ type stubPlugin struct {
 	defEnabled bool
 	enableErr  error
 
-	enables     int
-	disables    int
-	relayouts   int
-	wsChanges   int
-	fsChanges   int
-	validateFn  func(PluginConfig) error
-	bindings    []PluginKeyBinding
-	ipcCmds     []PluginIPCCommand
-	placementFn func(*PapyrWM, xproto.Window, string, string) (PluginPlacement, bool)
+	enables          int
+	disables         int
+	relayouts        int
+	wsChanges        int
+	fsChanges        int
+	closeModals      int
+	releaseResources int
+	validateFn       func(PluginConfig) error
+	bindings         []PluginKeyBinding
+	ipcCmds          []PluginIPCCommand
+	placementFn      func(*PapyrWM, xproto.Window, string, string) (PluginPlacement, bool)
 }
 
 func (p *stubPlugin) ID() string           { return p.id }
@@ -66,6 +68,15 @@ func (p *stubPlugin) ResolveManagePlacement(wm *PapyrWM, win xproto.Window, clas
 func (p *stubPlugin) OnRelayout(_ *PapyrWM)                  { p.relayouts++ }
 func (p *stubPlugin) OnWorkspaceChange(_ *PapyrWM, _, _ int) { p.wsChanges++ }
 func (p *stubPlugin) OnFullscreenChange(_ *PapyrWM, _ bool)  { p.fsChanges++ }
+func (p *stubPlugin) OwnsWindow(_ xproto.Window) bool        { return false }
+func (p *stubPlugin) HasModalOpen() bool                     { return false }
+func (p *stubPlugin) CloseModal(_ *PapyrWM, _ bool)          { p.closeModals++ }
+func (p *stubPlugin) RaiseOverlay(_ *PapyrWM, _ bool)        {}
+func (p *stubPlugin) PrepareFont(_ *PapyrWM, _ fontSpec) (*titleFont, error) {
+	return nil, nil
+}
+func (p *stubPlugin) CommitFont(wm *PapyrWM, f *titleFont) { wm.closeTextFont(f) }
+func (p *stubPlugin) ReleaseResources(_ *PapyrWM)          { p.releaseResources++ }
 
 func newPluginTestWM(t *testing.T, plugins ...Plugin) *PapyrWM {
 	t.Helper()
@@ -73,7 +84,7 @@ func newPluginTestWM(t *testing.T, plugins ...Plugin) *PapyrWM {
 	t.Setenv("PAPYRWM_CONFIG_PATH", filepath.Join(dir, "config.json"))
 	wm := newWM(nil, DefaultConfig(), 1280, 720)
 	wm.plugins = newPluginHost(plugins...)
-	if err := wm.plugins.SyncConfig(wm); err != nil {
+	if err := wm.plugins.SyncConfig(wm, wm.Cfg); err != nil {
 		t.Fatalf("SyncConfig: %v", err)
 	}
 	wm.publishIPCSnapshot()
@@ -120,6 +131,36 @@ func TestPluginHostRegistrationAndTransactionalRollback(t *testing.T) {
 	}
 	if wm.plugins.IsEnabled("alpha") || wm.plugins.IsEnabled("beta") {
 		t.Fatalf("rollback failed: alpha=%v beta=%v", wm.plugins.IsEnabled("alpha"), wm.plugins.IsEnabled("beta"))
+	}
+	if pA.closeModals == 0 || pA.releaseResources == 0 {
+		t.Fatalf("rollback skipped PluginOverlayHook cleanup: closeModals=%d releaseResources=%d", pA.closeModals, pA.releaseResources)
+	}
+
+	// Regression test: disabling workspaces (5 -> 1) while a later plugin fails OnEnable
+	// must restore wm.Cfg to oldCfg BEFORE rollback so workspaces.OnEnable restores 5 workspaces.
+	ovStub := &stubPlugin{id: "ov_stub", title: "Overlay Stub", group: pluginGroupUI, defEnabled: false}
+	failStub := &stubPlugin{id: "fail_stub", title: "Fail Stub", group: pluginGroupDebug, defEnabled: false, enableErr: errors.New("explode")}
+	wmWS := newPluginTestWM(t, newWorkspacesPlugin(), ovStub, failStub)
+	if len(wmWS.Workspaces) != 5 {
+		t.Fatalf("expected 5 workspaces initially, got %d", len(wmWS.Workspaces))
+	}
+	fVal := false
+	badBatch := wmWS.Cfg
+	badBatch.Plugins = map[string]PluginConfig{
+		pluginIDWorkspaces: {Enabled: &fVal},
+		"ov_stub":          {Enabled: &tVal},
+		"fail_stub":        {Enabled: &tVal},
+	}
+	if err := wmWS.applyConfig(badBatch); err == nil {
+		t.Fatal("expected applyConfig failure when fail_stub errors")
+	}
+	if !wmWS.plugins.IsEnabled(pluginIDWorkspaces) || len(wmWS.Workspaces) != 5 {
+		t.Fatalf("workspaces rollback corrupted desktop count: enabled=%v workspaces=%d",
+			wmWS.plugins.IsEnabled(pluginIDWorkspaces), len(wmWS.Workspaces))
+	}
+	if wmWS.plugins.IsEnabled("ov_stub") || ovStub.releaseResources == 0 {
+		t.Fatalf("ov_stub rollback leaked overlay resources: enabled=%v releases=%d",
+			wmWS.plugins.IsEnabled("ov_stub"), ovStub.releaseResources)
 	}
 }
 
@@ -201,7 +242,8 @@ func TestPluginDrawerRowsAndScrollClamping(t *testing.T) {
 		{ID: "ov", Title: "Overview", Group: pluginGroupNavigation, Enabled: false},
 		{ID: "mm", Title: "Minimap", Group: pluginGroupUI, Enabled: true},
 	}
-	d := &pluginDrawer{visRows: 2}
+	d := &pluginDrawer{}
+	d.visRows = 2
 	d.syncModel(infos, "ov")
 	// Expected rows: [header Nav, ws, ov, header UI, mm] => 5 rows, 3 selectable (1, 2, 4).
 	if len(d.rows) != 5 || len(d.selectable) != 3 {
@@ -211,15 +253,16 @@ func TestPluginDrawerRowsAndScrollClamping(t *testing.T) {
 		t.Fatalf("preserveID failed: selected=%q", d.selectedPluginID())
 	}
 	d.selPos = 0
-	d.keepSelectionVisible()
+	d.keepVisible(len(d.rows), d.isHeaderRow)
 	// Selecting the first item right under a group header keeps the header visible at row 0.
 	if d.first != 0 {
 		t.Fatalf("expected first=0 to include group header, got %d", d.first)
 	}
 	d.selPos = 2
-	d.keepSelectionVisible()
-	if d.selectedRowIdx() < d.first || d.selectedRowIdx() >= d.first+d.visRows {
-		t.Fatalf("selected row %d outside visible window [%d, %d)", d.selectedRowIdx(), d.first, d.first+d.visRows)
+	d.keepVisible(len(d.rows), d.isHeaderRow)
+	selIdx, ok := d.selectedRowIdx()
+	if !ok || selIdx < d.first || selIdx >= d.first+d.visRows {
+		t.Fatalf("selected row %d outside visible window [%d, %d)", selIdx, d.first, d.first+d.visRows)
 	}
 }
 

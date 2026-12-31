@@ -239,6 +239,7 @@ type minimapHUD struct {
 
 type minimapPlugin struct {
 	hud         *minimapHUD
+	lastMode    string
 	wantVisible bool
 	hideGen     atomic.Uint32
 }
@@ -267,17 +268,40 @@ func (p *minimapPlugin) settings(wm *PapyrWM) minimapSettings {
 	return s
 }
 
-func (p *minimapPlugin) OnEnable(wm *PapyrWM) error {
-	if p.settings(wm).mode == minimapModeAlways {
-		p.wantVisible = true
-		if wm.X != nil && !wm.xDead.Load() {
-			_ = p.syncHUD(wm)
+func (p *minimapPlugin) stopHideTimer() {
+	p.hideGen.Add(1)
+	if p.hud != nil && p.hud.hideTimer != nil {
+		p.hud.hideTimer.Stop()
+		p.hud.hideTimer = nil
+	}
+}
+
+// syncModeTransition reconciles visibility and timer state whenever minimap.mode
+// changes on startup or live config reload.
+func (p *minimapPlugin) syncModeTransition(s minimapSettings) {
+	if s.mode == p.lastMode {
+		if s.mode == minimapModeAlways {
+			p.wantVisible = true
 		}
+		return
+	}
+	p.lastMode = s.mode
+	p.stopHideTimer()
+	p.wantVisible = s.mode == minimapModeAlways
+}
+
+func (p *minimapPlugin) OnEnable(wm *PapyrWM) error {
+	s := p.settings(wm)
+	p.lastMode = ""
+	p.syncModeTransition(s)
+	if p.wantVisible && wm.X != nil && !wm.xDead.Load() {
+		_ = p.syncHUD(wm)
 	}
 	return nil
 }
 
 func (p *minimapPlugin) OnDisable(wm *PapyrWM) {
+	p.lastMode = ""
 	p.wantVisible = false
 	p.destroyHUD(wm)
 }
@@ -317,6 +341,7 @@ func (p *minimapPlugin) isShowing() bool {
 
 func (p *minimapPlugin) toggleOrFlash(wm *PapyrWM) error {
 	s := p.settings(wm)
+	p.syncModeTransition(s)
 	switch s.mode {
 	case minimapModeAuto:
 		p.wantVisible = true
@@ -335,9 +360,7 @@ func (p *minimapPlugin) toggleOrFlash(wm *PapyrWM) error {
 }
 
 func (p *minimapPlugin) OnRelayout(wm *PapyrWM) {
-	if p.settings(wm).mode == minimapModeAlways {
-		p.wantVisible = true
-	}
+	p.syncModeTransition(p.settings(wm))
 	if p.wantVisible || p.hud != nil {
 		_ = p.syncHUD(wm)
 	}
@@ -345,6 +368,7 @@ func (p *minimapPlugin) OnRelayout(wm *PapyrWM) {
 
 func (p *minimapPlugin) OnWorkspaceChange(wm *PapyrWM, _, _ int) {
 	s := p.settings(wm)
+	p.syncModeTransition(s)
 	if s.mode == minimapModeAuto {
 		p.wantVisible = true
 		if wm.X != nil && !wm.xDead.Load() {
@@ -492,20 +516,14 @@ func (p *minimapPlugin) drawHUD(wm *PapyrWM) {
 	if h == nil || !h.mapped || h.window == 0 || h.gc == 0 || wm.X == nil || wm.xDead.Load() {
 		return
 	}
-	pal := wm.Theme.Palette
+	pal := wm.decorationTheme().Palette
 	w, ht := h.geom.W, h.geom.H
 
 	// Outer raised tracker/retro panel with 1px outline.
 	h.fill(wm, 0, 0, w, ht, pal.Face)
-	h.fill(wm, 0, 0, w, 1, pal.Outline)
-	h.fill(wm, 0, ht-1, w, 1, pal.Outline)
-	h.fill(wm, 0, 0, 1, ht, pal.Outline)
-	h.fill(wm, w-1, 0, 1, ht, pal.Outline)
+	h.strokeRect(wm, frameRect{0, 0, w, ht}, 1, pal.Outline)
 	if w > 4 && ht > 4 {
-		h.fill(wm, 1, 1, w-2, 1, pal.Highlight)
-		h.fill(wm, 1, 1, 1, ht-2, pal.Highlight)
-		h.fill(wm, 1, ht-2, w-2, 1, pal.Shadow)
-		h.fill(wm, w-2, 1, 1, ht-2, pal.Shadow)
+		h.bevelRect(wm, frameRect{1, 1, w - 2, ht - 2}, 1, pal.Highlight, pal.Shadow)
 	}
 
 	target := wm.rootTextTarget(xproto.Drawable(h.window))
@@ -518,11 +536,7 @@ func (p *minimapPlugin) drawHUD(wm *PapyrWM) {
 			fg, bg = pal.TextInactive, pal.TitleInactive
 		}
 		h.fill(wm, r.X, r.Y, r.W, r.H, bg)
-		// Subtle 1px cell outline for crisp separation across all themes.
-		h.fill(wm, r.X, r.Y, r.W, 1, pal.Shadow)
-		h.fill(wm, r.X, r.Y+r.H-1, r.W, 1, pal.Shadow)
-		h.fill(wm, r.X, r.Y, 1, r.H, pal.Shadow)
-		h.fill(wm, r.X+r.W-1, r.Y, 1, r.H, pal.Shadow)
+		h.strokeRect(wm, r, 1, pal.Shadow)
 		if h.font != nil {
 			label := fmt.Sprintf("%d", cell.Workspace+1)
 			tx := r.X + max(2, (r.W-h.font.measure(label))/2)
@@ -533,10 +547,7 @@ func (p *minimapPlugin) drawHUD(wm *PapyrWM) {
 	// Sunken mini-ribbon radar track.
 	tr := h.geom.Track
 	h.fill(wm, tr.X, tr.Y, tr.W, tr.H, pal.Background)
-	h.fill(wm, tr.X, tr.Y, tr.W, 1, pal.Shadow)
-	h.fill(wm, tr.X, tr.Y, 1, tr.H, pal.Shadow)
-	h.fill(wm, tr.X, tr.Y+tr.H-1, tr.W, 1, pal.Highlight)
-	h.fill(wm, tr.X+tr.W-1, tr.Y, 1, tr.H, pal.Highlight)
+	h.bevelRect(wm, tr, 1, pal.Shadow, pal.Highlight)
 
 	for _, st := range h.geom.Strips {
 		col := pal.TitleInactive
@@ -550,12 +561,7 @@ func (p *minimapPlugin) drawHUD(wm *PapyrWM) {
 	}
 
 	// Hollow 1px camera viewport bracket.
-	vp := h.geom.Viewport
-	bracketCol := pal.Highlight
-	h.fill(wm, vp.X, vp.Y, vp.W, 1, bracketCol)
-	h.fill(wm, vp.X, vp.Y+vp.H-1, vp.W, 1, bracketCol)
-	h.fill(wm, vp.X, vp.Y, 1, vp.H, bracketCol)
-	h.fill(wm, vp.X+vp.W-1, vp.Y, 1, vp.H, bracketCol)
+	h.strokeRect(wm, h.geom.Viewport, 1, pal.Highlight)
 }
 
 func (p *minimapPlugin) OwnsWindow(win xproto.Window) bool {
@@ -569,18 +575,17 @@ func (p *minimapPlugin) RaiseOverlay(wm *PapyrWM, modalTier bool) {
 	}
 }
 func (p *minimapPlugin) PrepareFont(wm *PapyrWM, spec fontSpec) (*titleFont, error) {
-	if p.hud != nil && p.hud.font != nil && p.hud.font.spec != spec {
-		return wm.openTextFont(spec)
+	if p.hud == nil {
+		return nil, nil
 	}
-	return nil, nil
+	return p.hud.prepareFont(wm, spec)
 }
 func (p *minimapPlugin) CommitFont(wm *PapyrWM, font *titleFont) {
-	if p.hud != nil && font != nil {
-		wm.closeTextFont(p.hud.font)
-		p.hud.setFont(font)
+	if p.hud == nil {
+		wm.closeTextFont(font)
 		return
 	}
-	wm.closeTextFont(font)
+	p.hud.commitFont(wm, font)
 }
 func (p *minimapPlugin) ReleaseResources(wm *PapyrWM) {
 	p.wantVisible = false
