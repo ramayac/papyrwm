@@ -21,14 +21,15 @@ superseded_by: ""
 
 ## Architecture & Behaviour
 
+- [plugin-system.md](plugin-system.md) | Catacumba-inspired `PluginHost`, `Mod4-p` Plugins drawer, and 8 built-in plugins.
 - [functional_core_plan.md](functional_core_plan.md) | Functional Core / Imperative Shell architecture, multi-workspaces, and automated testing.
-- [workspace_indicator_plan.md](workspace_indicator_plan.md) | Planned minimalist, theme-aware X11 workspace indicator overlay.
+- [workspace_indicator_plan.md](workspace_indicator_plan.md) | Historical workspace indicator plan superseded by the `minimap` plugin.
 - [per_workspace_session_plan.md](per_workspace_session_plan.md) | Backwards-compatible v2 per-workspace session save and restore (implemented).
 - [tile-ideas.md](tile-ideas.md) | Source-backed inspection of `isene/tile` (transferable ideas, compositing, multi-monitor) with #1 floating/dialog classifier implemented.
 - [tile_inspired_roadmap.md](tile_inspired_roadmap.md) | Phased implementation and test roadmap (Phases T1–T5) for the remaining `isene/tile`-inspired features.
 - [audit006.md](audit006.md) | Codebase-wide audit of logic gaps, security bugs, performance issues, and documentation drift (post PR #15).
 - [audit005.md](audit005.md) | Go and X11 optimization and simplicity audit.
-- [frame-decorations.md](frame-decorations.md) | Frame geometry, controls, button placement and renderers for win31, windowmaker, papyr.
+- [frame-decorations.md](frame-decorations.md) | Frame geometry, controls, button placement and renderers for win31, windowmaker, fasttracker, papyr.
 - [colors.md](colors.md) | Colour roles, JSON theme files, precedence and theme previews.
 - [margins.md](margins.md) | Gap, fallback border width and theme frame extents.
 - [cyclic-width.md](cyclic-width.md) | Cyclic window width ratios.

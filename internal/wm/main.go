@@ -26,6 +26,7 @@ import (
 	"github.com/jezek/xgbutil/xwindow"
 
 	"papyrwm/anim"
+	"papyrwm/internal/mockclient"
 )
 
 // Version information injected at build time via -ldflags.
@@ -42,12 +43,14 @@ var (
 // PapyrWM is the core window manager state. Cohesive subsystems are grouped
 // into embedded value structs to clarify ownership and lock boundaries.
 type PapyrWM struct {
-	X            *xgbutil.XUtil
-	Theme        Theme
-	titleFont    *titleFont
-	picker       *themePicker
-	pressedFrame *Frame
-	Cfg          Config
+	X                  *xgbutil.XUtil
+	Theme              Theme
+	titleFont          *titleFont
+	drawer             *pluginDrawer
+	plugins            *PluginHost
+	pressedFrame       *Frame
+	bindingsRegistered bool
+	Cfg                Config
 
 	// Active workspace (promoted fields: Windows, FocusIdx, FullscreenWin, ...)
 	// and full workspace list.
@@ -141,6 +144,7 @@ type wmAtoms struct {
 	netWMDesktopAtom                xproto.Atom
 	animTickAtom                    xproto.Atom
 	ipcCommandAtom                  xproto.Atom
+	minimapHideAtom                 xproto.Atom
 }
 
 type wmIPCState struct {
@@ -170,6 +174,9 @@ func Run(version, commit, buildTime string) {
 }
 
 func run(args []string, version, commit, buildTime string) error {
+	if len(args) > 0 && args[0] == internalTestWindowFlag {
+		return mockclient.Run(args[1:])
+	}
 	Version = version
 	Commit = commit
 	BuildTime = buildTime
@@ -333,6 +340,10 @@ func (wm *PapyrWM) connectRootEvents() {
 			wm.handleIPCCommand(e)
 		case wm.netWMStateAtom:
 			wm.handleNetWMState(e)
+		default:
+			if wm.plugins != nil {
+				wm.plugins.handleClientMessage(wm, e)
+			}
 		}
 	}).Connect(X, root.Id)
 
@@ -363,11 +374,11 @@ func (wm *PapyrWM) connectRootEvents() {
 		xwindow.New(X, e.Window).Configure(
 			int(e.ValueMask), int(e.X), int(e.Y), int(e.Width), int(e.Height), e.Sibling, e.StackMode,
 		)
-		wm.raiseThemePicker()
+		wm.raiseOverlays()
 	}).Connect(X, root.Id)
 
 	xevent.MapNotifyFun(func(_ *xgbutil.XUtil, _ xevent.MapNotifyEvent) {
-		wm.raiseThemePicker()
+		wm.raiseOverlays()
 	}).Connect(X, root.Id)
 
 	xevent.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
@@ -523,7 +534,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	if _, isFrame := wm.frameToClient[winID]; isFrame {
 		return
 	}
-	if wm.picker != nil && winID == wm.picker.window {
+	if wm.ownsOverlayWindow(winID) {
 		return
 	}
 	wm.debugf("ManageWindow: window=0x%x", winID)
@@ -537,7 +548,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		wm.debugf("manageWindow: 0x%x passthrough (OR=%v)", winID, attrs != nil && attrs.OverrideRedirect)
 		if attrs == nil || attrs.Class != xproto.WindowClassInputOnly {
 			xwindow.New(wm.X, winID).Map()
-			wm.raiseThemePicker()
+			wm.raiseOverlays()
 		}
 		return
 	case windowPopup:
@@ -559,31 +570,58 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	ratioIdx := defaultWidthRatioIdx
 	restoredOrder := -1
 
-	if len(wm.pendingRestoredWindows) > 0 {
-		wmClass, err := icccm.WmClassGet(wm.X, winID)
-		if err == nil && wmClass != nil {
-			matchedIdx := -1
-			for i, p := range wm.pendingRestoredWindows {
-				if strings.EqualFold(p.Class, wmClass.Class) {
-					matchedIdx = i
-					break
-				}
+	var wmClass *icccm.WmClass
+	if cls, err := icccm.WmClassGet(wm.X, winID); err == nil {
+		wmClass = cls
+	}
+	matchedSession := false
+	if len(wm.pendingRestoredWindows) > 0 && wmClass != nil {
+		matchedIdx := -1
+		for i, p := range wm.pendingRestoredWindows {
+			if strings.EqualFold(p.Class, wmClass.Class) {
+				matchedIdx = i
+				break
 			}
-			if matchedIdx != -1 {
-				p := wm.pendingRestoredWindows[matchedIdx]
-				if p.WidthRatioIdx != nil {
-					ratioIdx = *p.WidthRatioIdx
+		}
+		if matchedIdx != -1 {
+			matchedSession = true
+			p := wm.pendingRestoredWindows[matchedIdx]
+			if p.WidthRatioIdx != nil {
+				ratioIdx = *p.WidthRatioIdx
+			}
+			if p.workspace >= 0 && p.workspace < len(wm.Workspaces) {
+				targetWSIdx = p.workspace
+				targetWS = wm.Workspaces[targetWSIdx]
+			}
+			restoredOrder = p.Index
+			insertAt = wm.insertIndexForRestoredOrder(targetWS, restoredOrder)
+			wm.pendingRestoredWindows = append(
+				wm.pendingRestoredWindows[:matchedIdx],
+				wm.pendingRestoredWindows[matchedIdx+1:]...,
+			)
+		}
+	}
+	if !matchedSession && wm.plugins != nil {
+		var clsName, instName string
+		if wmClass != nil {
+			clsName, instName = wmClass.Class, wmClass.Instance
+		}
+		if decision, ok := wm.plugins.ResolvePlacement(wm, winID, clsName, instName); ok {
+			if decision.Float {
+				floatWS := wm.ActiveWS
+				if decision.HasWorkspace && decision.Workspace >= 0 && decision.Workspace < len(wm.Workspaces) {
+					floatWS = decision.Workspace
 				}
-				if p.workspace >= 0 && p.workspace < len(wm.Workspaces) {
-					targetWSIdx = p.workspace
-					targetWS = wm.Workspaces[targetWSIdx]
-				}
-				restoredOrder = p.Index
-				insertAt = wm.insertIndexForRestoredOrder(targetWS, restoredOrder)
-				wm.pendingRestoredWindows = append(
-					wm.pendingRestoredWindows[:matchedIdx],
-					wm.pendingRestoredWindows[matchedIdx+1:]...,
-				)
+				wm.manageDialogOnWorkspace(winID, 0, floatWS, winW, winH, attrs, focus && floatWS == wm.ActiveWS)
+				return
+			}
+			if decision.HasWorkspace && decision.Workspace >= 0 && decision.Workspace < len(wm.Workspaces) {
+				targetWSIdx = decision.Workspace
+				targetWS = wm.Workspaces[targetWSIdx]
+				insertAt = len(targetWS.Windows)
+			}
+			if decision.HasRatioIdx {
+				ratioIdx = decision.RatioIdx
 			}
 		}
 	}
@@ -719,6 +757,9 @@ func (wm *PapyrWM) adoptExistingWindows() {
 		return
 	}
 	for _, child := range tree.Children {
+		if wm.ownsOverlayWindow(child) {
+			continue
+		}
 		attrs, err := xproto.GetWindowAttributes(wm.X.Conn(), child).Reply()
 		if err != nil {
 			continue
@@ -853,10 +894,8 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 
 // newWM constructs a PapyrWM instance with default values and standard OS executor.
 func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
-	wsCount := cfg.Workspaces
-	if wsCount < minWorkspaceCount || wsCount > maxWorkspaceCount {
-		wsCount = defaultWorkspaceCount
-	}
+	var zeroWM *PapyrWM
+	wsCount := zeroWM.effectiveWorkspaceCount(cfg)
 	workspaces := make([]*Workspace, wsCount)
 	for i := range workspaces {
 		workspaces[i] = newWorkspace()
@@ -882,7 +921,7 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 	}
 	theme, err := resolveTheme(cfg)
 	if err != nil {
-		log.Printf("Invalid appearance: %v; using win31 defaults", err)
+		log.Printf("Invalid appearance: %v; using %s defaults", err, defaultThemeName)
 		wm.Cfg.Appearance = DefaultConfig().Appearance
 		wm.Cfg.Colors = ConfigColors{}
 		theme, err = resolveTheme(wm.Cfg)
@@ -892,6 +931,10 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 		}
 	}
 	wm.setTheme(theme)
+	wm.plugins = newDefaultPluginHost()
+	if err := wm.plugins.SyncConfig(wm, wm.Cfg); err != nil {
+		log.Printf("Plugin initialization warning: %v", err)
+	}
 	wm.publishIPCSnapshot()
 	return wm
 }
@@ -938,6 +981,7 @@ func (wm *PapyrWM) internAtoms() {
 		{"_NET_WM_DESKTOP", &wm.netWMDesktopAtom},
 		{"PAPYRWM_ANIM_TICK", &wm.animTickAtom},
 		{"PAPYRWM_IPC_COMMAND", &wm.ipcCommandAtom},
+		{"PAPYRWM_MINIMAP_HIDE", &wm.minimapHideAtom},
 	}
 	cookies := make([]xproto.InternAtomCookie, len(defs))
 	for i, d := range defs {

@@ -17,14 +17,15 @@ All design notes, audits, and plans live in `wiki/`. **Keep the wiki up to date*
 
 - **X11 only, single event-loop thread:** All X11 protocol calls happen on `xevent.Main()`. Background goroutines (animation, IPC, signals) route mutations back via root `ClientMessage`s and check `wm.xDead.Load()` first. See [wiki/wontdo.md](wiki/wontdo.md).
 - **Single camera formula:** `cameraTarget` / `cameraX` in `internal/wm/layout.go` is shared by static layout and animated pans.
-- **Themes & colours:** `win31` is the default when `appearance.theme` is omitted; `papyr` is explicit legacy. Built-in themes live in `theme/*.json` (`go:embed`); users override/add in `~/.config/papyrwm/theme/`. Never hard-code colours in Go — read `wm.decorationTheme().Palette` (and in tests, compare against the resolved palette). Theme choice never rewrites toolkit settings.
+- **Themes & colours:** `fasttracker` is the default when `appearance.theme` is omitted; `papyr` is explicit legacy. Built-in themes live in `theme/*.json` (`go:embed`); users override/add in `~/.config/papyrwm/theme/`. Never hard-code colours in Go — read `wm.decorationTheme().Palette` (and in tests, compare against the resolved palette). Theme choice never rewrites toolkit settings.
 - **Text & TrueType (`internal/wm/text.go`):**
-  - All text goes through `drawText`. Core `fixed` font is the default; TrueType is **opt-in** (never enabled by default in built-in themes).
+  - All text goes through `drawText` / `drawTextShadow`. Core `fixed` font is the default; TrueType is **opt-in** (never enabled by default in built-in themes).
   - Fonts never change geometry; caption fit is `ascent + descent + 4 ≤ height`.
-  - Open/close fonts only via `openTextFont`/`closeTextFont`. Caption and theme-picker fonts are separate instances. Prepare replacements in `prepareConfig`, commit in `commitConfig`, and release via `preparedConfig.release` on failure.
+  - Open/close fonts only via `openTextFont`/`closeTextFont`. Caption, drawer, and plugin overlay fonts are separate instances managed via `prepareConfig`/`commitConfig` (and `PluginOverlayHook`).
   - Startup with a broken enabled font falls back to core `fixed` (then `papyr`); live reload/picker failures keep the old state.
   - `Frame.Title` keeps original Unicode; substitution (`?` for core, `U+FFFD` for TrueType) happens when drawing. TrueType uploads only the text band (never over decoration bevels).
-- **IPC (`internal/wm/ipc.go`):** Read-only commands read `wm.ipcSnap.Load()` lock-free; mutating commands store `ipcCall{cmd, reply}` in `wm.ipcPending` and send only `reqID` in `PAPYRWM_IPC_COMMAND`. Update `papyrwm-ctl` alongside new commands.
+- **Plugins & Overlays (`internal/wm/plugin_host.go`, `overlay.go`):** Optional features implement `Plugin` and narrow opt-in hooks (`PluginBindingProvider`, `PluginIPCProvider`, `PluginPlacementHook`, `PluginLifecycleHook`, `PluginOverlayHook`, `PluginClientMessageHook`). Modal popups and passive HUDs share `overlaySurface`. See [wiki/plugin-system.md](wiki/plugin-system.md).
+- **IPC (`internal/wm/ipc.go`):** Read-only commands read `wm.ipcSnap.Load()` lock-free; mutating commands store `ipcCall` in `wm.ipcPending` and send only `reqID` in `PAPYRWM_IPC_COMMAND`. Update `papyrwm-ctl` alongside new commands.
 - **Process spawning (`internal/wm/wm_spawn.go`):** `buildSpawnEnv()` strips `DISPLAY`/`WAYLAND_*`/`XDG_SESSION_TYPE` while preserving `DBUS_SESSION_BUS_ADDRESS`.
 
 ## Guardrails & Harness
@@ -73,7 +74,7 @@ make docker-test           # Run tests + golangci-lint in Docker test image
 ## Single Source of Truth (No Duplication)
 
 Reuse existing helpers instead of duplicating:
-- **Style names:** `stylePapyr`, `styleWin31`, `styleWindowMaker`, `defaultThemeName` in `theme.go` (never raw strings).
+- **Style names:** `stylePapyr`, `styleWin31`, `styleWindowMaker`, `styleFastTracker`, `defaultThemeName` in `theme.go` (never raw strings).
 - **Config paths & writes:** `userConfigDir()` (no mkdir), `configDir()` (mkdir), `PAPYRWM_CONFIG_PATH` override, `writeFileAtomic()` (`theme_selection.go`).
 - **Bindings & root messages:** Tables in `registerBindings()` (`config_reload.go`); single `ClientMessageFun` dispatcher in `connectRootEvents()` (`main.go`).
 - **Window teardown:** `unmanage(win)` (`main.go`).
@@ -81,4 +82,4 @@ Reuse existing helpers instead of duplicating:
 
 ## Known Limitations
 
-Single monitor only; no compositing; no complex text shaping/bidi/CJK fallback in Go Regular; theme frame extents subtract from `windowHeight()` (52px for default `win31`, 16px for `papyr`). Workspaces (default 5, configurable 1–10) live on the pure `Workspace` core ([wiki/functional_core_plan.md](wiki/functional_core_plan.md)).
+Single monitor only; no compositing; no complex text shaping/bidi/CJK fallback in Go Regular; theme frame extents subtract from `windowHeight()` (32px for default `fasttracker`, 52px for `win31`, 16px for `papyr`). Workspaces (default 5, configurable 1–10) live on the pure `Workspace` core ([wiki/functional_core_plan.md](wiki/functional_core_plan.md)).

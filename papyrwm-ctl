@@ -16,6 +16,18 @@ usage() {
     echo "  clear-session          Close all windows and clear session"
     echo "  list-windows           List all windows with widths and focus"
     echo "  get-focused            Show info about the focused window"
+    echo "  list-plugins           List registered plugins and enabled status"
+    echo "  enable-plugin <id>     Enable plugin <id> and save to config.json"
+    echo "  disable-plugin <id>    Disable plugin <id> and save to config.json"
+    echo "  toggle-plugin <id>     Toggle plugin <id> and save to config.json"
+    echo "  plugins-popup          Open the interactive Plugins popup (Mod4-p)"
+    echo "  theme-picker           Open the interactive Theme Picker (Mod4-t)"
+    echo "  overview               Open the searchable Window Overview (Mod4-o)"
+    echo "  minimap                Toggle or flash the Ribbon Minimap HUD (Mod4-m)"
+    echo "  screenshot [mode]      Capture PNG (mode: root [default], window, panorama)"
+    echo "  debug-snapshot         Dump live WM diagnostic JSON snapshot (requires debug_session)"
+    echo "  spawn-test-window [c]  Spawn a coloured test window (requires spawn_test_windows)"
+    echo "  ui-test                Open the FT2 UI Component Test Bench (requires ui_test_window)"
     echo "  quit                   Quit PapyrWM (saves session first)"
     exit 1
 }
@@ -25,12 +37,38 @@ usage() {
 CMD="$1"
 shift
 ARG=""
+TARGET=""
+
+validate_ident() {
+    case "$1" in
+        ''|*[!A-Za-z0-9_.-]*)
+            return 1
+            ;;
+    esac
+    return 0
+}
 
 case "$CMD" in
     -h|--help|help)
         usage
         ;;
-    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused)
+    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused|list-plugins|plugins-popup|theme-picker|overview|minimap|debug-snapshot|ui-test)
+        ;;
+    screenshot|spawn-test-window)
+        if [ $# -gt 0 ] && [ -n "${1:-}" ]; then
+            TARGET="$1"
+            if ! validate_ident "$TARGET"; then
+                echo "Error: $CMD optional argument must contain only letters, digits, '_', '.', or '-'"
+                exit 1
+            fi
+        fi
+        ;;
+    enable-plugin|disable-plugin|toggle-plugin)
+        TARGET="${1:-}"
+        if ! validate_ident "$TARGET"; then
+            echo "Error: $CMD requires a valid plugin ID (e.g. minimap)"
+            exit 1
+        fi
         ;;
     workspace|move-to-workspace)
         ARG="${1:-}"
@@ -40,6 +78,7 @@ case "$CMD" in
                 exit 1
                 ;;
         esac
+        ARG=$(printf '%s' "$ARG" | sed 's/^0*\([0-9]\)/\1/')
         ;;
     *)
         echo "Unknown command: $CMD"
@@ -64,8 +103,12 @@ elif [ ! -S "$SOCK" ] && [ -S "${HOME}/.config/papyrwm/ipc.sock" ]; then
     SOCK="${HOME}/.config/papyrwm/ipc.sock"
 fi
 
-if [ -n "$ARG" ]; then
+if [ -n "$ARG" ] && [ -n "$TARGET" ]; then
+    PAYLOAD=$(printf '{"command":"%s","arg":%s,"target":"%s"}\n' "$CMD" "$ARG" "$TARGET")
+elif [ -n "$ARG" ]; then
     PAYLOAD=$(printf '{"command":"%s","arg":%s}\n' "$CMD" "$ARG")
+elif [ -n "$TARGET" ]; then
+    PAYLOAD=$(printf '{"command":"%s","target":"%s"}\n' "$CMD" "$TARGET")
 else
     PAYLOAD=$(printf '{"command":"%s"}\n' "$CMD")
 fi
@@ -77,12 +120,35 @@ if command -v socat >/dev/null 2>&1; then
         echo "Is PapyrWM running?"
         exit 1
     }
-else
+elif command -v nc >/dev/null 2>&1; then
     REPLY=$(printf "%s\n" "$PAYLOAD" | (nc -N -U "$SOCK" 2>/dev/null || nc -U "$SOCK" 2>/dev/null)) || {
         echo "Error: Cannot connect to PapyrWM IPC socket at $SOCK"
         echo "Is PapyrWM running?"
         exit 1
     }
+elif command -v python3 >/dev/null 2>&1; then
+    REPLY=$(python3 -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(5.0)
+s.connect(sys.argv[1])
+s.sendall((sys.argv[2] + "\n").encode("utf-8"))
+buf = b""
+while not buf.endswith(b"\n"):
+    chunk = s.recv(65536)
+    if not chunk:
+        break
+    buf += chunk
+s.close()
+sys.stdout.write(buf.decode("utf-8").rstrip("\r\n"))
+' "$SOCK" "$PAYLOAD" 2>/dev/null) || {
+        echo "Error: Cannot connect to PapyrWM IPC socket at $SOCK"
+        echo "Is PapyrWM running?"
+        exit 1
+    }
+else
+    echo "Error: papyrwm-ctl requires socat, nc, or python3 to connect to $SOCK"
+    exit 1
 fi
 
 printf "%s\n" "$REPLY"

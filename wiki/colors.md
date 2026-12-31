@@ -2,7 +2,7 @@
 status: current
 description: "Colour roles, JSON theme files, override precedence and theme previews."
 created: 2026-08-02
-updated: 2026-10-17
+updated: 2026-12-31
 tags: [themes, colors]
 ---
 # Colors
@@ -16,8 +16,9 @@ tags: [themes, colors]
 **All colours live in theme files**, not in `config.json`. Built-in themes are
 [`theme/papyr.json`](../theme/papyr.json), [`theme/win31.json`](../theme/win31.json),
 [`theme/windowmaker.json`](../theme/windowmaker.json),
-[`theme/dark-plus.json`](../theme/dark-plus.json) and
-[`theme/motif.json`](../theme/motif.json), compiled into the binary with
+[`theme/dark-plus.json`](../theme/dark-plus.json),
+[`theme/motif.json`](../theme/motif.json) and
+[`theme/fasttracker.json`](../theme/fasttracker.json), compiled into the binary with
 `go:embed`.
 
 [`theme/dark-plus.json`](../theme/dark-plus.json) adds a VS Code Dark+-inspired
@@ -35,6 +36,10 @@ faces, `A0A0A0` shadows, black outlines, and a `AAAAAA` focused caption over the
 `CCCCCC` unfocused one. Text is black in both states. It has no OPEN LOOK
 geometry (centred titles, corner marks): that would need a new style.
 
+[`theme/fasttracker.json`](../theme/fasttracker.json) is the **default theme** and uses the dedicated
+`fasttracker` renderer with Triton FastTracker II's (`ft2-clone` `palTable[10]`) two-surface palette:
+`0A1014` dark CRT desktop, `497582` steel teal-blue chiseled panel faces (`8ADBF3` ice-cyan / `18282D` slate bevels), `9E9E9E` silver-grey 3D buttons and checkboxes (`button_*` roles), `000000` pitch-black sunken readout wells, and `FFFF82` glowing tracker-yellow active text.
+
 `config.json` only picks a theme:
 
 ```json
@@ -51,19 +56,21 @@ is a red-caption win31.
 
 Every theme file defines all 11 roles (enforced by `TestBuiltinThemeFilesComplete`):
 
-| Role | papyr | win31 | windowmaker | dark-plus | motif | Use |
-|---|---|---|---|---|---|---|
-| `background` | `000000` | `008080` | `505075` | `1E1E1E` | `3FA0C0` | Root window (desktop) and gaps |
-| `border_active` | `FFD700` | `000080` | `000000` | `007ACC` | `000000` | papyr checkerboard / unframed fallback border, focused |
-| `border_inactive` | `996515` | `808080` | `555555` | `3C3C3C` | `808080` | Same, unfocused |
-| `face` | `FFD700` | `C0C0C0` | `AEAAAE` | `252526` | `CCCCCC` | Surround, buttons, resize bar |
-| `highlight` | `FFFFFF` | `FFFFFF` | `FFFFFF` | `515151` | `FFFFFF` | Raised top/left edges |
-| `shadow` | `996515` | `808080` | `555555` | `181818` | `A0A0A0` | Raised bottom/right edges, grips |
-| `outline` | `000000` | `000000` | `000000` | `CCCCCC` | `000000` | Outlines, separators, glyphs |
-| `title_active` | `FFD700` | `000080` | `000000` | `094771` | `AAAAAA` | Focused caption |
-| `title_inactive` | `996515` | `808080` | `BEBEBE` | `333333` | `CCCCCC` | Unfocused caption |
-| `text_active` | `000000` | `FFFFFF` | `FFFFFF` | `FFFFFF` | `000000` | Focused title text |
-| `text_inactive` | `000000` | `C0C0C0` | `000000` | `CCCCCC` | `000000` | Unfocused title text |
+| Role | papyr | win31 | windowmaker | dark-plus | motif | fasttracker | Use |
+|---|---|---|---|---|---|---|---|
+| `background` | `000000` | `008080` | `505075` | `1E1E1E` | `3FA0C0` | `0A1014` | Root window (desktop) and gaps |
+| `border_active` | `FFD700` | `000080` | `000000` | `007ACC` | `000000` | `8ADBF3` | papyr checkerboard / unframed fallback border, focused |
+| `border_inactive` | `996515` | `808080` | `555555` | `3C3C3C` | `808080` | `18282D` | Same, unfocused |
+| `face` | `FFD700` | `C0C0C0` | `AEAAAE` | `252526` | `CCCCCC` | `497582` | Surround, panels, resize bar |
+| `highlight` | `FFFFFF` | `FFFFFF` | `FFFFFF` | `515151` | `FFFFFF` | `8ADBF3` | Raised top/left edges (and sunken bottom/right in fasttracker) |
+| `shadow` | `996515` | `808080` | `555555` | `181818` | `A0A0A0` | `18282D` | Raised bottom/right edges, grips (and sunken top/left + text drop shadow in fasttracker) |
+| `outline` | `000000` | `000000` | `000000` | `CCCCCC` | `000000` | `000000` | Outlines, separators, glyphs |
+| `title_active` | `FFD700` | `000080` | `000000` | `094771` | `AAAAAA` | `000000` | Focused caption / sunken CRT readout well |
+| `title_inactive` | `996515` | `808080` | `BEBEBE` | `333333` | `CCCCCC` | `282828` | Unfocused caption / selection block |
+| `text_active` | `000000` | `FFFFFF` | `FFFFFF` | `FFFFFF` | `000000` | `FFFF82` | Focused title / yellow readout text & scrollbar thumb |
+| `text_inactive` | `000000` | `C0C0C0` | `000000` | `CCCCCC` | `000000` | `FFFFFF` | Unfocused title / panel foreground text |
+
+Optional two-surface button roles (`button_face`, `button_highlight`, `button_shadow`, `button_text`) default to `face`, `highlight`, `shadow`, and `outline` when omitted; `fasttracker.json` sets them to `9E9E9E`, `FFFFFF`, `3D3D3D`, and `000000` (`PAL_BUTTONS`/`PAL_BUTTON1`/`PAL_BUTTON2`/`PAL_BTNTEXT`).
 
 The papyr renderer only uses `background`, `border_active` and `border_inactive`;
 its other roles exist so every file is complete.
@@ -105,7 +112,7 @@ display correctly on both 24-bit and 32-bit (ARGB) visuals.
   A wallpaper setter in `autostart` (e.g. `feh`) paints over it.
 - **papyr** frames draw the checkerboard in `border_active`/`border_inactive`
   over `background`; unframed fallback windows use the same border colours.
-- **win31/windowmaker** frames paint with the remaining roles; see
+- **win31/windowmaker/fasttracker** frames paint with the remaining roles; see
   [frame-decorations.md](frame-decorations.md).
 
 ## Previewing themes

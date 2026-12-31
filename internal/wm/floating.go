@@ -279,13 +279,18 @@ func (wm *PapyrWM) currentFocusedManaged() xproto.Window {
 
 // manageDialog centers, tracks, and optionally maps & focuses a floating dialog.
 func (wm *PapyrWM) manageDialog(winID, parent xproto.Window, winW, winH int, attrs *xproto.GetWindowAttributesReply, focus bool) {
+	wm.manageDialogOnWorkspace(winID, parent, wm.dialogWorkspace(parent), winW, winH, attrs, focus)
+}
+
+func (wm *PapyrWM) manageDialogOnWorkspace(winID, parent xproto.Window, wsIdx, winW, winH int, attrs *xproto.GetWindowAttributesReply, focus bool) {
 	if wm.X == nil || wm.xDead.Load() {
 		return
 	}
 	if wm.dialogs == nil {
 		wm.dialogs = make(map[xproto.Window]*floatingDialog)
 	}
-	wsIdx := wm.dialogWorkspace(parent)
+	wm.activeWS()
+	wsIdx = max(0, min(len(wm.Workspaces)-1, wsIdx))
 	cx, cy := centerDialogRect(wm.ScreenWidth, wm.ScreenHeight, winW, winH)
 
 	existing, tracked := wm.dialogs[winID]
@@ -336,7 +341,7 @@ func (wm *PapyrWM) manageDialog(winID, parent xproto.Window, winW, winH int, att
 			wm.focusedDialog = winID
 			wm.focusWindow(winID)
 		}
-		wm.raiseThemePicker()
+		wm.raiseOverlays()
 	} else {
 		// Position now so it appears centered when its workspace becomes active.
 		_ = xproto.ConfigureWindow(wm.X.Conn(), winID,
@@ -382,7 +387,7 @@ func (wm *PapyrWM) handleDialogDismiss(winID xproto.Window) {
 }
 
 func (wm *PapyrWM) restoreFocusAfterDialog(prev xproto.Window) {
-	if wm.X == nil || wm.xDead.Load() || wm.picker != nil {
+	if wm.X == nil || wm.xDead.Load() || wm.hasModalOpen() {
 		return
 	}
 	ws := wm.activeWS()
@@ -461,7 +466,7 @@ func (wm *PapyrWM) showWorkspaceDialogs(wsIdx int) {
 		focusDlg.PrevFocus = wm.currentFocusedManaged()
 		wm.focusedDialog = focusDlg.WinID
 		wm.focusWindow(focusDlg.WinID)
-		wm.raiseThemePicker()
+		wm.raiseOverlays()
 	}
 }
 

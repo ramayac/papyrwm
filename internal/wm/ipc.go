@@ -43,6 +43,7 @@ type IPCServer struct {
 type ipcRequest struct {
 	Command string `json:"command"`
 	Arg     int    `json:"arg,omitempty"`
+	Target  string `json:"target,omitempty"`
 }
 
 // ipcResponse is the JSON structure for IPC responses.
@@ -50,6 +51,10 @@ type ipcResponse struct {
 	OK    bool            `json:"ok"`
 	Error string          `json:"error,omitempty"`
 	Data  json.RawMessage `json:"data,omitempty"`
+}
+
+func isASCIIIdentChar(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-'
 }
 
 // sanitizeDisplayName extracts the display identifier after the last ':' and
@@ -63,10 +68,8 @@ func sanitizeDisplayName(raw string) string {
 	if d == "" {
 		return "0"
 	}
-	for i := 0; i < len(d); i++ {
-		c := d[i]
-		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
-		if !isValid {
+	for _, r := range d {
+		if !isASCIIIdentChar(r) {
 			return "0"
 		}
 	}
@@ -283,19 +286,45 @@ func (s *IPCServer) dispatch(raw []byte) string {
 		return marshalResp(false, "invalid JSON: "+err.Error(), nil)
 	}
 
+	// Plugin-owned commands take precedence and enforce plugin enabled state.
+	if s.wm.plugins != nil {
+		if entry, cmd, ok := s.wm.plugins.lookupIPCCommand(req.Command); ok {
+			if !entry.enabled.Load() {
+				return marshalResp(false, fmt.Sprintf("plugin %q is disabled", entry.plugin.ID()), nil)
+			}
+			if cmd.ReadOnly {
+				data, err := cmd.Run(s.wm, req)
+				if err != nil {
+					return marshalResp(false, err.Error(), nil)
+				}
+				return marshalResp(true, "", data)
+			}
+			res := s.wm.postIPCRequest(req)
+			return marshalResp(res.ok, res.err, res.data)
+		}
+	}
+
 	switch req.Command {
 	// Read-only commands — read from atomic snapshot without locking.
 	case "list-windows":
 		return s.handleListWindows()
 	case "get-focused":
 		return s.handleGetFocused()
+	case "list-plugins":
+		return s.handleListPlugins()
+
+	case "enable-plugin", "disable-plugin", "toggle-plugin":
+		if strings.TrimSpace(req.Target) == "" {
+			return marshalResp(false, req.Command+" requires a target plugin ID", nil)
+		}
+		res := s.wm.postIPCRequest(req)
+		return marshalResp(res.ok, res.err, res.data)
 
 	// Mutating commands — post to main event loop via ClientMessage and wait for result.
-	case "focus-left", "focus-right", "cycle-width", "close-window",
-		"quit", "reload", "save-session", "clear-session",
-		"workspace", "move-to-workspace":
-		ok, errMsg := s.wm.postIPCCommandWithArg(req.Command, req.Arg)
-		return marshalResp(ok, errMsg, nil)
+	case "plugins-popup", "focus-left", "focus-right", "cycle-width", "close-window",
+		"quit", "reload", "save-session", "clear-session":
+		res := s.wm.postIPCRequest(req)
+		return marshalResp(res.ok, res.err, res.data)
 
 	default:
 		return marshalResp(false, "unknown command: "+req.Command, nil)
@@ -337,6 +366,21 @@ func (s *IPCServer) handleGetFocused() string {
 	return marshalResp(true, "", data)
 }
 
+func (s *IPCServer) handleListPlugins() string {
+	snap := s.wm.ipcSnap.Load()
+	var plugins []PluginInfo
+	if snap != nil && snap.Plugins != nil {
+		plugins = snap.Plugins
+	} else {
+		plugins = []PluginInfo{}
+	}
+	data, _ := json.Marshal(map[string]interface{}{
+		"plugins": plugins,
+		"total":   len(plugins),
+	})
+	return marshalResp(true, "", data)
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -359,55 +403,60 @@ type ipcSnapshot struct {
 	FocusIdx        int
 	ActiveWorkspace int
 	TotalWorkspaces int
+	Plugins         []PluginInfo
 }
 
 type ipcResult struct {
-	ok  bool
-	err string
+	ok   bool
+	err  string
+	data json.RawMessage
 }
 
 type ipcCall struct {
-	cmd   string
-	arg   int
-	reply chan ipcResult
+	cmd    string
+	arg    int
+	target string
+	reply  chan ipcResult
 }
 
-// publishIPCSnapshot publishes an immutable snapshot of window state
+// publishIPCSnapshot publishes an immutable snapshot of window and plugin state
 // to be safely consumed by concurrent IPC reader queries without locks.
 func (wm *PapyrWM) publishIPCSnapshot() {
 	ws := wm.activeWS()
 	ratios := wm.widthRatios()
 	wins := make([]winInfo, 0, len(ws.Windows))
 	for i, winID := range ws.Windows {
-		ratioIdx := 0
-		if len(ratios) > 0 {
-			ratioIdx = ws.RatioIdx(i) % len(ratios)
-		}
 		wins = append(wins, winInfo{
 			ID:         winID,
 			Focused:    i == ws.FocusIdx,
-			WidthRatio: ratios[ratioIdx],
+			WidthRatio: ws.WindowWidthRatio(i, ratios),
 		})
+	}
+	var plugins []PluginInfo
+	if wm.plugins != nil {
+		plugins = wm.plugins.Infos()
 	}
 	wm.ipcSnap.Store(&ipcSnapshot{
 		Windows:         wins,
 		FocusIdx:        ws.FocusIdx,
 		ActiveWorkspace: wm.ActiveWS + 1, // 1-based for user/CLI display
 		TotalWorkspaces: len(wm.Workspaces),
+		Plugins:         plugins,
 	})
 }
 
 // postIPCCommand sends a mutating IPC command with no argument.
 func (wm *PapyrWM) postIPCCommand(cmd string) (bool, string) {
-	return wm.postIPCCommandWithArg(cmd, 0)
+	res := wm.postIPCRequest(ipcRequest{Command: cmd})
+	return res.ok, res.err
 }
 
-// postIPCCommandWithArg sends a mutating IPC command to the main event loop
-// via a PAPYRWM_IPC_COMMAND ClientMessage carrying only the request ID,
-// and waits up to 2 seconds for the event loop to execute it.
-func (wm *PapyrWM) postIPCCommandWithArg(cmd string, arg int) (bool, string) {
+// postIPCRequest sends a mutating IPC command to the main event loop via a
+// PAPYRWM_IPC_COMMAND ClientMessage carrying only the request ID, and waits up
+// to 2 seconds for the event loop to execute it.
+func (wm *PapyrWM) postIPCRequest(req ipcRequest) ipcResult {
 	if wm.xDead.Load() || wm.X == nil || wm.ipcCommandAtom == 0 {
-		return false, "window manager is shutting down"
+		return ipcResult{ok: false, err: "window manager is shutting down"}
 	}
 
 	reqID := wm.ipcNextID.Add(1)
@@ -416,25 +465,30 @@ func (wm *PapyrWM) postIPCCommandWithArg(cmd string, arg int) (bool, string) {
 	}
 
 	replyCh := make(chan ipcResult, 1)
-	wm.ipcPending.Store(reqID, ipcCall{cmd: cmd, arg: arg, reply: replyCh})
+	wm.ipcPending.Store(reqID, ipcCall{
+		cmd:    req.Command,
+		arg:    req.Arg,
+		target: req.Target,
+		reply:  replyCh,
+	})
 	defer wm.ipcPending.Delete(reqID)
 
 	cm, err := xevent.NewClientMessage(32, wm.X.RootWin(), wm.ipcCommandAtom, int(reqID))
 	if err != nil {
-		return false, err.Error()
+		return ipcResult{ok: false, err: err.Error()}
 	}
 
 	err = xproto.SendEventChecked(wm.X.Conn(), false, wm.X.RootWin(),
 		xproto.EventMaskSubstructureRedirect, string(cm.Bytes())).Check()
 	if err != nil {
-		return false, err.Error()
+		return ipcResult{ok: false, err: err.Error()}
 	}
 
 	select {
 	case res := <-replyCh:
-		return res.ok, res.err
+		return res
 	case <-time.After(2 * time.Second):
-		return false, "timeout waiting for event loop execution"
+		return ipcResult{ok: false, err: "timeout waiting for event loop execution"}
 	}
 }
 
@@ -452,8 +506,42 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 	}
 	wm.debugf("IPC command: %s (reqID=%d)", call.cmd, reqID)
 
-	var cmdErr error
+	var (
+		cmdData json.RawMessage
+		cmdErr  error
+	)
+	if wm.plugins != nil {
+		if entry, cmd, found := wm.plugins.lookupIPCCommand(call.cmd); found {
+			if !entry.enabled.Load() {
+				call.reply <- ipcResult{ok: false, err: fmt.Sprintf("plugin %q is disabled", entry.plugin.ID())}
+				return
+			}
+			cmdData, cmdErr = cmd.Run(wm, ipcRequest{Command: call.cmd, Arg: call.arg, Target: call.target})
+			if cmdErr != nil {
+				call.reply <- ipcResult{ok: false, err: cmdErr.Error()}
+			} else {
+				call.reply <- ipcResult{ok: true, data: cmdData}
+			}
+			return
+		}
+	}
+
 	switch call.cmd {
+	case "plugins-popup":
+		cmdErr = wm.openPluginDrawer()
+	case "enable-plugin", "disable-plugin", "toggle-plugin":
+		var info PluginInfo
+		switch call.cmd {
+		case "enable-plugin":
+			info, cmdErr = wm.SetPluginEnabled(call.target, true, true)
+		case "disable-plugin":
+			info, cmdErr = wm.SetPluginEnabled(call.target, false, true)
+		case "toggle-plugin":
+			info, cmdErr = wm.TogglePlugin(call.target, true)
+		}
+		if cmdErr == nil {
+			cmdData, _ = json.Marshal(info)
+		}
 	case "focus-left":
 		wm.ScrollLeft()
 	case "focus-right":
@@ -480,20 +568,6 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 		}
 	case "clear-session":
 		wm.ClearSession()
-	case "workspace":
-		target := call.arg - 1 // 1-based CLI argument -> 0-based index
-		if target < 0 || target >= len(wm.Workspaces) {
-			cmdErr = fmt.Errorf("workspace %d out of range [1, %d]", call.arg, len(wm.Workspaces))
-		} else {
-			wm.SwitchWorkspace(target)
-		}
-	case "move-to-workspace":
-		target := call.arg - 1
-		if target < 0 || target >= len(wm.Workspaces) {
-			cmdErr = fmt.Errorf("workspace %d out of range [1, %d]", call.arg, len(wm.Workspaces))
-		} else {
-			wm.MoveFocusedToWorkspace(target)
-		}
 	default:
 		wm.debugf("IPC: unknown command: %s", call.cmd)
 		cmdErr = fmt.Errorf("unknown command: %s", call.cmd)
@@ -502,6 +576,6 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 	if cmdErr != nil {
 		call.reply <- ipcResult{ok: false, err: cmdErr.Error()}
 	} else {
-		call.reply <- ipcResult{ok: true}
+		call.reply <- ipcResult{ok: true, data: cmdData}
 	}
 }

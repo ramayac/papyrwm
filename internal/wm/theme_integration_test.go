@@ -79,7 +79,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 		id, name string
 		buttons  *ConfigButtons
 	}{
-		{"win31", "win31", nil}, {"windowmaker", "windowmaker", nil}, {"papyr", "papyr", nil},
+		{"win31", "win31", nil}, {"windowmaker", "windowmaker", nil}, {"fasttracker", "fasttracker", nil}, {"papyr", "papyr", nil},
 		// Window Maker with the Windows 3.1 placement: arrows move to a taller bottom bar.
 		{"windowmaker-bottom-arrows", "windowmaker", &ConfigButtons{
 			TitleLeft: []string{"collapse"}, TitleRight: []string{"close"},
@@ -228,6 +228,19 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 					{0, 0, pal.Outline}, {1, 1, pal.Highlight}, {l.Title.X + 2, 10, pal.TitleActive}, {f.W / 2, 21, pal.Outline},
 					{0, f.H / 2, pal.Outline}, {f.W / 2, f.H - 4, pal.Face}, {28, f.H - 4, pal.Shadow}, {f.W / 2, f.H - 1, pal.Outline},
 				}...)
+			case "fasttracker":
+				if got := rgb(pixelAt(t, X, xproto.Drawable(second.FrameID), l.Caption.X+2, 10)); got != rgb(pal.TitleInactive) {
+					t.Fatalf("inactive title %06x", got)
+				}
+				checks = append(checks, []struct {
+					x, y int
+					want uint32
+				}{
+					{0, 0, pal.Outline}, {1, 1, pal.Highlight},
+					{l.Caption.X - 1, l.Caption.Y, pal.Shadow}, {l.Caption.X + 2, 10, pal.TitleActive},
+					{f.W / 2, e.Top - 2, pal.Outline}, {f.W / 2, e.Top - 1, pal.Shadow},
+					{32, f.H - 4, pal.Shadow}, {f.W / 2, f.H - 1, pal.Outline},
+				}...)
 			}
 			for _, p := range checks {
 				if got := rgb(pixelAt(t, X, xproto.Drawable(f.FrameID), p.x, p.y)); got != rgb(p.want) {
@@ -280,8 +293,8 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 				if f.Minimized || f.Pressed != collapseAction {
 					t.Fatal("control fired on press or press not received")
 				}
-				if got := rgb(pixelAt(t, X, xproto.Drawable(f.FrameID), button.X, button.Y)); got != rgb(wm.Theme.Palette.Shadow) {
-					t.Fatalf("pressed bevel: %06x", got)
+				if got := rgb(pixelAt(t, X, xproto.Drawable(f.FrameID), button.X, button.Y)); got != rgb(wm.Theme.Palette.ButtonShadow) {
+					t.Fatalf("pressed bevel: %06x, want %06x", got, rgb(wm.Theme.Palette.ButtonShadow))
 				}
 			}
 			input(xproto.ButtonRelease, 1, 0, 0)
@@ -401,7 +414,7 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 			before := append([]xproto.Window(nil), wm.Windows...)
 			ratio := wm.currentWidthRatio()
 			frameID := f.FrameID
-			for _, next := range []string{"papyr", "win31", "windowmaker", "papyr"} {
+			for _, next := range []string{"papyr", "win31", "windowmaker", "fasttracker", "papyr"} {
 				candidate := wm.Cfg
 				candidate.Appearance = ConfigAppearance{Theme: next}
 				if err := wm.applyConfig(candidate); err != nil {

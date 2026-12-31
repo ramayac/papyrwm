@@ -24,8 +24,9 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Autostart** — launch apps on WM startup via `~/.config/papyrwm/autostart`
 - **Application runner** — Super+D opens `dmenu`/`rofi`/`wofi`
 - **Drag-to-reorder** — Super+Click+Drag to swap window positions
-- **Retro frame themes** — Windows 3.11-inspired (default) and Window Maker-inspired frames, plus the legacy checkerboard; every theme is a JSON file
+- **Retro frame themes** — Windows 3.11-inspired (default), Window Maker-inspired, and FastTracker II-inspired (`fasttracker`) frames, plus the legacy checkerboard; every theme is a JSON file
 - **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
+- **Built-in plugin system (`Super+P`)** — live toggleable plugins (`workspaces`, `window_overview`, `window_rules`, `theme_picker`, `minimap`, `screenshots`, `debug_session`, `spawn_test_windows`) managed via `Super+P` or `papyrwm-ctl`; see [`wiki/plugin-system.md`](wiki/plugin-system.md)
 - **Floating & dialog handling** — 3-pass classifier (`_NET_WM_WINDOW_TYPE`, `WM_TRANSIENT_FOR`, fixed-size `WM_NORMAL_HINTS`) centers and focuses workspace-following dialogs while leaving popups/menus/tooltips untracked
 - **Optional antialiased fonts** — bundled Go Regular or your own `.ttf`/`.otf`, rendered in pure Go (off by default)
 - **0 C dependencies** — pure Go; direct modules are only `jezek/xgb`, `jezek/xgbutil` and `golang.org/x/image`
@@ -70,7 +71,14 @@ make build
 |---|---|
 | `Super + Return` | Launch terminal (tries `terminals` list in config) |
 | `Super + D` | Open application runner (`dmenu_run` → `rofi` → `wofi`) |
+| `Super + P` | Open interactive Plugins & Mods drawer (Space toggles + saves; Enter/Escape closes) |
 | `Super + T` | Open live theme picker (Up/Down applies and saves; Enter/Escape closes) |
+| `Super + O` | Open searchable cross-workspace window overview |
+| `Super + M` | Toggle or flash the workspace & 1D ribbon minimap HUD |
+| `Print` / `Super + Print` | Capture PNG screenshot (`plugins.screenshots.mode` [default `root`] / focused `window`) |
+| `Super + F9` | Spawn coloured test window (`spawn_test_windows` plugin, opt-in) |
+| `Super + F10` | Open interactive FT2 UI Component Test Bench (`ui_test_window` plugin, opt-in) |
+| `Super + F12` | Save live WM diagnostic JSON snapshot (`debug_session` plugin, opt-in) |
 | `Super + H` | Focus previous window (left) |
 | `Super + L` | Focus next window (right) |
 | `Super + W` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
@@ -87,11 +95,11 @@ make build
 
 ### Frame buttons (clickable)
 
-| Button | `win31` / `papyr` position | `windowmaker` position | Action |
+| Button | `win31` / `papyr` position | `windowmaker` / `fasttracker` position | Action |
 |---|---|---|---|
-| ▼ (□ in Window Maker) | Top-left corner | Title bar, far left | Minimize (collapse to narrow strip) |
+| ▼ (□ in Window Maker, ■ in FastTracker) | Top-left corner | Title bar, far left | Minimize (collapse to narrow strip) |
 | ✕ | Top-right corner | Title bar, far right | Close window |
-| ◄ | Bottom-left corner | Title bar, after □ | Slide window one position left |
+| ◄ | Bottom-left corner | Title bar, after collapse | Slide window one position left |
 | ► | Bottom-right corner | Title bar, before ✕ | Slide window one position right |
 
 These are the defaults; button placement is configurable per theme or in
@@ -105,7 +113,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 ```json
 {
   "appearance": {
-    "theme": "win31"
+    "theme": "fasttracker"
   },
   "workspaces": 5,
   "gap": 16,
@@ -115,7 +123,15 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
   "keys": {
     "terminal": "Mod4-Return",
     "runner": "Mod4-d",
+    "plugins": "Mod4-p",
     "theme_picker": "Mod4-t",
+    "window_overview": "Mod4-o",
+    "minimap": "Mod4-m",
+    "screenshot": "Print",
+    "screenshot_window": "Mod4-Print",
+    "debug_snapshot": "Mod4-F12",
+    "spawn_test_window": "Mod4-F9",
+    "ui_test_window": "Mod4-F10",
     "focus_left": "Mod4-h",
     "focus_right": "Mod4-l",
     "cycle_width": "Mod4-w",
@@ -143,7 +159,8 @@ Themes are JSON files. The built-in ones live in the repo's
 
 | Theme | Look |
 |---|---|
-| `win31` (default, also for configs that omit the theme) | Windows 3.1/3.11-inspired: teal desktop, navy active caption, grey bevels, square controls |
+| `fasttracker` (default, also for configs that omit the theme) | Triton FastTracker II (`ft2-clone`)-inspired: `#0A1014` CRT desktop, `#497582` steel teal-blue chiseled panels (`#8ADBF3`/`#18282D` bevels), `#9E9E9E` silver-grey 3D controls, sunken `#000000` readout bar with `#FFFF82` yellow text |
+| `win31` | Windows 3.1/3.11-inspired: teal desktop, navy active caption, grey bevels, square controls |
 | `windowmaker` | Window Maker/NeXTSTEP-inspired: `#505075` desktop, black focused title bar with centered title, raised grey title-bar buttons, bottom resize bar with grips |
 | `papyr` | The original 8px gold checkerboard frame |
 | `dark-plus` | VS Code Dark+-inspired charcoal desktop and controls, blue focused caption, light text; uses win31 geometry |
@@ -153,26 +170,26 @@ Themes are JSON files. The built-in ones live in the repo's
 {"appearance": {"theme": "windowmaker"}}
 ```
 
-| `win31` | `windowmaker` |
-|---|---|
-| ![win31 theme](wiki/screenshots/win31.png) | ![windowmaker theme](wiki/screenshots/windowmaker.png) |
+| `win31` | `windowmaker` | `fasttracker` |
+|---|---|---|
+| ![win31 theme](wiki/screenshots/win31.png) | ![windowmaker theme](wiki/screenshots/windowmaker.png) | ![fasttracker theme](wiki/screenshots/fasttracker.png) |
 
 More shots (collapsed strip, Window Maker with Win 3.1-style bottom arrows, legacy
 `papyr`) are in [`wiki/screenshots/`](wiki/screenshots/); regenerate with `make theme-snapshots`.
 
 Edit the config and run `papyrwm-ctl reload`; no restart or client reparenting
-is required. Primary-button controls in `win31`/`windowmaker` activate on
+is required. Primary-button controls in `win31`/`windowmaker`/`fasttracker` activate on
 release inside the same button; release outside cancels. These are PapyrWM
-adaptations, not exact emulations of either system.
+adaptations, not exact emulations of those systems.
 
 #### Live theme picker
 
-Press **Super+T** to open a small keyboard-only selector above normal and
+Press **Super+T** to open the live theme selector above normal and
 fullscreen windows. Built-in and user themes are listed alphabetically, with
-user overrides appearing once. **Up/Down** changes the theme immediately and
-saves `appearance.theme` to the current config file. **Enter** or **Escape**
-closes the picker; **Escape does not undo changes**. The `*` marks the running
-theme, including when the highlighted entry fails to load.
+user overrides appearing once. **Up/Down** (or clicking a row) changes the theme immediately and
+saves `appearance.theme` to the current config file. **Enter**, **Escape**, or the **Exit** button
+closes the picker; **Escape does not undo changes**. The active theme's 3D diamond radio indicator stays lit,
+including when the highlighted entry fails to load.
 
 The picker preserves explicit colour, button, title-height and font overrides. Those
 can mask a theme's look or be incompatible with its style (for example a
@@ -192,8 +209,8 @@ and background, not application/toolkit settings. No external picker is needed.
 
 #### Theme files
 
-Each theme file sets a `style` (the renderer: `papyr`, `win31` or
-`windowmaker`), a `titlebar_height`, optional `buttons` placement and **every** colour role:
+Each theme file sets a `style` (the renderer: `papyr`, `win31`,
+`windowmaker`, or `fasttracker`), a `titlebar_height`, optional `buttons` placement and **every** colour role:
 
 ```json
 {
@@ -237,15 +254,15 @@ put the arrows in the bottom corners, as `win31` does:
 }
 ```
 
-In `win31` and `windowmaker` the bottom bar grows to caption height only when
-it holds controls. Otherwise it shrinks to a thin edge (`win31`, 4px) or the
-resize bar (`windowmaker`, 8px). Collapsed strips are as wide as the widest
+In `win31`, `windowmaker`, and `fasttracker` the bottom bar grows to caption height only when
+it holds controls (`titlebar_height + 4` in `win31`, `titlebar_height + 2` in `windowmaker`, `titlebar_height + 6` in `fasttracker`). Otherwise it shrinks to a thin edge (`win31`, 4px), the
+resize bar (`windowmaker`, 8px), or the chiseled bottom strip (`fasttracker`, 6px). Collapsed strips are as wide as the widest
 button row.
 
 Precedence for each value: `appearance.colors` / `appearance.titlebar_height` / `appearance.buttons`
 in `config.json` → deprecated top-level `colors` block (still honoured for
 `background`, `border_active`, `border_inactive`) → theme file. `titlebar_height`
-must be 18–40px for `win31`/`windowmaker` (subject to font fit) and 0 for `papyr`.
+must be 18–40px for `win31`/`windowmaker`/`fasttracker` (subject to font fit) and 0 for `papyr`.
 
 Titles and the theme picker use the X server's `fixed` bitmap font unless
 TrueType is enabled (see [Fonts](#fonts)). Long titles are clipped/shortened.
@@ -383,6 +400,18 @@ papyrwm-ctl move-to-workspace <N>  # Move focused window to workspace N (1-based
 papyrwm-ctl reload                 # Reload configuration from config.json
 papyrwm-ctl list-windows           # Return JSON list of windows, ratios, and focus
 papyrwm-ctl get-focused            # Return JSON info for the focused window
+papyrwm-ctl list-plugins           # Return JSON list of plugins and enabled states
+papyrwm-ctl enable-plugin <id>     # Enable plugin <id> live and persist to config.json
+papyrwm-ctl disable-plugin <id>    # Disable plugin <id> live and persist to config.json
+papyrwm-ctl toggle-plugin <id>     # Toggle a plugin live and persist to config.json
+papyrwm-ctl plugins-popup          # Open the Super+P Plugins & Mods drawer
+papyrwm-ctl theme-picker           # Open the Super+T live theme picker
+papyrwm-ctl overview               # Open the Super+O searchable window overview
+papyrwm-ctl minimap                # Toggle or flash the Super+M ribbon minimap
+papyrwm-ctl screenshot [mode]      # Save PNG screenshot (root, window, panorama)
+papyrwm-ctl debug-snapshot         # Dump live WM diagnostic JSON (when debug_session enabled)
+papyrwm-ctl spawn-test-window [c]  # Spawn coloured test client (when spawn_test_windows enabled)
+papyrwm-ctl ui-test                # Open FT2 UI Component Test Bench (when ui_test_window enabled)
 papyrwm-ctl save-session           # Save session state to session.json
 papyrwm-ctl clear-session          # Close all windows and clear session
 papyrwm-ctl quit                   # Quit PapyrWM cleanly
@@ -478,10 +507,14 @@ PapyrWM/
 │   ├── papyrwm/                  # Main WM entrypoint
 │   └── papyr-mock/               # Visual mock X11 client used in tests
 ├── internal/
-│   └── wm/                       # Core WM implementation + tests
+│   ├── mockclient/               # Shared X11 mock client (papyr-mock & --internal-test-window)
+│   ├── mockcolors/               # Named mock colour table & deterministic cycle sequence
+│   └── wm/                       # Core WM implementation, PluginHost, overlays & tests
 ├── theme/                        # Built-in theme JSON files (embedded via go:embed)
 │   ├── dark-plus.json
 │   ├── embed.go
+│   ├── fasttracker.json
+│   ├── motif.json
 │   ├── papyr.json
 │   ├── win31.json
 │   └── windowmaker.json

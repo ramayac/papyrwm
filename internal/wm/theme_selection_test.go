@@ -30,7 +30,7 @@ func TestAvailableThemes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"dark-plus", "motif", "papyr", "win31", "windowmaker"} {
+	for _, name := range []string{"dark-plus", "fasttracker", "motif", "papyr", "win31", "windowmaker"} {
 		if !slices.Contains(base, name) {
 			t.Fatalf("missing built-in %q: %v", name, base)
 		}
@@ -166,7 +166,7 @@ func TestSelectThemeFailurePreservesState(t *testing.T) {
 			if err := wm.selectTheme(tc.name); err == nil {
 				t.Fatal("expected error")
 			}
-			if wm.Theme != before || wm.Cfg.Appearance.Theme != "win31" {
+			if wm.Theme != before || wm.Cfg.Appearance.Theme != defaultThemeName {
 				t.Fatal("changed live state on failure")
 			}
 			data, err := os.ReadFile(path)
@@ -178,12 +178,12 @@ func TestSelectThemeFailurePreservesState(t *testing.T) {
 	wm := newWM(nil, DefaultConfig(), 1280, 720)
 	height := 22
 	wm.Cfg.Appearance.TitlebarHeight = &height
-	if err := wm.selectTheme("papyr"); err == nil || wm.Theme.Name != "win31" {
+	if err := wm.selectTheme("papyr"); err == nil || wm.Theme.Name != defaultThemeName {
 		t.Fatal("incompatible live overrides not preserved")
 	}
 	// A directory in place of the destination is an explicit save failure.
 	t.Setenv("PAPYRWM_CONFIG_PATH", t.TempDir())
-	if err := wm.selectTheme("windowmaker"); err == nil || wm.Theme.Name != "win31" {
+	if err := wm.selectTheme("windowmaker"); err == nil || wm.Theme.Name != defaultThemeName {
 		t.Fatal("save failure changed live theme")
 	}
 }

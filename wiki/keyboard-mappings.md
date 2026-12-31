@@ -2,7 +2,7 @@
 status: current
 description: "All keyboard and mouse bindings and frame control activation."
 created: 2026-08-02
-updated: 2026-11-21
+updated: 2026-12-31
 tags: [keybindings, mouse]
 ---
 # Keyboard & Mouse Mappings
@@ -34,7 +34,15 @@ section.
 |---|---|---|
 | `terminal` | `Mod4-Return` | Launch terminal (tries `terminals` list in order) |
 | `runner` | `Mod4-d` | Open application runner (`dmenu_run` → `rofi` → `wofi`) |
-| `theme_picker` | `Mod4-t` | Open live theme picker above normal/fullscreen windows |
+| `plugins` | `Mod4-p` | Open interactive Plugins & Mods drawer (Space toggles + saves; Enter/Esc closes) |
+| `theme_picker` | `Mod4-t` | Open live theme picker (`theme_picker` plugin) |
+| `window_overview` | `Mod4-o` | Open searchable cross-workspace window jump list (`window_overview` plugin) |
+| `minimap` | `Mod4-m` | Toggle or flash the workspace & 1D ribbon minimap HUD (`minimap` plugin) |
+| `screenshot` | `Print` | Save full-screen PNG screenshot (`screenshots` plugin) |
+| `screenshot_window` | `Mod4-Print` | Save focused-window PNG screenshot (`screenshots` plugin) |
+| `debug_snapshot` | `Mod4-F12` | Save live diagnostic JSON snapshot (`debug_session` plugin, opt-in) |
+| `spawn_test_window` | `Mod4-F9` | Spawn a coloured test window (`spawn_test_windows` plugin, opt-in) |
+| `ui_test_window` | `Mod4-F10` | Open interactive FT2 UI Component Test Bench (`ui_test_window` plugin, opt-in) |
 | `focus_left` | `Mod4-h` | Focus previous window (scroll ribbon left) |
 | `focus_right` | `Mod4-l` | Focus next window (scroll ribbon right) |
 | `cycle_width` | `Mod4-w` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
@@ -54,9 +62,9 @@ Workspace count defaults to 5 and is configurable via `workspaces` (1–10) in `
 
 ### Theme picker
 
-**Super+T** opens the keyboard-only theme list. **Up/Down** applies and saves
-each successful selection immediately; **Enter/Escape** closes without undoing
-the last selection. The `*` marks the active theme. Ordinary application keys
+**Super+T** opens the live theme list. **Up/Down** (or clicking a row) applies and saves
+each successful selection immediately; **Enter**, **Escape**, or **Exit** closes without undoing
+the last selection. The lit 3D diamond radio indicator marks the active theme. Ordinary application keys
 are captured while the picker is open, and client focus is restored on close.
 
 Built-in and user themes share one alphabetical list. Existing appearance
@@ -66,21 +74,24 @@ See [live theme picker](../README.md#live-theme-picker) for persistence details.
 
 ### Frame button actions
 
-Each window frame has four clickable corner buttons (see
-[`frame-decorations.md`](frame-decorations.md)). These are **hardcoded** and cannot be
-reconfigured in `config.json`:
+Each window frame has four clickable buttons (see
+[`frame-decorations.md`](frame-decorations.md)). Their actions are fixed, while
+their placement across the four frame zones (`title_left`, `title_right`,
+`bottom_left`, `bottom_right`) is configurable per theme or via
+`appearance.buttons` in `config.json`:
 
-| Button | Position | Action |
-|---|---|---|
-| Minimize | Top-left | Collapse window to narrow strip |
-| Close | Top-right | Send `WM_DELETE_WINDOW` |
-| Slide left | Bottom-left | Swap window one position left in the ribbon |
-| Slide right | Bottom-right | Swap window one position right in the ribbon |
+| Button | Default `win31` / `papyr` position | Default `windowmaker` / `fasttracker` position | Action |
+|---|---|---|---|
+| Minimize (`collapse`) | Top-left | Title bar, far left | Collapse window to narrow strip |
+| Close (`close`) | Top-right | Title bar, far right | Send `WM_DELETE_WINDOW` |
+| Slide left (`left`) | Bottom-left | Title bar, after collapse | Swap window one position left in the ribbon |
+| Slide right (`right`) | Bottom-right | Title bar, before close | Swap window one position right in the ribbon |
 
-`win31` (the default) uses larger beveled controls in the caption and bottom
-bar. Primary-button release inside the original control activates it once;
-release outside cancels. Explicit `papyr` retains its 8px corner controls and
-press-time activation. Theme selection does not rebind shortcuts or Super-drag.
+`fasttracker` (the default), `win31`, and `windowmaker` use beveled controls in
+the caption/bottom bars. Primary-button release inside the original control
+activates it once; release outside cancels. Explicit `papyr` retains its 8px
+corner controls and press-time activation. Theme selection does not rebind
+shortcuts or Super-drag.
 
 ### Keybinding syntax
 
@@ -191,5 +202,6 @@ Common combinations:
 
 ## See also
 
+- [`plugin-system.md`](plugin-system.md) — `Mod4-p` Plugins drawer and per-plugin shortcuts
 - [`cyclic-width.md`](cyclic-width.md) — cycle width keybinding details
 - [`frame-decorations.md`](frame-decorations.md) — frame button design
