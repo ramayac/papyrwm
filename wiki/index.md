@@ -28,7 +28,7 @@ superseded_by: ""
 - [tile_inspired_roadmap.md](tile_inspired_roadmap.md) | Phased implementation and test roadmap (Phases T1–T5) for the remaining `isene/tile`-inspired features.
 - [audit006.md](audit006.md) | Codebase-wide audit of logic gaps, security bugs, performance issues, and documentation drift (post PR #15).
 - [audit005.md](audit005.md) | Go and X11 optimization and simplicity audit.
-- [frame-decorations.md](frame-decorations.md) | Frame geometry, controls, button placement and renderers for win31, windowmaker, papyr.
+- [frame-decorations.md](frame-decorations.md) | Frame geometry, controls, button placement and renderers for win31, windowmaker, fasttracker, papyr.
 - [colors.md](colors.md) | Colour roles, JSON theme files, precedence and theme previews.
 - [margins.md](margins.md) | Gap, fallback border width and theme frame extents.
 - [cyclic-width.md](cyclic-width.md) | Cyclic window width ratios.

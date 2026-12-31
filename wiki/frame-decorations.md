@@ -1,17 +1,18 @@
 ---
 status: current
-description: "Frame geometry, controls, button placement and rendering for the win31, windowmaker and papyr themes."
+description: "Frame geometry, controls, button placement and rendering for the win31, windowmaker, fasttracker and papyr themes."
 created: 2026-08-08
-updated: 2026-10-17
+updated: 2026-12-31
 tags: [themes, frames, ui]
 ---
 # Frame decorations
 
 PapyrWM is a reparenting WM: each client lives in one decorative X11 frame.
 The **default is Windows 3.1/3.11-inspired `win31`**. Select `papyr` explicitly
-for the original 8px checkerboard surround, or `windowmaker` for a Window
-Maker/NeXTSTEP-inspired frame. Each theme is a JSON file in [`theme/`](../theme)
-(see [colors](colors.md)); its `style` picks one of the three renderers below.
+for the original 8px checkerboard surround, `windowmaker` for a Window
+Maker/NeXTSTEP-inspired frame, or `fasttracker` for a FastTracker II chiseled
+panel frame. Each theme is a JSON file in [`theme/`](../theme)
+(see [colors](colors.md)); its `style` picks one of the four renderers below.
 
 See [colors](colors.md), [margins](margins.md), and [button actions](keyboard-mappings.md).
 
@@ -52,6 +53,34 @@ decorative (PapyrWM sizes windows via width ratios), with Window Maker-style
 grip notches 28px from each corner. Collapsed width is `4·(titlebar-4)+12`
 (68px at 20px). Press/release semantics match win31.
 
+## FastTracker II style
+
+```text
++------------------------------------------------------+   1px black outline + 1px bevel
+| [■][◄]  [  Application title (LCD readout)  ]  [►][✕]|   chiseled top panel (26px at 20px)
++------------------------------------------------------+   black panel seam + sunken bevel
+|                    client window                     |   4px beveled side panels
++------------------------------------------------------+   sunken bottom bevel
+|          |           chiseled bottom bar       |     |   6px strip with divider grooves
++------------------------------------------------------+
+```
+
+Extents are `{left 4, right 4, top titlebar+6, bottom 6}` by default, with a
+20px default `titlebar_height` (range `18..40`, subject to caption font fit).
+All four controls sit in the top panel by default (`title_left`: `collapse,
+left`; `title_right`: `right, close`), using `titlebar-4` px raised `face`
+buttons with crisp pixel glyphs (slot collapse icon and pixel triangle arrows).
+Between the left and right controls sits a sunken 1px LCD readout box
+(`l.Caption`, filled with `title_active` or `title_inactive`) that holds the
+left-padded title text (`l.Title`). The 4px side panels and 6px bottom panel
+carry a raised outer 1px bevel (`highlight`/`shadow`) and a sunken 1px inner
+bevel around the client opening, separated from the header bar by an `outline`
+panel seam. When the bottom row has no controls and frame width exceeds 120px,
+the 6px bottom strip draws 1px chiseled divider grooves at `32` and `width - 34`.
+When controls move to `bottom_left` or `bottom_right`, the bottom extent grows
+to `titlebar+6` and omits the divider grooves. Collapsed width is
+`4·(titlebar-4)+20` (84px at 20px).
+
 ## Configurable button placement
 
 Placement comes from `buttons` (theme file or `appearance.buttons` in
@@ -63,6 +92,7 @@ Placement comes from `buttons` (theme file or `appearance.buttons` in
 |---|---|---|---|---|
 | `win31` / `papyr` | collapse | close | left | right |
 | `windowmaker` | collapse, left | right, close | – | – |
+| `fasttracker` | collapse, left | right, close | – | – |
 
 Geometry stays in `Theme.layout()`. Placement is parsed into a fixed
 `buttonZones` array, so `Theme` stays comparable and reload diffing still
@@ -70,9 +100,11 @@ works. Effects of an empty bottom row:
 
 - `win31` bottom extent shrinks from `titlebar+4` to 4.
 - `windowmaker` keeps its 8px resize bar.
+- `fasttracker` keeps its 6px chiseled bottom strip with divider grooves.
 
 A `windowmaker` bottom row with controls becomes a `titlebar+2` bar without
-grip notches. Collapsed width follows the widest button row. Layout and
+grip notches, and a `fasttracker` bottom row with controls grows to
+`titlebar+6`. Collapsed width follows the widest button row. Layout and
 hit-testing iterate the same placed buttons, so clicks always match what is
 drawn. Unit test: `TestThemeButtonPlacement`. Integration test: the
 `windowmaker-bottom-arrows` case of `TestIntegration_ThemeMatrix`.
@@ -121,6 +153,7 @@ client insets and button rectangles to drawing, hit-testing and layout.
 | Preset | Left/right | Top/bottom | Collapsed outer width |
 |---|---|---|---|
 | `win31` | 4px each | caption height + 4px each (26px by default) | 2 x caption height + 8px (52px by default) |
+| `fasttracker` | 4px each | top caption height + 6px, bottom 6px (26px / 6px by default) | 4 x (caption height - 4) + 20px (84px by default) |
 | `papyr` | 8px each | 8px each | 32px |
 
 Retro controls are caption height minus 4px square. `titlebar_height` accepts

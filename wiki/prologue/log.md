@@ -7,6 +7,11 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-12-31] feature | add fasttracker theme and frame style
+
+- Added [fasttracker.json](../../theme/fasttracker.json) with the Triton FastTracker II palette and dedicated `fasttracker` frame renderer (`styleFastTracker`).
+- Updated [frame-decorations.md](../frame-decorations.md), [colors.md](../colors.md), and [index.md](../index.md) with `fasttracker` extents, default buttons, sunken LCD readout bar, and colour roles.
+
 ## [2026-11-22] fix | resolve all 23 audit006 findings (security, logic, perf, docs)
 
 - Resolved all 23 findings from [audit006.md](../audit006.md) on `docs/audit-006`:
