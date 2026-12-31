@@ -168,9 +168,9 @@ Themes are JSON files. The built-in ones live in the repo's
 {"appearance": {"theme": "windowmaker"}}
 ```
 
-| `win31` | `windowmaker` |
-|---|---|
-| ![win31 theme](wiki/screenshots/win31.png) | ![windowmaker theme](wiki/screenshots/windowmaker.png) |
+| `win31` | `windowmaker` | `fasttracker` |
+|---|---|---|
+| ![win31 theme](wiki/screenshots/win31.png) | ![windowmaker theme](wiki/screenshots/windowmaker.png) | ![fasttracker theme](wiki/screenshots/fasttracker.png) |
 
 More shots (collapsed strip, Window Maker with Win 3.1-style bottom arrows, legacy
 `papyr`) are in [`wiki/screenshots/`](wiki/screenshots/); regenerate with `make theme-snapshots`.

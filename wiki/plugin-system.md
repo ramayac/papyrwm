@@ -87,6 +87,14 @@ Pressing `Mod4-p` (or running `papyrwm-ctl plugins-popup`) opens the interactive
 | `debug_session` | Debug & Testing | OFF | `Mod4-F12` | `debug-snapshot` | Writes `~/.config/papyrwm/debug-snapshot.json` (`0600`) and returns live WM diagnostic state over IPC. |
 | `spawn_test_windows` | Debug & Testing | OFF | `Mod4-F9` | `spawn-test-window [color]` | Spawns solid-coloured test windows cycling through `internal/mockcolors` via `papyr-mock` or `papyrwm --internal-test-window`. |
 
+## Screenshots
+
+| `Mod4-p` Plugins & Mods Drawer + Minimap (`fasttracker`) | `Mod4-o` Window Overview + Minimap (`fasttracker`) |
+|---|---|
+| ![Plugins & Mods drawer](screenshots/fasttracker-plugins-drawer.png) | ![Window Overview](screenshots/fasttracker-window-overview.png) |
+
+![Ribbon Minimap HUD on FastTracker II theme](screenshots/fasttracker-minimap.png)
+
 ## Configuration Example
 
 ```json
