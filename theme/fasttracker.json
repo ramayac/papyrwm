@@ -8,16 +8,20 @@
     "bottom_right": []
   },
   "colors": {
-    "background": "101420",
-    "border_active": "4975B6",
-    "border_inactive": "515551",
-    "face": "9C9A9C",
-    "highlight": "CECFCE",
-    "shadow": "525552",
+    "background": "0A1014",
+    "border_active": "8ADBF3",
+    "border_inactive": "18282D",
+    "face": "497582",
+    "highlight": "8ADBF3",
+    "shadow": "18282D",
     "outline": "000000",
-    "title_active": "142448",
-    "title_inactive": "282C34",
-    "text_active": "FFFF55",
-    "text_inactive": "9C9A9C"
+    "title_active": "000000",
+    "title_inactive": "282828",
+    "text_active": "FFFF82",
+    "text_inactive": "FFFFFF",
+    "button_face": "9E9E9E",
+    "button_highlight": "FFFFFF",
+    "button_shadow": "3D3D3D",
+    "button_text": "000000"
   }
 }

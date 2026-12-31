@@ -125,10 +125,12 @@ func TestFastTrackerTheme(t *testing.T) {
 		t.Fatalf("fasttracker metrics %+v", theme)
 	}
 	p := theme.Palette
-	if p.Background != 0xff101420 || p.BorderActive != 0xff4975b6 || p.BorderInactive != 0xff515551 ||
-		p.Face != 0xff9c9a9c || p.Highlight != 0xffcecfce || p.Shadow != 0xff525552 ||
-		p.Outline != 0xff000000 || p.TitleActive != 0xff142448 || p.TitleInactive != 0xff282c34 ||
-		p.TextActive != 0xffffff55 || p.TextInactive != 0xff9c9a9c {
+	if p.Background != 0xff0a1014 || p.BorderActive != 0xff8adbf3 || p.BorderInactive != 0xff18282d ||
+		p.Face != 0xff497582 || p.Highlight != 0xff8adbf3 || p.Shadow != 0xff18282d ||
+		p.Outline != 0xff000000 || p.TitleActive != 0xff000000 || p.TitleInactive != 0xff282828 ||
+		p.TextActive != 0xffffff82 || p.TextInactive != 0xffffffff ||
+		p.ButtonFace != 0xff9e9e9e || p.ButtonHighlight != 0xffffffff ||
+		p.ButtonShadow != 0xff3d3d3d || p.ButtonText != 0xff000000 {
 		t.Fatalf("fasttracker palette %+v", p)
 	}
 	w, h := theme.outerSize(400, 300)
@@ -184,7 +186,8 @@ func TestFastTrackerTheme(t *testing.T) {
 		t.Fatal(err)
 	}
 	if inherited.Style != styleFastTracker || inherited.CaptionHeight != 20 || inherited.Extents != (frameExtents{4, 4, 26, 6}) ||
-		inherited.Palette.TextActive != 0xff00ffff || inherited.Palette.TitleActive != 0xff142448 {
+		inherited.Palette.TextActive != 0xff00ffff || inherited.Palette.TitleActive != 0xff000000 ||
+		inherited.Palette.ButtonFace != 0xff9e9e9e {
 		t.Fatalf("fasttracker inheritance failed %+v", inherited)
 	}
 }
@@ -303,19 +306,19 @@ func TestDefaultConfigHasNoColours(t *testing.T) {
 		t.Fatalf("default config still embeds colours: %s", data)
 	}
 	theme, err := resolveTheme(DefaultConfig())
-	if err != nil || theme.Palette.Background != 0xff008080 {
+	if err != nil || theme.Name != styleFastTracker || theme.Palette.Background != 0xff0a1014 {
 		t.Fatalf("default theme palette %+v %v", theme, err)
 	}
 }
 
 func TestThemeConfig(t *testing.T) {
-	for _, input := range []string{`{}`, `{"appearance":{}}`, `{"appearance":{"theme":""}}`, `{"appearance":{"theme":"win31"}}`} {
+	for _, input := range []string{`{}`, `{"appearance":{}}`, `{"appearance":{"theme":""}}`, `{"appearance":{"theme":"fasttracker"}}`} {
 		cfg, err := parseConfig([]byte(input))
 		if err != nil {
 			t.Fatal(err)
 		}
 		theme, err := resolveTheme(cfg)
-		if err != nil || theme.Name != "win31" || theme.CaptionHeight != 22 {
+		if err != nil || theme.Name != styleFastTracker || theme.CaptionHeight != 20 {
 			t.Fatalf("default %s: %+v, %v", input, theme, err)
 		}
 	}
@@ -342,7 +345,7 @@ func TestThemeConfig(t *testing.T) {
 	}
 	theme, _ := resolveTheme(cfg)
 	p := theme.Palette
-	if p.Face != 0xff123456 || p.TitleActive != 0xff000080 || theme.CaptionHeight != 30 || p.BorderActive != 0xffabcdef || p.BorderInactive != 0xff010101 || p.Background != 0xff008080 {
+	if p.Face != 0xff123456 || p.TitleActive != 0xff000000 || theme.CaptionHeight != 30 || p.BorderActive != 0xffabcdef || p.BorderInactive != 0xff010101 || p.Background != 0xff0a1014 {
 		t.Fatalf("override precedence: %+v", theme)
 	}
 	if _, err := parseConfig([]byte(`{"colors":{"background":"zz"}}`)); err == nil {
@@ -395,15 +398,15 @@ func TestThemeCameraAndCollapse(t *testing.T) {
 	wm.Frames[1] = &Frame{ClientID: 1}
 	wm.Frames[2] = &Frame{ClientID: 2}
 	wm.FocusIdx = 1
-	if wm.Theme.Name != "win31" || wm.windowHeight() != 636 {
-		t.Fatalf("new default geometry %+v", wm.Theme)
+	if wm.Theme.Name != styleFastTracker || wm.windowHeight() != 656 {
+		t.Fatalf("new default geometry %+v height=%d", wm.Theme, wm.windowHeight())
 	}
 	if wm.windowScreenX(1)+wm.windowOuterWidth(1)/2 != 640 {
 		t.Fatal("focused outer frame not centered")
 	}
 	wm.Frames[1].Minimized = true
-	if wm.windowOuterWidth(0) != 52 || wm.windowStripWidth(0) != 68 {
-		t.Fatal("collapsed padding counted twice")
+	if wm.windowOuterWidth(0) != 84 || wm.windowStripWidth(0) != 100 {
+		t.Fatalf("collapsed padding counted twice: outer=%d strip=%d", wm.windowOuterWidth(0), wm.windowStripWidth(0))
 	}
 }
 

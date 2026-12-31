@@ -122,7 +122,7 @@ func TestIntegration_ThemeScreenshots(t *testing.T) {
 					expect("inactive title", ix, y+il.Title.Y+il.Title.H/2, pal.TitleInactive)
 				}
 				b := l.Buttons[0].Rect
-				expect("button face", focusX+b.X+b.W-3, y+b.Y+b.H-3, pal.Face)
+				expect("button face", focusX+b.X+b.W-3, y+b.Y+b.H-3, pal.ButtonFace)
 			}
 
 			// Close-up: the focused frame plus a sliver of desktop and neighbours.

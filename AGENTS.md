@@ -17,9 +17,9 @@ All design notes, audits, and plans live in `wiki/`. **Keep the wiki up to date*
 
 - **X11 only, single event-loop thread:** All X11 protocol calls happen on `xevent.Main()`. Background goroutines (animation, IPC, signals) route mutations back via root `ClientMessage`s and check `wm.xDead.Load()` first. See [wiki/wontdo.md](wiki/wontdo.md).
 - **Single camera formula:** `cameraTarget` / `cameraX` in `internal/wm/layout.go` is shared by static layout and animated pans.
-- **Themes & colours:** `win31` is the default when `appearance.theme` is omitted; `papyr` is explicit legacy. Built-in themes live in `theme/*.json` (`go:embed`); users override/add in `~/.config/papyrwm/theme/`. Never hard-code colours in Go — read `wm.decorationTheme().Palette` (and in tests, compare against the resolved palette). Theme choice never rewrites toolkit settings.
+- **Themes & colours:** `fasttracker` is the default when `appearance.theme` is omitted; `papyr` is explicit legacy. Built-in themes live in `theme/*.json` (`go:embed`); users override/add in `~/.config/papyrwm/theme/`. Never hard-code colours in Go — read `wm.decorationTheme().Palette` (and in tests, compare against the resolved palette). Theme choice never rewrites toolkit settings.
 - **Text & TrueType (`internal/wm/text.go`):**
-  - All text goes through `drawText`. Core `fixed` font is the default; TrueType is **opt-in** (never enabled by default in built-in themes).
+  - All text goes through `drawText` / `drawTextShadow`. Core `fixed` font is the default; TrueType is **opt-in** (never enabled by default in built-in themes).
   - Fonts never change geometry; caption fit is `ascent + descent + 4 ≤ height`.
   - Open/close fonts only via `openTextFont`/`closeTextFont`. Caption, drawer, and plugin overlay fonts are separate instances managed via `prepareConfig`/`commitConfig` (and `PluginOverlayHook`).
   - Startup with a broken enabled font falls back to core `fixed` (then `papyr`); live reload/picker failures keep the old state.
@@ -82,4 +82,4 @@ Reuse existing helpers instead of duplicating:
 
 ## Known Limitations
 
-Single monitor only; no compositing; no complex text shaping/bidi/CJK fallback in Go Regular; theme frame extents subtract from `windowHeight()` (52px for default `win31`, 16px for `papyr`). Workspaces (default 5, configurable 1–10) live on the pure `Workspace` core ([wiki/functional_core_plan.md](wiki/functional_core_plan.md)).
+Single monitor only; no compositing; no complex text shaping/bidi/CJK fallback in Go Regular; theme frame extents subtract from `windowHeight()` (32px for default `fasttracker`, 52px for `win31`, 16px for `papyr`). Workspaces (default 5, configurable 1–10) live on the pure `Workspace` core ([wiki/functional_core_plan.md](wiki/functional_core_plan.md)).

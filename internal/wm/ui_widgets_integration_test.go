@@ -71,12 +71,13 @@ func TestIntegration_FT2UIComponentTestBenchAndUpgradedOverlays(t *testing.T) {
 		t.Fatal("expected UI test popup to be open")
 	}
 
-	// Verify active radio button (Pingpong, index 6) center LED renders TextActive (#FFFF55).
-	pal := wm.decorationTheme().Palette
+	// Verify active radio button (Pingpong, index 6) center LED renders radioLEDColor(theme).
+	theme := wm.decorationTheme()
 	pingRect := u.layout.controls[6]
 	ry := pingRect.Y + max(0, (pingRect.H-uiRadioH)/2)
-	if got := rgb(pixelAt(t, wm.X, xproto.Drawable(u.window), pingRect.X+4+5, ry+5)); got != rgb(pal.TextActive) {
-		t.Fatalf("checked FT2 diamond radio center LED = %06x, want %06x", got, rgb(pal.TextActive))
+	wantLED := radioLEDColor(theme)
+	if got := rgb(pixelAt(t, wm.X, xproto.Drawable(u.window), pingRect.X+2+5, ry+5)); got != rgb(wantLED) {
+		t.Fatalf("checked FT2 diamond radio center LED = %06x, want %06x", got, rgb(wantLED))
 	}
 	saveIntegrationImageIfRequested(t, wm.X, wm, captureRoot(t, wm.X), "ft2-ui-component-test-bench")
 	assertLayoutClean(t, wm.X, wm)
@@ -102,11 +103,25 @@ func TestIntegration_FT2UIComponentTestBenchAndUpgradedOverlays(t *testing.T) {
 	}
 
 	// Click "Clear" pushbutton (control 10) -> clears all 4 checkboxes.
-	clearBtn := u.layout.controls[10]
+	clearBtn := u.layout.controls[ctrlIdxClear]
 	sendPopupButton(t, wm, u.window, clearBtn.X+clearBtn.W/2, clearBtn.Y+clearBtn.H/2, true)
 	sendPopupButton(t, wm, u.window, clearBtn.X+clearBtn.W/2, clearBtn.Y+clearBtn.H/2, false)
 	if u.checkMask() != 0 {
 		t.Fatalf("Clear pushbutton did not uncheck all boxes: mask=%x", u.checkMask())
+	}
+
+	// Click BPM [▲] stepper, Wave button, and horizontal sample scrollbar [►].
+	bpmUp := u.layout.controls[ctrlIdxBPMUp]
+	sendPopupButton(t, wm, u.window, bpmUp.X+bpmUp.W/2, bpmUp.Y+bpmUp.H/2, true)
+	sendPopupButton(t, wm, u.window, bpmUp.X+bpmUp.W/2, bpmUp.Y+bpmUp.H/2, false)
+	waveBtn := u.layout.controls[ctrlIdxWave]
+	sendPopupButton(t, wm, u.window, waveBtn.X+waveBtn.W/2, waveBtn.Y+waveBtn.H/2, true)
+	sendPopupButton(t, wm, u.window, waveBtn.X+waveBtn.W/2, waveBtn.Y+waveBtn.H/2, false)
+	scrR := u.layout.controls[ctrlIdxScrollR]
+	sendPopupButton(t, wm, u.window, scrR.X+scrR.W/2, scrR.Y+scrR.H/2, true)
+	sendPopupButton(t, wm, u.window, scrR.X+scrR.W/2, scrR.Y+scrR.H/2, false)
+	if u.bpm != 128 || u.sampleIdx != 1 || u.scrollPerm != 200 {
+		t.Fatalf("expected bpm=128 sampleIdx=1 scrollPerm=200, got bpm=%d sampleIdx=%d scroll=%d", u.bpm, u.sampleIdx, u.scrollPerm)
 	}
 
 	// 2. Open upgraded Plugins & Mods drawer (13x12 FT2 checkboxes + Toggle/Exit 3D pushbuttons).

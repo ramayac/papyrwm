@@ -37,26 +37,32 @@ type ConfigButtons struct {
 	BottomRight []string `json:"bottom_right"`
 }
 
-// ConfigAppearanceColors lists every colour role. Theme files define all of
-// them; config.json's appearance.colors may override any subset.
+// ConfigAppearanceColors lists every colour role. Theme files define the 11
+// core roles (and optional button_* roles for two-surface styles such as
+// fasttracker); config.json's appearance.colors may override any subset.
 type ConfigAppearanceColors struct {
-	Background     string `json:"background,omitempty"`
-	BorderActive   string `json:"border_active,omitempty"`
-	BorderInactive string `json:"border_inactive,omitempty"`
-	Face           string `json:"face,omitempty"`
-	Highlight      string `json:"highlight,omitempty"`
-	Shadow         string `json:"shadow,omitempty"`
-	Outline        string `json:"outline,omitempty"`
-	TitleActive    string `json:"title_active,omitempty"`
-	TitleInactive  string `json:"title_inactive,omitempty"`
-	TextActive     string `json:"text_active,omitempty"`
-	TextInactive   string `json:"text_inactive,omitempty"`
+	Background      string `json:"background,omitempty"`
+	BorderActive    string `json:"border_active,omitempty"`
+	BorderInactive  string `json:"border_inactive,omitempty"`
+	Face            string `json:"face,omitempty"`
+	Highlight       string `json:"highlight,omitempty"`
+	Shadow          string `json:"shadow,omitempty"`
+	Outline         string `json:"outline,omitempty"`
+	TitleActive     string `json:"title_active,omitempty"`
+	TitleInactive   string `json:"title_inactive,omitempty"`
+	TextActive      string `json:"text_active,omitempty"`
+	TextInactive    string `json:"text_inactive,omitempty"`
+	ButtonFace      string `json:"button_face,omitempty"`
+	ButtonHighlight string `json:"button_highlight,omitempty"`
+	ButtonShadow    string `json:"button_shadow,omitempty"`
+	ButtonText      string `json:"button_text,omitempty"`
 }
 
 type themePalette struct {
-	Background, BorderActive, BorderInactive             uint32
-	Face, Highlight, Shadow, Outline                     uint32
-	TitleActive, TitleInactive, TextActive, TextInactive uint32
+	Background, BorderActive, BorderInactive              uint32
+	Face, Highlight, Shadow, Outline                      uint32
+	TitleActive, TitleInactive, TextActive, TextInactive  uint32
+	ButtonFace, ButtonHighlight, ButtonShadow, ButtonText uint32
 }
 
 // Decoration styles (renderer + geometry family) a theme file can select.
@@ -68,7 +74,7 @@ const (
 )
 
 // defaultThemeName is used when appearance.theme is omitted.
-const defaultThemeName = styleWin31
+const defaultThemeName = styleFastTracker
 
 type frameExtents struct{ Left, Right, Top, Bottom int }
 type Theme struct {
@@ -251,12 +257,33 @@ func colorRoles(c *ConfigAppearanceColors) []struct {
 	}
 }
 
+func optionalButtonRoles(c *ConfigAppearanceColors) []struct {
+	name string
+	val  *string
+} {
+	return []struct {
+		name string
+		val  *string
+	}{
+		{"button_face", &c.ButtonFace},
+		{"button_highlight", &c.ButtonHighlight},
+		{"button_shadow", &c.ButtonShadow},
+		{"button_text", &c.ButtonText},
+	}
+}
+
 // mergeColors fills empty roles in top with values from base.
 func mergeColors(top, base ConfigAppearanceColors) ConfigAppearanceColors {
 	b := colorRoles(&base)
 	for i, r := range colorRoles(&top) {
 		if *r.val == "" {
 			*r.val = *b[i].val
+		}
+	}
+	ob := optionalButtonRoles(&base)
+	for i, r := range optionalButtonRoles(&top) {
+		if *r.val == "" {
+			*r.val = *ob[i].val
 		}
 	}
 	return top
@@ -357,6 +384,21 @@ func resolveThemeWith(cfg Config, load func(string) (themeFile, error)) (Theme, 
 			return Theme{}, fmt.Errorf("appearance.colors.%s: %w", r.name, err)
 		}
 		*dests[i] = v
+	}
+	p.ButtonFace = p.Face
+	p.ButtonHighlight = p.Highlight
+	p.ButtonShadow = p.Shadow
+	p.ButtonText = p.Outline
+	btnDests := []*uint32{&p.ButtonFace, &p.ButtonHighlight, &p.ButtonShadow, &p.ButtonText}
+	for i, r := range optionalButtonRoles(&colors) {
+		if *r.val == "" {
+			continue
+		}
+		v, err := parseHexColour(*r.val)
+		if err != nil {
+			return Theme{}, fmt.Errorf("appearance.colors.%s: %w", r.name, err)
+		}
+		*btnDests[i] = v
 	}
 	return t, nil
 }

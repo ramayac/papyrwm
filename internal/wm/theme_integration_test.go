@@ -293,8 +293,8 @@ func TestIntegration_ThemeMatrix(t *testing.T) {
 				if f.Minimized || f.Pressed != collapseAction {
 					t.Fatal("control fired on press or press not received")
 				}
-				if got := rgb(pixelAt(t, X, xproto.Drawable(f.FrameID), button.X, button.Y)); got != rgb(wm.Theme.Palette.Shadow) {
-					t.Fatalf("pressed bevel: %06x", got)
+				if got := rgb(pixelAt(t, X, xproto.Drawable(f.FrameID), button.X, button.Y)); got != rgb(wm.Theme.Palette.ButtonShadow) {
+					t.Fatalf("pressed bevel: %06x, want %06x", got, rgb(wm.Theme.Palette.ButtonShadow))
 				}
 			}
 			input(xproto.ButtonRelease, 1, 0, 0)

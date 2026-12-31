@@ -7,6 +7,11 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-12-31] feature | authentic two-surface FastTracker II UI pass and default theme switch
+
+- Made `fasttracker` the default theme (`defaultThemeName = styleFastTracker`), added optional `button_*` palette roles for FT2's two-surface contrast (`#497582` steel teal-blue `FRAMEWORK_TYPE1` panels vs `#9E9E9E` silver-grey 3D buttons/checkboxes vs `#000000`/`#FFFF82` sunken CRT wells), added `drawTextShadow` (`textOutShadow`), `00..0F` hex index gutters, clickable FT2 yellow-thumb scrollbars, and the sampler-deck UI Component Test Bench (`BPM`/`Spd.` steppers, 4-channel mini scopes, `00..03` sample bank, waveform scope with cyan loop pins, and 8-digit hex counters).
+- Updated `AGENTS.md`, `README.md`, `CHANGELOG.md`, [colors.md](../colors.md), [frame-decorations.md](../frame-decorations.md), [keyboard-mappings.md](../keyboard-mappings.md), [plugin-system.md](../plugin-system.md), and `wiki/screenshots/fasttracker*.png`.
+
 ## [2026-12-31] feature | add FastTracker II widget toolkit and UI Component Test Bench
 
 - Added theme-native FastTracker II (`ft2-clone`) UI widgets (`internal/wm/ui_widgets.go`: `13x12` 3D checkboxes, `11x11` 3D diamond radio buttons, chiseled section frameworks, sunken LCD readout wells, and press-and-release 3D pushbuttons), upgraded `Mod4-p` Plugins & Mods, `Mod4-t` Choose theme, and `Mod4-o` Window Overview, and added the opt-in `ui_test_window` (`Mod4-F10` / `papyrwm-ctl ui-test`) interactive test bench (`internal/wm/plugin_ui_bench.go`).

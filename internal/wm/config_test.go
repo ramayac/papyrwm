@@ -276,8 +276,8 @@ func TestConfigPartialOverride(t *testing.T) {
 	if cfg.BorderWidth != 3 {
 		t.Errorf("BorderWidth should keep default 3, got %d", cfg.BorderWidth)
 	}
-	if cfg.Appearance.Theme != "win31" {
-		t.Errorf("Appearance.Theme should keep default, got %s", cfg.Appearance.Theme)
+	if cfg.Appearance.Theme != defaultThemeName {
+		t.Errorf("Appearance.Theme should keep default %q, got %s", defaultThemeName, cfg.Appearance.Theme)
 	}
 }
 

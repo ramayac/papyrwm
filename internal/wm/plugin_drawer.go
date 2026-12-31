@@ -23,6 +23,8 @@ const (
 	drawerHitRow
 	drawerHitToggleBtn
 	drawerHitCloseBtn
+	drawerHitScrollUp
+	drawerHitScrollDown
 )
 
 type pluginDrawer struct {
@@ -86,8 +88,9 @@ func (d *pluginDrawer) selectedPluginID() string {
 }
 
 func (d *pluginDrawer) footerButtonRects() (toggleBtn, closeBtn frameRect) {
-	btnH := max(18, d.rowH+2)
-	by := 4 + (d.visRows+1)*d.rowH + max(4, (2*d.rowH-btnH)/2)
+	_, _, _, footer := d.listLayoutRects(d.visRows)
+	btnH := min(max(18, d.rowH+2), max(14, footer.H-8))
+	by := footer.Y + max(2, (footer.H-btnH)/2)
 	closeW, toggleW := 62, 74
 	closeBtn = frameRect{d.width - 8 - closeW, by, closeW, btnH}
 	toggleBtn = frameRect{closeBtn.X - 6 - toggleW, by, toggleW, btnH}
@@ -103,6 +106,13 @@ func (d *pluginDrawer) hitTest(x, y int) (drawerHitKind, int) {
 		if closeBtn.contains(x, y) {
 			return drawerHitCloseBtn, -1
 		}
+	}
+	_, _, sb, _ := d.listLayoutRects(d.visRows)
+	switch hitVScrollBar(sb, x, y) {
+	case scrollHitPrev:
+		return drawerHitScrollUp, -1
+	case scrollHitNext:
+		return drawerHitScrollDown, -1
 	}
 	if idx := d.listRowAt(x, y, d.visRows, d.first, len(d.rows)); idx >= 0 && !d.rows[idx].header {
 		return drawerHitRow, idx
@@ -214,6 +224,12 @@ func (wm *PapyrWM) openPluginDrawer() error {
 				wm.toggleSelectedDrawerPlugin()
 			case drawerHitCloseBtn:
 				wm.closePluginDrawer(true)
+			case drawerHitScrollUp:
+				d.move(-1, len(d.rows), d.isHeaderRow)
+				wm.drawPluginDrawer()
+			case drawerHitScrollDown:
+				d.move(1, len(d.rows), d.isHeaderRow)
+				wm.drawPluginDrawer()
 			}
 		},
 	)
@@ -333,7 +349,12 @@ func (wm *PapyrWM) drawPluginDrawer() {
 		}
 	}, "No plugins registered.")
 
-	y := 4 + (d.visRows+1)*d.rowH
+	_, _, sb, footer := d.listLayoutRects(d.visRows)
+	if sb.W > 4 && sb.H > 12 && (d.pressKind == drawerHitScrollUp || d.pressKind == drawerHitScrollDown) {
+		d.drawVScrollBar(wm, sb, d.first, d.visRows, len(d.rows),
+			d.pressKind == drawerHitScrollUp && d.pressInside,
+			d.pressKind == drawerHitScrollDown && d.pressInside)
+	}
 	activeCount := 0
 	for _, r := range d.rows {
 		if !r.header && r.enabled {
@@ -347,13 +368,13 @@ func (wm *PapyrWM) drawPluginDrawer() {
 		d.drawPushButton(wm, toggleBtn, "Toggle", d.pressKind == drawerHitToggleBtn && d.pressInside, false)
 		d.drawPushButton(wm, closeBtn, "Exit", d.pressKind == drawerHitCloseBtn && d.pressInside, false)
 	}
-	lineRect1 := frameRect{6, y + 1, max(0, textRight-6), d.rowH}
-	lineRect2 := frameRect{6, y + d.rowH, max(0, textRight-6), d.rowH}
+	lineRect1 := frameRect{6, footer.Y + 2, max(0, textRight-6), d.rowH}
+	lineRect2 := frameRect{6, footer.Y + 1 + d.rowH, max(0, textRight-6), d.rowH}
 	status := fmt.Sprintf("%s  (%d ON)  Up/Down: select  Space: toggle", d.countLabel(), activeCount)
-	d.drawTextAt(wm, status, lineRect1, 8, pal.Outline, pal.Face)
-	d.drawTextAt(wm, "Click checkbox or button   Enter/Esc: close", lineRect2, 8, pal.Outline, pal.Face)
+	d.drawPanelTextAt(wm, status, lineRect1, 8)
+	d.drawPanelTextAt(wm, "Click checkbox or button   Enter/Esc: close", lineRect2, 8)
 	if d.err != "" {
-		d.drawLineText(wm, "Error: "+d.err, 4, y+2*d.rowH, pal.Outline, pal.Face)
+		d.drawLineText(wm, "Error: "+d.err, 4, footer.Y+2*d.rowH, pal.Outline, pal.Face)
 	}
 }
 

@@ -41,6 +41,8 @@ const (
 	overviewHitRow
 	overviewHitJumpBtn
 	overviewHitCloseBtn
+	overviewHitScrollUp
+	overviewHitScrollDown
 )
 
 // buildOverviewRows constructs the pure cross-workspace window jump list filtered
@@ -159,8 +161,9 @@ func (o *windowOverviewPopup) selectedRow() (overviewRow, bool) {
 }
 
 func (o *windowOverviewPopup) footerButtonRects() (jumpBtn, closeBtn frameRect) {
-	btnH := max(18, o.rowH+2)
-	by := 4 + (o.visRows+1)*o.rowH + max(4, (2*o.rowH-btnH)/2)
+	_, _, _, footer := o.listLayoutRects(o.visRows)
+	btnH := min(max(18, o.rowH+2), max(14, footer.H-8))
+	by := footer.Y + max(2, (footer.H-btnH)/2)
 	closeW, jumpW := 62, 68
 	closeBtn = frameRect{o.width - 8 - closeW, by, closeW, btnH}
 	jumpBtn = frameRect{closeBtn.X - 6 - jumpW, by, jumpW, btnH}
@@ -176,6 +179,13 @@ func (o *windowOverviewPopup) hitTest(x, y int) (overviewHitKind, int) {
 		if closeBtn.contains(x, y) {
 			return overviewHitCloseBtn, -1
 		}
+	}
+	_, _, sb, _ := o.listLayoutRects(o.visRows)
+	switch hitVScrollBar(sb, x, y) {
+	case scrollHitPrev:
+		return overviewHitScrollUp, -1
+	case scrollHitNext:
+		return overviewHitScrollDown, -1
 	}
 	if idx := o.listRowAt(x, y, o.visRows, o.first, len(o.rows)); idx >= 0 && !o.rows[idx].header {
 		return overviewHitRow, idx
@@ -436,6 +446,12 @@ func (p *windowOverviewPlugin) openPopup(wm *PapyrWM) error {
 				p.activateSelection(wm)
 			case overviewHitCloseBtn:
 				p.closePopup(wm, true)
+			case overviewHitScrollUp:
+				o.move(-1, len(o.rows), o.isHeaderRow)
+				p.drawPopup(wm)
+			case overviewHitScrollDown:
+				o.move(1, len(o.rows), o.isHeaderRow)
+				p.drawPopup(wm)
 			}
 		},
 	)
@@ -607,7 +623,6 @@ func (p *windowOverviewPlugin) drawPopup(wm *PapyrWM) {
 	if o == nil || o.window == 0 || o.gc == 0 || wm.xDead.Load() {
 		return
 	}
-	pal := wm.decorationTheme().Palette
 	header := "Window Overview"
 	if o.filter != "" {
 		header = "Window Overview  Filter: " + o.filter
@@ -631,7 +646,12 @@ func (p *windowOverviewPlugin) drawPopup(wm *PapyrWM) {
 		}
 	}, emptyMsg)
 
-	y := 4 + (o.visRows+1)*o.rowH
+	_, _, sb, footer := o.listLayoutRects(o.visRows)
+	if sb.W > 4 && sb.H > 12 && (o.pressKind == overviewHitScrollUp || o.pressKind == overviewHitScrollDown) {
+		o.drawVScrollBar(wm, sb, o.first, o.visRows, len(o.rows),
+			o.pressKind == overviewHitScrollUp && o.pressInside,
+			o.pressKind == overviewHitScrollDown && o.pressInside)
+	}
 	jumpBtn, closeBtn := o.footerButtonRects()
 	textRight := o.width - 8
 	if o.width >= 300 {
@@ -639,10 +659,10 @@ func (p *windowOverviewPlugin) drawPopup(wm *PapyrWM) {
 		o.drawPushButton(wm, jumpBtn, "Jump", o.pressKind == overviewHitJumpBtn && o.pressInside, false)
 		o.drawPushButton(wm, closeBtn, "Exit", o.pressKind == overviewHitCloseBtn && o.pressInside, false)
 	}
-	r1 := frameRect{6, y + 1, max(0, textRight-6), o.rowH}
-	r2 := frameRect{6, y + o.rowH, max(0, textRight-6), o.rowH}
-	o.drawTextAt(wm, o.countLabel()+"  Type: filter   Up/Down or Click: select", r1, 8, pal.Outline, pal.Face)
-	o.drawTextAt(wm, "Enter: jump   Ctrl+U: clear   Esc: close", r2, 8, pal.Outline, pal.Face)
+	r1 := frameRect{6, footer.Y + 2, max(0, textRight-6), o.rowH}
+	r2 := frameRect{6, footer.Y + 1 + o.rowH, max(0, textRight-6), o.rowH}
+	o.drawPanelTextAt(wm, o.countLabel()+"  Type: filter   Up/Down or Click: select", r1, 8)
+	o.drawPanelTextAt(wm, "Enter: jump   Ctrl+U: clear   Esc: close", r2, 8)
 }
 
 func (p *windowOverviewPlugin) closePopup(wm *PapyrWM, restoreFocus bool) {

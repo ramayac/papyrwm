@@ -94,6 +94,8 @@ Pressing `Mod4-p` (or running `papyrwm-ctl plugins-popup`) opens the interactive
 |---|---|
 | ![Plugins & Mods drawer](screenshots/fasttracker-plugins-drawer.png) | ![Window Overview](screenshots/fasttracker-window-overview.png) |
 
+![FT2 UI Component Test Bench (`Mod4-F10`) on FastTracker II theme](screenshots/fasttracker-ui-test-bench.png)
+
 ![Ribbon Minimap HUD on FastTracker II theme](screenshots/fasttracker-minimap.png)
 
 ## Configuration Example

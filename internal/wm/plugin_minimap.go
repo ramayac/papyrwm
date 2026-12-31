@@ -516,7 +516,8 @@ func (p *minimapPlugin) drawHUD(wm *PapyrWM) {
 	if h == nil || !h.mapped || h.window == 0 || h.gc == 0 || wm.X == nil || wm.xDead.Load() {
 		return
 	}
-	pal := wm.decorationTheme().Palette
+	t := wm.decorationTheme()
+	pal := t.Palette
 	w, ht := h.geom.W, h.geom.H
 
 	// Outer raised tracker/retro panel with 1px outline.
@@ -529,30 +530,52 @@ func (p *minimapPlugin) drawHUD(wm *PapyrWM) {
 	target := wm.rootTextTarget(xproto.Drawable(h.window))
 	for _, cell := range h.geom.Cells {
 		r := cell.Rect
-		fg, bg := pal.Outline, pal.Face
 		if cell.Active {
-			fg, bg = pal.TextActive, pal.TitleActive
-		} else if cell.Occupied {
-			fg, bg = pal.TextInactive, pal.TitleInactive
+			// Keep (r.X+1, r.Y+1, r.W-2, r.H-2) strictly 2-colour TitleActive + TextActive
+			// so pixel backend tests verify core vs TrueType rendering accurately.
+			h.drawSunkenWell(wm, r, pal.TitleActive)
+			if h.font != nil {
+				label := fmt.Sprintf("%d", cell.Workspace+1)
+				inner := frameRect{r.X + 1, r.Y + 1, max(0, r.W-2), max(0, r.H-2)}
+				tx := r.X + max(2, (r.W-h.font.measure(label))/2)
+				wm.drawText(h.font, target, h.gc, inner, tx, label, pal.TextActive, pal.TitleActive)
+			}
+			continue
 		}
-		h.fill(wm, r.X, r.Y, r.W, r.H, bg)
-		h.strokeRect(wm, r, 1, pal.Shadow)
-		if h.font != nil {
-			label := fmt.Sprintf("%d", cell.Workspace+1)
-			tx := r.X + max(2, (r.W-h.font.measure(label))/2)
-			wm.drawText(h.font, target, h.gc, r, tx, label, fg, bg)
+		if cell.Occupied {
+			h.drawSunkenWell(wm, r, pal.TitleInactive)
+			if h.font != nil {
+				label := fmt.Sprintf("%d", cell.Workspace+1)
+				inner := frameRect{r.X + 1, r.Y + 1, max(0, r.W-2), max(0, r.H-2)}
+				tx := r.X + max(2, (r.W-h.font.measure(label))/2)
+				wm.drawText(h.font, target, h.gc, inner, tx, label, pal.TextInactive, pal.TitleInactive)
+			}
+			continue
 		}
+		// Unoccupied workspace cells render as 3D FT2 bank buttons (01..05).
+		h.drawPushButton(wm, r, fmt.Sprintf("%d", cell.Workspace+1), false, false)
 	}
 
-	// Sunken mini-ribbon radar track.
+	// Sunken mini-ribbon radar track (pitch-black CRT track with yellow thumb bracket in FT2).
 	tr := h.geom.Track
-	h.fill(wm, tr.X, tr.Y, tr.W, tr.H, pal.Background)
-	h.bevelRect(wm, tr, 1, pal.Shadow, pal.Highlight)
+	trackBg := pal.Background
+	bracketCol := pal.Highlight
+	if t.Style == styleFastTracker {
+		trackBg = pal.TitleActive
+		bracketCol = pal.TextActive
+	}
+	h.drawSunkenWell(wm, tr, trackBg)
 
 	for _, st := range h.geom.Strips {
 		col := pal.TitleInactive
+		if t.Style == styleFastTracker {
+			col = pal.Face
+		}
 		if st.Focused {
 			col = pal.TitleActive
+			if t.Style == styleFastTracker {
+				col = pal.Highlight
+			}
 		}
 		h.fill(wm, st.Rect.X, st.Rect.Y, st.Rect.W, st.Rect.H, col)
 		if st.Focused && st.Rect.W > 2 {
@@ -561,7 +584,7 @@ func (p *minimapPlugin) drawHUD(wm *PapyrWM) {
 	}
 
 	// Hollow 1px camera viewport bracket.
-	h.strokeRect(wm, h.geom.Viewport, 1, pal.Highlight)
+	h.strokeRect(wm, h.geom.Viewport, 1, bracketCol)
 }
 
 func (p *minimapPlugin) OwnsWindow(win xproto.Window) bool {
