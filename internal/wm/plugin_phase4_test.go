@@ -85,8 +85,8 @@ func TestDebugSessionDefaultOffAndSnapshotContents(t *testing.T) {
 	t.Setenv("PAPYRWM_CONFIG_PATH", filepath.Join(home, ".config", "papyrwm", "config.json"))
 
 	wm := newWM(nil, DefaultConfig(), 1280, 720)
-	if len(wm.plugins.Infos()) != 8 {
-		t.Fatalf("expected 8 registered default plugins, got %d", len(wm.plugins.Infos()))
+	if len(wm.plugins.Infos()) != 9 {
+		t.Fatalf("expected 9 registered default plugins, got %d", len(wm.plugins.Infos()))
 	}
 	if wm.plugins.IsEnabled(pluginIDDebugSession) {
 		t.Fatal("debug_session must default to disabled")
@@ -111,7 +111,7 @@ func TestDebugSessionDefaultOffAndSnapshotContents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("captureAndWriteDebugSnapshot: %v", err)
 	}
-	if snap.Screen.W != 1280 || snap.Screen.H != 720 || len(snap.Plugins) != 8 || len(snap.Workspaces) != 5 {
+	if snap.Screen.W != 1280 || snap.Screen.H != 720 || len(snap.Plugins) != 9 || len(snap.Workspaces) != 5 {
 		t.Fatalf("unexpected snapshot header: %+v", snap)
 	}
 	if len(snap.Workspaces[0].Windows) != 1 || snap.Workspaces[0].Windows[0].Title != "Tracker Main" {

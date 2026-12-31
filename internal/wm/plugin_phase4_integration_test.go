@@ -195,9 +195,9 @@ func TestIntegration_EndToEndPluginCLISpawnSnapshotAndDrawer(t *testing.T) {
 		return resp
 	}
 
-	// 1. list-plugins reports all 8 registered plugins; zero-padded workspace args emit valid JSON.
+	// 1. list-plugins reports all 9 registered plugins; zero-padded workspace args emit valid JSON.
 	listResp := ctl("list-plugins")
-	if !listResp.OK || !strings.Contains(string(listResp.Data), `"total":8`) {
+	if !listResp.OK || !strings.Contains(string(listResp.Data), `"total":9`) {
 		t.Fatalf("list-plugins unexpected: %+v %s", listResp, listResp.Data)
 	}
 	if r := ctl("workspace", "02"); !r.OK {

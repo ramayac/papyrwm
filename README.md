@@ -77,6 +77,7 @@ make build
 | `Super + M` | Toggle or flash the workspace & 1D ribbon minimap HUD |
 | `Print` / `Super + Print` | Capture PNG screenshot (`plugins.screenshots.mode` [default `root`] / focused `window`) |
 | `Super + F9` | Spawn coloured test window (`spawn_test_windows` plugin, opt-in) |
+| `Super + F10` | Open interactive FT2 UI Component Test Bench (`ui_test_window` plugin, opt-in) |
 | `Super + F12` | Save live WM diagnostic JSON snapshot (`debug_session` plugin, opt-in) |
 | `Super + H` | Focus previous window (left) |
 | `Super + L` | Focus next window (right) |
@@ -130,6 +131,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
     "screenshot_window": "Mod4-Print",
     "debug_snapshot": "Mod4-F12",
     "spawn_test_window": "Mod4-F9",
+    "ui_test_window": "Mod4-F10",
     "focus_left": "Mod4-h",
     "focus_right": "Mod4-l",
     "cycle_width": "Mod4-w",
@@ -182,12 +184,12 @@ adaptations, not exact emulations of those systems.
 
 #### Live theme picker
 
-Press **Super+T** to open a small keyboard-only selector above normal and
+Press **Super+T** to open the live theme selector above normal and
 fullscreen windows. Built-in and user themes are listed alphabetically, with
-user overrides appearing once. **Up/Down** changes the theme immediately and
-saves `appearance.theme` to the current config file. **Enter** or **Escape**
-closes the picker; **Escape does not undo changes**. The `*` marks the running
-theme, including when the highlighted entry fails to load.
+user overrides appearing once. **Up/Down** (or clicking a row) changes the theme immediately and
+saves `appearance.theme` to the current config file. **Enter**, **Escape**, or the **Exit** button
+closes the picker; **Escape does not undo changes**. The active theme's 3D diamond radio indicator stays lit,
+including when the highlighted entry fails to load.
 
 The picker preserves explicit colour, button, title-height and font overrides. Those
 can mask a theme's look or be incompatible with its style (for example a
@@ -409,6 +411,7 @@ papyrwm-ctl minimap                # Toggle or flash the Super+M ribbon minimap
 papyrwm-ctl screenshot [mode]      # Save PNG screenshot (root, window, panorama)
 papyrwm-ctl debug-snapshot         # Dump live WM diagnostic JSON (when debug_session enabled)
 papyrwm-ctl spawn-test-window [c]  # Spawn coloured test client (when spawn_test_windows enabled)
+papyrwm-ctl ui-test                # Open FT2 UI Component Test Bench (when ui_test_window enabled)
 papyrwm-ctl save-session           # Save session state to session.json
 papyrwm-ctl clear-session          # Close all windows and clear session
 papyrwm-ctl quit                   # Quit PapyrWM cleanly

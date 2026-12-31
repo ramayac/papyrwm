@@ -27,6 +27,7 @@ usage() {
     echo "  screenshot [mode]      Capture PNG (mode: root [default], window, panorama)"
     echo "  debug-snapshot         Dump live WM diagnostic JSON snapshot (requires debug_session)"
     echo "  spawn-test-window [c]  Spawn a coloured test window (requires spawn_test_windows)"
+    echo "  ui-test                Open the FT2 UI Component Test Bench (requires ui_test_window)"
     echo "  quit                   Quit PapyrWM (saves session first)"
     exit 1
 }
@@ -51,7 +52,7 @@ case "$CMD" in
     -h|--help|help)
         usage
         ;;
-    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused|list-plugins|plugins-popup|theme-picker|overview|minimap|debug-snapshot)
+    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused|list-plugins|plugins-popup|theme-picker|overview|minimap|debug-snapshot|ui-test)
         ;;
     screenshot|spawn-test-window)
         if [ $# -gt 0 ] && [ -n "${1:-}" ]; then

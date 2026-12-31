@@ -101,7 +101,7 @@ func TestWindowOverviewPureModelAndFiltering(t *testing.T) {
 	if len(rows) != 7 || len(sel) != 4 || initPos != 1 {
 		t.Fatalf("unexpected overview rows=%d sel=%d initPos=%d", len(rows), len(sel), initPos)
 	}
-	if !strings.Contains(rows[0].label, "(active)") || !strings.HasPrefix(rows[2].label, "* ") || !strings.Contains(rows[4].label, "[floating]") || !strings.Contains(rows[6].label, "[collapsed]") {
+	if !strings.Contains(rows[0].label, "(active)") || !rows[2].active || !strings.Contains(rows[4].label, "[floating]") || !strings.Contains(rows[6].label, "[collapsed]") {
 		t.Fatalf("unexpected row labels: %+v", rows)
 	}
 

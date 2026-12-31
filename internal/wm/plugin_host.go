@@ -175,6 +175,7 @@ func defaultPlugins() []Plugin {
 		newScreenshotsPlugin(),
 		newDebugSessionPlugin(),
 		newSpawnTestWindowsPlugin(),
+		newUITestWindowPlugin(),
 	}
 }
 
