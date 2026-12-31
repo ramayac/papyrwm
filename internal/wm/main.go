@@ -42,14 +42,15 @@ var (
 // PapyrWM is the core window manager state. Cohesive subsystems are grouped
 // into embedded value structs to clarify ownership and lock boundaries.
 type PapyrWM struct {
-	X            *xgbutil.XUtil
-	Theme        Theme
-	titleFont    *titleFont
-	picker       *themePicker
-	drawer       *pluginDrawer
-	plugins      *PluginHost
-	pressedFrame *Frame
-	Cfg          Config
+	X                  *xgbutil.XUtil
+	Theme              Theme
+	titleFont          *titleFont
+	picker             *themePicker
+	drawer             *pluginDrawer
+	plugins            *PluginHost
+	pressedFrame       *Frame
+	bindingsRegistered bool
+	Cfg                Config
 
 	// Active workspace (promoted fields: Windows, FocusIdx, FullscreenWin, ...)
 	// and full workspace list.
@@ -881,10 +882,8 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 
 // newWM constructs a PapyrWM instance with default values and standard OS executor.
 func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
-	wsCount := cfg.Workspaces
-	if wsCount < minWorkspaceCount || wsCount > maxWorkspaceCount {
-		wsCount = defaultWorkspaceCount
-	}
+	var zeroWM *PapyrWM
+	wsCount := zeroWM.effectiveWorkspaceCount(cfg)
 	workspaces := make([]*Workspace, wsCount)
 	for i := range workspaces {
 		workspaces[i] = newWorkspace()
