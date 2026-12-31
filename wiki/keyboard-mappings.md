@@ -34,7 +34,14 @@ section.
 |---|---|---|
 | `terminal` | `Mod4-Return` | Launch terminal (tries `terminals` list in order) |
 | `runner` | `Mod4-d` | Open application runner (`dmenu_run` → `rofi` → `wofi`) |
-| `theme_picker` | `Mod4-t` | Open live theme picker above normal/fullscreen windows |
+| `plugins` | `Mod4-p` | Open interactive Plugins & Mods drawer (Space toggles + saves; Enter/Esc closes) |
+| `theme_picker` | `Mod4-t` | Open live theme picker (`theme_picker` plugin) |
+| `window_overview` | `Mod4-o` | Open searchable cross-workspace window jump list (`window_overview` plugin) |
+| `minimap` | `Mod4-m` | Toggle or flash the workspace & 1D ribbon minimap HUD (`minimap` plugin) |
+| `screenshot` | `Print` | Save full-screen PNG screenshot (`screenshots` plugin) |
+| `screenshot_window` | `Mod4-Print` | Save focused-window PNG screenshot (`screenshots` plugin) |
+| `debug_snapshot` | `Mod4-F12` | Save live diagnostic JSON snapshot (`debug_session` plugin, opt-in) |
+| `spawn_test_window` | `Mod4-F9` | Spawn a coloured test window (`spawn_test_windows` plugin, opt-in) |
 | `focus_left` | `Mod4-h` | Focus previous window (scroll ribbon left) |
 | `focus_right` | `Mod4-l` | Focus next window (scroll ribbon right) |
 | `cycle_width` | `Mod4-w` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
@@ -191,5 +198,6 @@ Common combinations:
 
 ## See also
 
+- [`plugin-system.md`](plugin-system.md) — `Mod4-p` Plugins drawer and per-plugin shortcuts
 - [`cyclic-width.md`](cyclic-width.md) — cycle width keybinding details
 - [`frame-decorations.md`](frame-decorations.md) — frame button design

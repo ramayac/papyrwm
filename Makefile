@@ -91,6 +91,7 @@ fuzz-smoke:
 	@echo "==> Running CI fuzz smoke tests (5s each)..."
 	go test -fuzz=FuzzWorkspaceStateMachine -fuzztime=5s ./internal/wm
 	go test -fuzz=FuzzImageTiles -fuzztime=5s ./internal/wm
+	go test -fuzz=FuzzMinimapGeometry -fuzztime=5s ./internal/wm
 
 ci-local:
 	@echo "==> Running full local CI parity suite..."

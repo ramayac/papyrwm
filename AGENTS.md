@@ -21,10 +21,11 @@ All design notes, audits, and plans live in `wiki/`. **Keep the wiki up to date*
 - **Text & TrueType (`internal/wm/text.go`):**
   - All text goes through `drawText`. Core `fixed` font is the default; TrueType is **opt-in** (never enabled by default in built-in themes).
   - Fonts never change geometry; caption fit is `ascent + descent + 4 ≤ height`.
-  - Open/close fonts only via `openTextFont`/`closeTextFont`. Caption and theme-picker fonts are separate instances. Prepare replacements in `prepareConfig`, commit in `commitConfig`, and release via `preparedConfig.release` on failure.
+  - Open/close fonts only via `openTextFont`/`closeTextFont`. Caption, drawer, and plugin overlay fonts are separate instances managed via `prepareConfig`/`commitConfig` (and `PluginOverlayHook`).
   - Startup with a broken enabled font falls back to core `fixed` (then `papyr`); live reload/picker failures keep the old state.
   - `Frame.Title` keeps original Unicode; substitution (`?` for core, `U+FFFD` for TrueType) happens when drawing. TrueType uploads only the text band (never over decoration bevels).
-- **IPC (`internal/wm/ipc.go`):** Read-only commands read `wm.ipcSnap.Load()` lock-free; mutating commands store `ipcCall{cmd, reply}` in `wm.ipcPending` and send only `reqID` in `PAPYRWM_IPC_COMMAND`. Update `papyrwm-ctl` alongside new commands.
+- **Plugins & Overlays (`internal/wm/plugin_host.go`, `overlay.go`):** Optional features implement `Plugin` and narrow opt-in hooks (`PluginBindingProvider`, `PluginIPCProvider`, `PluginPlacementHook`, `PluginLifecycleHook`, `PluginOverlayHook`, `PluginClientMessageHook`). Modal popups and passive HUDs share `overlaySurface`. See [wiki/plugin-system.md](wiki/plugin-system.md).
+- **IPC (`internal/wm/ipc.go`):** Read-only commands read `wm.ipcSnap.Load()` lock-free; mutating commands store `ipcCall` in `wm.ipcPending` and send only `reqID` in `PAPYRWM_IPC_COMMAND`. Update `papyrwm-ctl` alongside new commands.
 - **Process spawning (`internal/wm/wm_spawn.go`):** `buildSpawnEnv()` strips `DISPLAY`/`WAYLAND_*`/`XDG_SESSION_TYPE` while preserving `DBUS_SESSION_BUS_ADDRESS`.
 
 ## Guardrails & Harness

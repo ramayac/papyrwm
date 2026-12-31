@@ -17,8 +17,10 @@ WM with retro (Windows 3.11 / Window Maker) frames.
 | Path | Role |
 |---|---|
 | `cmd/papyrwm/main.go` | Entry point: X connection, flags, event loop startup |
-| `cmd/papyr-mock/` | Coloured test client used by integration tests and Docker demos |
+| `cmd/papyr-mock/`, `internal/mockclient/` | Shared coloured X11 test client used by integration tests, Docker demos, and `papyrwm --internal-test-window` |
 | `internal/wm/main.go` | Core `PapyrWM` state, event-loop dispatch, window management |
+| `internal/wm/plugin_host.go`, `plugin_drawer.go`, `overlay.go` | `PluginHost` lifecycle/hook registry, `Mod4-p` Plugins & Mods drawer, and shared modal/HUD X11 overlay surface |
+| `internal/wm/plugin_*.go`, `capture.go` | Built-in plugins (`workspaces`, `window_overview`, `window_rules`, `theme_picker`, `minimap`, `screenshots`, `debug_session`, `spawn_test_windows`) and shared pure-Go PNG capture |
 | `internal/wm/workspace.go`, `workspace_ops.go` | Pure X11-free `Workspace` ribbon core, placement math, multi-workspace ops |
 | `internal/wm/layout.go` | Camera math, `ApplyPlacements` diffing, `Relayout()`, EWMH hints |
 | `internal/wm/floating.go` | Pure 3-pass floating/transient classifier, dialog centering, workspace-following dialogs |

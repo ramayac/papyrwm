@@ -21,6 +21,7 @@ superseded_by: ""
 
 ## Architecture & Behaviour
 
+- [plugin-system.md](plugin-system.md) | Catacumba-inspired `PluginHost`, `Mod4-p` Plugins drawer, and 8 built-in plugins.
 - [functional_core_plan.md](functional_core_plan.md) | Functional Core / Imperative Shell architecture, multi-workspaces, and automated testing.
 - [workspace_indicator_plan.md](workspace_indicator_plan.md) | Planned minimalist, theme-aware X11 workspace indicator overlay.
 - [per_workspace_session_plan.md](per_workspace_session_plan.md) | Backwards-compatible v2 per-workspace session save and restore (implemented).
