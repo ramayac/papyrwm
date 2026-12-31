@@ -64,6 +64,7 @@ const (
 	stylePapyr       = "papyr"
 	styleWin31       = "win31"
 	styleWindowMaker = "windowmaker"
+	styleFastTracker = "fasttracker"
 )
 
 // defaultThemeName is used when appearance.theme is omitted.
@@ -96,7 +97,7 @@ var buttonActionNames = map[string]frameAction{
 }
 
 func defaultButtons(style string) *ConfigButtons {
-	if style == styleWindowMaker {
+	if style == styleWindowMaker || style == styleFastTracker {
 		return &ConfigButtons{TitleLeft: []string{"collapse", "left"}, TitleRight: []string{"right", "close"}}
 	}
 	return &ConfigButtons{TitleLeft: []string{"collapse"}, TitleRight: []string{"close"}, BottomLeft: []string{"left"}, BottomRight: []string{"right"}}
@@ -178,7 +179,7 @@ func decodeThemeFile(data []byte) (themeFile, error) {
 func builtinThemeFile(name string) (themeFile, error) {
 	data, err := builtinthemes.Files.ReadFile(name + ".json")
 	if err != nil {
-		return themeFile{}, fmt.Errorf("unsupported appearance.theme %q (built-in: dark-plus, motif, papyr, win31, windowmaker; custom themes go in %s/<name>.json)", name, userThemeDir())
+		return themeFile{}, fmt.Errorf("unsupported appearance.theme %q (built-in: dark-plus, fasttracker, motif, papyr, win31, windowmaker; custom themes go in %s/<name>.json)", name, userThemeDir())
 	}
 	tf, err := decodeThemeFile(data)
 	if err != nil {
@@ -215,7 +216,7 @@ func loadThemeFile(name string) (themeFile, error) {
 	}
 	base, err := builtinThemeFile(baseName)
 	if err != nil {
-		return themeFile{}, fmt.Errorf("appearance.theme %q: %s: style must be papyr, win31 or windowmaker", name, path)
+		return themeFile{}, fmt.Errorf("appearance.theme %q: %s: style must be papyr, win31, windowmaker or fasttracker", name, path)
 	}
 	if tf.Style == "" {
 		tf.Style = base.Style
@@ -306,9 +307,9 @@ func resolveThemeWith(cfg Config, load func(string) (themeFile, error)) (Theme, 
 		if height != nil && *height != 0 {
 			return Theme{}, fmt.Errorf("appearance.titlebar_height must be 0 for papyr")
 		}
-	case styleWin31, styleWindowMaker:
+	case styleWin31, styleWindowMaker, styleFastTracker:
 		t.CaptionHeight = 22
-		if tf.Style == styleWindowMaker {
+		if tf.Style == styleWindowMaker || tf.Style == styleFastTracker {
 			t.CaptionHeight = 20
 		}
 		if height != nil {
@@ -319,19 +320,25 @@ func resolveThemeWith(cfg Config, load func(string) (themeFile, error)) (Theme, 
 		}
 		c := t.CaptionHeight
 		// The bottom bar only grows to caption height when it holds controls.
-		if tf.Style == styleWindowMaker {
+		switch tf.Style {
+		case styleWindowMaker:
 			t.Extents = frameExtents{1, 1, c + 2, wmResizebarHeight}
 			if t.Buttons.hasBottom() {
 				t.Extents.Bottom = c + 2
 			}
-		} else {
+		case styleFastTracker:
+			t.Extents = frameExtents{4, 4, c + 6, 6}
+			if t.Buttons.hasBottom() {
+				t.Extents.Bottom = c + 6
+			}
+		default:
 			t.Extents = frameExtents{4, 4, c + 4, 4}
 			if t.Buttons.hasBottom() {
 				t.Extents.Bottom = c + 4
 			}
 		}
 	default:
-		return Theme{}, fmt.Errorf("appearance.theme %q: unsupported style %q (supported: papyr, win31, windowmaker)", name, tf.Style)
+		return Theme{}, fmt.Errorf("appearance.theme %q: unsupported style %q (supported: papyr, win31, windowmaker, fasttracker)", name, tf.Style)
 	}
 	// Precedence: appearance.colors > legacy top-level colors > theme file.
 	legacy := ConfigAppearanceColors{Background: cfg.Colors.Background, BorderActive: cfg.Colors.BorderActive, BorderInactive: cfg.Colors.BorderInactive}
@@ -403,6 +410,9 @@ func (t Theme) minWidth() int {
 	case styleWindowMaker:
 		// The widest button row, its spacing and the side outlines; no title space.
 		return max(t.Extents.Left+t.Extents.Right+1, 4+t.Buttons.widestRow()*(t.CaptionHeight-2))
+	case styleFastTracker:
+		// The widest button row, its spacing and the side panels; no title space.
+		return max(t.Extents.Left+t.Extents.Right+1, t.Extents.Left+t.Extents.Right+4+t.Buttons.widestRow()*(t.CaptionHeight-2))
 	}
 	return max(t.Extents.Left+t.Extents.Right+1, t.Buttons.widestRow()*t.CaptionHeight+t.Extents.Left+t.Extents.Right)
 }
@@ -426,6 +436,14 @@ func (t Theme) layout(w, h int, minimized bool) decorationLayout {
 		step, xl, xr, top, bottom = size+2, 3, w-3-size, 3, h-c+1
 		l.Caption = frameRect{1, 1, max(0, w-2), c}
 		l.Title = frameRect{3 + nl*step, 1, max(0, w-6-(nl+nr)*step), c}
+	case styleFastTracker:
+		// [min][<]  [LCD title readout]  [>][x] in a chiseled tracker panel.
+		size = c - 4
+		step, xl, xr, top, bottom = size+2, e.Left+2, w-e.Right-2-size, 5, h-c-1
+		capLeft := e.Left + 3 + nl*step
+		capRight := w - e.Right - 3 - nr*step
+		l.Caption = frameRect{capLeft, 4, max(0, capRight-capLeft), c - 2}
+		l.Title = frameRect{capLeft + 4, 4, max(0, capRight-capLeft-8), c - 2}
 	default:
 		size = c - 4
 		step, xl, xr, top, bottom = c, e.Left+2, w-e.Right-c+2, 5, h-c-1

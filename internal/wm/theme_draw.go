@@ -101,6 +101,29 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 		)
 		fillRects(t.Palette.Highlight, frameRect{1, 1, f.W - 2, 1}, frameRect{1, 1, 1, f.H - 2})
 		fillRects(t.Palette.Shadow, frameRect{1, f.H - 2, f.W - 2, 1}, frameRect{f.W - 2, 1, 1, f.H - 2})
+		if t.Style == styleFastTracker {
+			// Sunken 1px inner bevel framing the client cutout and header seam.
+			cw, ch := f.W-e.Left-e.Right+2, f.H-e.Top-e.Bottom+2
+			fillRects(t.Palette.Shadow, frameRect{e.Left - 1, e.Top - 1, cw, 1}, frameRect{e.Left - 1, e.Top - 1, 1, ch})
+			fillRects(t.Palette.Highlight, frameRect{e.Left - 1, f.H - e.Bottom, cw, 1}, frameRect{f.W - e.Right, e.Top - 1, 1, ch})
+			fillRects(t.Palette.Outline, frameRect{2, e.Top - 2, f.W - 4, 1})
+			if capRect := l.Caption; capRect.W > 0 && capRect.H > 0 {
+				fillRects(t.Palette.Shadow,
+					frameRect{capRect.X - 1, capRect.Y - 1, capRect.W + 2, 1},
+					frameRect{capRect.X - 1, capRect.Y - 1, 1, capRect.H + 2},
+				)
+				fillRects(t.Palette.Highlight,
+					frameRect{capRect.X - 1, capRect.Y + capRect.H, capRect.W + 2, 1},
+					frameRect{capRect.X + capRect.W, capRect.Y - 1, 1, capRect.H + 2},
+				)
+			}
+			if !t.Buttons.hasBottom() && f.W > 120 {
+				x1, x2 := 32, f.W-34
+				gy, gh := f.H-e.Bottom+1, e.Bottom-3
+				fillRects(t.Palette.Shadow, frameRect{x1, gy, 1, gh}, frameRect{x2, gy, 1, gh})
+				fillRects(t.Palette.Highlight, frameRect{x1 + 1, gy, 1, gh}, frameRect{x2 + 1, gy, 1, gh})
+			}
+		}
 		fillRects(caption, l.Caption)
 	}
 	for _, b := range l.Buttons {
@@ -114,23 +137,46 @@ func (wm *PapyrWM) redrawRetroFrame(f *Frame, active bool) {
 		var seg []xproto.Segment
 		switch b.Action {
 		case collapseAction:
-			if t.Style == styleWindowMaker {
+			switch t.Style {
+			case styleWindowMaker:
 				// Miniaturize: a small hollow window.
 				fillRects(t.Palette.Outline, frameRect{x + 1, y + 1, 6, 6})
 				fillRects(t.Palette.Face, frameRect{x + 2, y + 3, 4, 3})
-				break
+			case styleFastTracker:
+				// Tracker slot / underscore collapse glyph.
+				fillRects(t.Palette.Outline, frameRect{x + 1, y + 1, 6, 6})
+				fillRects(t.Palette.Face, frameRect{x + 2, y + 2, 4, 3})
+			default:
+				fillRects(t.Palette.Outline,
+					frameRect{x, y + 2, 7, 1},
+					frameRect{x + 1, y + 3, 5, 1},
+					frameRect{x + 2, y + 4, 3, 1},
+					frameRect{x + 3, y + 5, 1, 1},
+				)
 			}
-			fillRects(t.Palette.Outline,
-				frameRect{x, y + 2, 7, 1},
-				frameRect{x + 1, y + 3, 5, 1},
-				frameRect{x + 2, y + 4, 3, 1},
-				frameRect{x + 3, y + 5, 1, 1},
-			)
 		case closeAction:
 			seg = []xproto.Segment{{X1: int16(x + 1), Y1: int16(y + 1), X2: int16(x + 6), Y2: int16(y + 6)}, {X1: int16(x + 6), Y1: int16(y + 1), X2: int16(x + 1), Y2: int16(y + 6)}}
 		case leftAction:
+			if t.Style == styleFastTracker {
+				fillRects(t.Palette.Outline,
+					frameRect{x + 5, y + 1, 1, 7},
+					frameRect{x + 4, y + 2, 1, 5},
+					frameRect{x + 3, y + 3, 1, 3},
+					frameRect{x + 2, y + 4, 1, 1},
+				)
+				break
+			}
 			seg = []xproto.Segment{{X1: int16(x + 6), Y1: int16(y + 1), X2: int16(x + 2), Y2: int16(y + 4)}, {X1: int16(x + 2), Y1: int16(y + 4), X2: int16(x + 6), Y2: int16(y + 7)}}
 		case rightAction:
+			if t.Style == styleFastTracker {
+				fillRects(t.Palette.Outline,
+					frameRect{x + 2, y + 1, 1, 7},
+					frameRect{x + 3, y + 2, 1, 5},
+					frameRect{x + 4, y + 3, 1, 3},
+					frameRect{x + 5, y + 4, 1, 1},
+				)
+				break
+			}
 			seg = []xproto.Segment{{X1: int16(x + 2), Y1: int16(y + 1), X2: int16(x + 6), Y2: int16(y + 4)}, {X1: int16(x + 6), Y1: int16(y + 4), X2: int16(x + 2), Y2: int16(y + 7)}}
 		}
 		if len(seg) > 0 {

@@ -74,7 +74,7 @@ make docker-test           # Run tests + golangci-lint in Docker test image
 ## Single Source of Truth (No Duplication)
 
 Reuse existing helpers instead of duplicating:
-- **Style names:** `stylePapyr`, `styleWin31`, `styleWindowMaker`, `defaultThemeName` in `theme.go` (never raw strings).
+- **Style names:** `stylePapyr`, `styleWin31`, `styleWindowMaker`, `styleFastTracker`, `defaultThemeName` in `theme.go` (never raw strings).
 - **Config paths & writes:** `userConfigDir()` (no mkdir), `configDir()` (mkdir), `PAPYRWM_CONFIG_PATH` override, `writeFileAtomic()` (`theme_selection.go`).
 - **Bindings & root messages:** Tables in `registerBindings()` (`config_reload.go`); single `ClientMessageFun` dispatcher in `connectRootEvents()` (`main.go`).
 - **Window teardown:** `unmanage(win)` (`main.go`).
