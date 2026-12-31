@@ -144,6 +144,7 @@ type wmAtoms struct {
 	netWMDesktopAtom                xproto.Atom
 	animTickAtom                    xproto.Atom
 	ipcCommandAtom                  xproto.Atom
+	minimapHideAtom                 xproto.Atom
 }
 
 type wmIPCState struct {
@@ -336,6 +337,10 @@ func (wm *PapyrWM) connectRootEvents() {
 			wm.handleIPCCommand(e)
 		case wm.netWMStateAtom:
 			wm.handleNetWMState(e)
+		default:
+			if wm.plugins != nil {
+				wm.plugins.handleClientMessage(wm, e)
+			}
 		}
 	}).Connect(X, root.Id)
 
@@ -600,7 +605,11 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		}
 		if decision, ok := wm.plugins.ResolvePlacement(wm, winID, clsName, instName); ok {
 			if decision.Float {
-				wm.manageDialog(winID, 0, winW, winH, attrs, focus)
+				floatWS := wm.ActiveWS
+				if decision.HasWorkspace && decision.Workspace >= 0 && decision.Workspace < len(wm.Workspaces) {
+					floatWS = decision.Workspace
+				}
+				wm.manageDialogOnWorkspace(winID, 0, floatWS, winW, winH, attrs, focus && floatWS == wm.ActiveWS)
 				return
 			}
 			if decision.HasWorkspace && decision.Workspace >= 0 && decision.Workspace < len(wm.Workspaces) {
@@ -969,6 +978,7 @@ func (wm *PapyrWM) internAtoms() {
 		{"_NET_WM_DESKTOP", &wm.netWMDesktopAtom},
 		{"PAPYRWM_ANIM_TICK", &wm.animTickAtom},
 		{"PAPYRWM_IPC_COMMAND", &wm.ipcCommandAtom},
+		{"PAPYRWM_MINIMAP_HIDE", &wm.minimapHideAtom},
 	}
 	cookies := make([]xproto.InternAtomCookie, len(defs))
 	for i, d := range defs {

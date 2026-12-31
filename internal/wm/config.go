@@ -65,6 +65,7 @@ type Config struct {
 	Terminals           []string                `json:"terminals"`
 	Runners             []string                `json:"runners"`
 	Plugins             map[string]PluginConfig `json:"plugins,omitempty"`
+	Rules               []WindowRule            `json:"rules,omitempty"`
 }
 
 var (
@@ -260,6 +261,9 @@ func validateConfigWithHost(cfg Config, host *PluginHost) error {
 	}
 	if cfg.AnimationDurationMs < 0 || cfg.AnimationDurationMs > 5000 {
 		return fmt.Errorf("animation_duration_ms=%d out of range [0, 5000]", cfg.AnimationDurationMs)
+	}
+	if err := validateWindowRules(cfg.Rules, cfg.Workspaces); err != nil {
+		return err
 	}
 	if host != nil {
 		if err := host.ValidateConfigs(cfg.Plugins); err != nil {
