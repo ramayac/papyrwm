@@ -63,7 +63,11 @@ func (wm *PapyrWM) openFixedFont() (*titleFont, error) {
 }
 
 func (wm *PapyrWM) releaseDecorationResources() {
+	wm.closePluginDrawer(false)
 	wm.closeThemePicker(false)
+	if wm.plugins != nil {
+		wm.plugins.releaseAll(wm)
+	}
 	wm.clearDialogTracking()
 	wm.cancelFramePress()
 	wm.closeTextFont(wm.titleFont)

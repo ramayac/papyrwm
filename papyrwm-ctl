@@ -16,6 +16,11 @@ usage() {
     echo "  clear-session          Close all windows and clear session"
     echo "  list-windows           List all windows with widths and focus"
     echo "  get-focused            Show info about the focused window"
+    echo "  list-plugins           List registered plugins and enabled status"
+    echo "  enable-plugin <id>     Enable plugin <id> and save to config.json"
+    echo "  disable-plugin <id>    Disable plugin <id> and save to config.json"
+    echo "  toggle-plugin <id>     Toggle plugin <id> and save to config.json"
+    echo "  plugins-popup          Open the interactive Plugins popup (Mod4-p)"
     echo "  quit                   Quit PapyrWM (saves session first)"
     exit 1
 }
@@ -25,12 +30,29 @@ usage() {
 CMD="$1"
 shift
 ARG=""
+TARGET=""
+
+validate_ident() {
+    case "$1" in
+        ''|*[!A-Za-z0-9_.-]*)
+            return 1
+            ;;
+    esac
+    return 0
+}
 
 case "$CMD" in
     -h|--help|help)
         usage
         ;;
-    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused)
+    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused|list-plugins|plugins-popup)
+        ;;
+    enable-plugin|disable-plugin|toggle-plugin)
+        TARGET="${1:-}"
+        if ! validate_ident "$TARGET"; then
+            echo "Error: $CMD requires a valid plugin ID (e.g. minimap)"
+            exit 1
+        fi
         ;;
     workspace|move-to-workspace)
         ARG="${1:-}"
@@ -64,8 +86,12 @@ elif [ ! -S "$SOCK" ] && [ -S "${HOME}/.config/papyrwm/ipc.sock" ]; then
     SOCK="${HOME}/.config/papyrwm/ipc.sock"
 fi
 
-if [ -n "$ARG" ]; then
+if [ -n "$ARG" ] && [ -n "$TARGET" ]; then
+    PAYLOAD=$(printf '{"command":"%s","arg":%s,"target":"%s"}\n' "$CMD" "$ARG" "$TARGET")
+elif [ -n "$ARG" ]; then
     PAYLOAD=$(printf '{"command":"%s","arg":%s}\n' "$CMD" "$ARG")
+elif [ -n "$TARGET" ]; then
+    PAYLOAD=$(printf '{"command":"%s","target":"%s"}\n' "$CMD" "$TARGET")
 else
     PAYLOAD=$(printf '{"command":"%s"}\n' "$CMD")
 fi

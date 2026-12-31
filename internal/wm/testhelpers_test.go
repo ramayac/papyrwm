@@ -57,6 +57,18 @@ func assertCleanWMState(t *testing.T, wm *PapyrWM) {
 	if wm.picker != nil {
 		t.Errorf("leaked theme picker: %+v", wm.picker)
 	}
+	if wm.drawer != nil {
+		t.Errorf("leaked plugin drawer: %+v", wm.drawer)
+	}
+	if wm.plugins != nil {
+		for _, e := range wm.plugins.entries {
+			if ca, ok := e.plugin.(PluginCleanAsserter); ok {
+				if err := ca.CleanErr(); err != nil {
+					t.Errorf("leaked plugin %s resource: %v", e.plugin.ID(), err)
+				}
+			}
+		}
+	}
 	if wm.pressedFrame != nil {
 		t.Errorf("leaked pressedFrame: %+v", wm.pressedFrame)
 	}

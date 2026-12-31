@@ -13,6 +13,14 @@ const (
 	maxWorkspaceCount     = 10
 )
 
+func (wm *PapyrWM) effectiveWorkspaceCount(cfg Config) int {
+	n := cfg.Workspaces
+	if n < minWorkspaceCount || n > maxWorkspaceCount {
+		n = defaultWorkspaceCount
+	}
+	return n
+}
+
 // activeWS returns the active Workspace, lazily initializing a default one
 // for hand-built test structs that bypass newWM.
 func (wm *PapyrWM) activeWS() *Workspace {
@@ -120,6 +128,9 @@ func (wm *PapyrWM) SwitchWorkspace(targetIdx int) bool {
 	wm.setCurrentDesktopHint()
 	wm.Relayout()
 	wm.showWorkspaceDialogs(targetIdx)
+	if wm.plugins != nil {
+		wm.plugins.emitWorkspaceChange(wm, oldWSIdx, targetIdx)
+	}
 	return true
 }
 
