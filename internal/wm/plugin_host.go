@@ -162,6 +162,9 @@ func defaultPlugins() []Plugin {
 		newWindowRulesPlugin(),
 		newThemePickerPlugin(),
 		newMinimapPlugin(),
+		newScreenshotsPlugin(),
+		newDebugSessionPlugin(),
+		newSpawnTestWindowsPlugin(),
 	}
 }
 

@@ -26,6 +26,7 @@ import (
 	"github.com/jezek/xgbutil/xwindow"
 
 	"papyrwm/anim"
+	"papyrwm/internal/mockclient"
 )
 
 // Version information injected at build time via -ldflags.
@@ -174,6 +175,9 @@ func Run(version, commit, buildTime string) {
 }
 
 func run(args []string, version, commit, buildTime string) error {
+	if len(args) > 0 && args[0] == internalTestWindowFlag {
+		return mockclient.Run(args[1:])
+	}
 	Version = version
 	Commit = commit
 	BuildTime = buildTime

@@ -24,6 +24,9 @@ usage() {
     echo "  theme-picker           Open the interactive Theme Picker (Mod4-t)"
     echo "  overview               Open the searchable Window Overview (Mod4-o)"
     echo "  minimap                Toggle or flash the Ribbon Minimap HUD (Mod4-m)"
+    echo "  screenshot [mode]      Capture PNG (mode: root [default], window, panorama)"
+    echo "  debug-snapshot         Dump live WM diagnostic JSON snapshot (requires debug_session)"
+    echo "  spawn-test-window [c]  Spawn a coloured test window (requires spawn_test_windows)"
     echo "  quit                   Quit PapyrWM (saves session first)"
     exit 1
 }
@@ -48,7 +51,16 @@ case "$CMD" in
     -h|--help|help)
         usage
         ;;
-    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused|list-plugins|plugins-popup|theme-picker|overview|minimap)
+    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused|list-plugins|plugins-popup|theme-picker|overview|minimap|debug-snapshot)
+        ;;
+    screenshot|spawn-test-window)
+        if [ $# -gt 0 ] && [ -n "${1:-}" ]; then
+            TARGET="$1"
+            if ! validate_ident "$TARGET"; then
+                echo "Error: $CMD optional argument must contain only letters, digits, '_', '.', or '-'"
+                exit 1
+            fi
+        fi
         ;;
     enable-plugin|disable-plugin|toggle-plugin)
         TARGET="${1:-}"
@@ -106,12 +118,35 @@ if command -v socat >/dev/null 2>&1; then
         echo "Is PapyrWM running?"
         exit 1
     }
-else
+elif command -v nc >/dev/null 2>&1; then
     REPLY=$(printf "%s\n" "$PAYLOAD" | (nc -N -U "$SOCK" 2>/dev/null || nc -U "$SOCK" 2>/dev/null)) || {
         echo "Error: Cannot connect to PapyrWM IPC socket at $SOCK"
         echo "Is PapyrWM running?"
         exit 1
     }
+elif command -v python3 >/dev/null 2>&1; then
+    REPLY=$(python3 -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(5.0)
+s.connect(sys.argv[1])
+s.sendall((sys.argv[2] + "\n").encode("utf-8"))
+buf = b""
+while not buf.endswith(b"\n"):
+    chunk = s.recv(65536)
+    if not chunk:
+        break
+    buf += chunk
+s.close()
+sys.stdout.write(buf.decode("utf-8").rstrip("\r\n"))
+' "$SOCK" "$PAYLOAD" 2>/dev/null) || {
+        echo "Error: Cannot connect to PapyrWM IPC socket at $SOCK"
+        echo "Is PapyrWM running?"
+        exit 1
+    }
+else
+    echo "Error: papyrwm-ctl requires socat, nc, or python3 to connect to $SOCK"
+    exit 1
 fi
 
 printf "%s\n" "$REPLY"
