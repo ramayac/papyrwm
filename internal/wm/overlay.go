@@ -413,67 +413,94 @@ func (s *overlaySurface) drawGroupedRows(
 	rowAt func(int) groupedDisplayRow,
 	emptyMsg string,
 ) {
+	// Sunken left hex index gutter (00, 01, 02...), chiseled center row deck,
+	// and right FT2 vertical scrollbar ([▲] + glowing thumb + [▼]).
 	pal := wm.decorationTheme().Palette
-	listTop := 4 + s.rowH
-	listH := max(1, cur.visRows) * s.rowH
-	// Sunken left/right/bottom border framing the scrollable list well without
-	// overlapping the header band at y = 4..4+rowH-1.
-	if s.width > 12 && listTop+listH+1 < s.height {
-		s.fill(wm, 5, listTop, 1, listH, pal.Shadow)
-		s.fill(wm, s.width-6, listTop, 1, listH, pal.Highlight)
-		s.fill(wm, 5, listTop+listH, s.width-10, 1, pal.Highlight)
+	gutter, rowsBox, scrollBar, footer := s.listLayoutRects(cur.visRows)
+	if footer.W > 2 && footer.H > 2 {
+		s.drawFramework(wm, footer)
+	}
+	if gutter.W > 2 && gutter.H > 2 {
+		s.drawSunkenWell(wm, gutter, pal.TitleActive)
+	}
+	if rowsBox.W > 2 && rowsBox.H > 2 {
+		s.drawFramework(wm, rowsBox)
+	}
+	if scrollBar.W > 4 && scrollBar.H > 12 {
+		s.drawVScrollBar(wm, scrollBar, cur.first, cur.visRows, totalRows, false, false)
 	}
 	if totalRows == 0 {
-		s.fill(wm, 6, listTop, max(0, s.width-12), listH, pal.Face)
-		s.drawLineText(wm, emptyMsg, 6, listTop, pal.Outline, pal.Face)
+		r := frameRect{rowsBox.X + 2, rowsBox.Y + 1, max(0, rowsBox.W-4), max(0, s.rowH-2)}
+		s.drawPanelTextAt(wm, emptyMsg, r, rowsBox.X+8)
 		return
 	}
 	selRowIdx := -1
 	if idx, ok := cur.selectedRowIdx(); ok {
 		selRowIdx = idx
 	}
+	itemOrd := make([]int, totalRows)
+	seq := 0
+	for i := 0; i < totalRows; i++ {
+		if rowAt(i).header {
+			itemOrd[i] = -1
+		} else {
+			itemOrd[i] = seq
+			seq++
+		}
+	}
+
+	rowX := rowsBox.X + 1
+	rowW := max(0, rowsBox.W-2)
 	for vis := 0; vis < cur.visRows; vis++ {
-		y := listTop + vis*s.rowH
-		rowW := max(0, s.width-12)
+		y := rowsBox.Y + vis*s.rowH
 		if cur.first+vis >= totalRows {
-			s.fill(wm, 6, y, rowW, s.rowH, pal.Face)
+			s.fill(wm, rowX, y, rowW, min(s.rowH, rowsBox.Y+rowsBox.H-y-1), pal.Face)
 			continue
 		}
 		idx := cur.first + vis
 		row := rowAt(idx)
+		if gutter.W > 4 {
+			gr := frameRect{gutter.X + 1, y, gutter.W - 2, s.rowH}
+			if !row.header && itemOrd[idx] >= 0 {
+				hexStr := fmt.Sprintf("%02X", itemOrd[idx]&0xff)
+				gx := gr.X + max(2, (gr.W-s.font.measure(hexStr))/2)
+				s.drawTextAt(wm, hexStr, gr, gx, pal.TextActive, pal.TitleActive)
+			}
+		}
 		if row.header {
-			// Chiseled FT2 section divider strip.
-			s.fill(wm, 6, y, rowW, s.rowH, pal.TitleInactive)
-			s.fill(wm, 6, y, rowW, 1, pal.Highlight)
-			s.fill(wm, 6, y+s.rowH-1, rowW, 1, pal.Shadow)
-			r := frameRect{6, y + 1, rowW, max(0, s.rowH-2)}
-			s.drawTextAt(wm, row.label, r, 14, pal.TextInactive, pal.TitleInactive)
+			// Edge-to-edge chiseled FT2 FRAMEWORK_TYPE1 section divider bar.
+			s.drawFramework(wm, frameRect{rowX, y, rowW, s.rowH})
+			r := frameRect{rowX + 2, y + 1, max(0, rowW-4), max(0, s.rowH-2)}
+			s.drawPanelTextAt(wm, "-- "+row.label+" --", r, rowX+8)
 			continue
 		}
-		fg, bg := pal.Outline, pal.Face
-		if idx == selRowIdx {
-			fg, bg = pal.TextActive, pal.TitleActive
-		}
-		s.fill(wm, 6, y, rowW, s.rowH, bg)
-		if idx == selRowIdx && rowW > 4 && s.rowH > 4 {
-			s.bevelRect(wm, frameRect{6, y, rowW, s.rowH}, 1, pal.Shadow, pal.Highlight)
+		selected := idx == selRowIdx
+		bg := pal.Face
+		if selected {
+			bg = pal.TitleActive
+			s.drawSunkenWell(wm, frameRect{rowX, y, rowW, s.rowH}, bg)
 		} else {
-			s.fill(wm, 6, y+s.rowH-1, rowW, 1, pal.Shadow)
+			s.fill(wm, rowX, y, rowW, s.rowH, bg)
+			s.fill(wm, rowX, y+s.rowH-1, rowW, 1, pal.Shadow)
 		}
 
-		textX := 16
+		textX := rowX + 8
 		switch row.control {
 		case rowControlCheckbox:
 			cy := y + max(0, (s.rowH-uiCheckboxH)/2)
-			s.drawCheckbox(wm, 12, cy, row.checked, row.pressed)
-			textX = 12 + uiCheckboxW + 8
+			s.drawCheckbox(wm, rowX+6, cy, row.checked, row.pressed)
+			textX = rowX + 6 + uiCheckboxW + 7
 		case rowControlRadio:
 			ry := y + max(0, (s.rowH-uiRadioH)/2)
-			s.drawRadioButton(wm, 13, ry, row.checked, row.pressed)
-			textX = 13 + uiRadioW + 9
+			s.drawRadioButton(wm, rowX+7, ry, row.checked, row.pressed)
+			textX = rowX + 7 + uiRadioW + 8
 		}
-		r := frameRect{textX, y + 1, max(0, 6+rowW-textX-4), max(0, s.rowH-2)}
-		s.drawTextAt(wm, row.label, r, textX, fg, bg)
+		r := frameRect{textX, y + 1, max(0, rowX+rowW-textX-4), max(0, s.rowH-2)}
+		if selected {
+			s.drawTextAt(wm, row.label, r, textX, pal.TextActive, bg)
+		} else {
+			s.drawPanelTextAt(wm, row.label, r, textX)
+		}
 	}
 }
 

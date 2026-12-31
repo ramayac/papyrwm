@@ -295,8 +295,8 @@ func TestIntegration_ThemePicker(t *testing.T) {
 	originalRatio := wm.windowRatioIdx(0)
 	pickerOpenShortcut(t, wm)
 	p := wm.activeThemePicker()
-	if p.names[p.selected] != "win31" {
-		t.Fatal("did not select current theme")
+	if p.names[p.selected] != defaultThemeName {
+		t.Fatalf("did not select current theme: got %q, want %q", p.names[p.selected], defaultThemeName)
 	}
 	if _, err := os.Stat(configPath()); !os.IsNotExist(err) {
 		t.Fatalf("opening picker wrote config: %v", err)
@@ -310,7 +310,7 @@ func TestIntegration_ThemePicker(t *testing.T) {
 	}
 	pickerAssertTop(t, wm)
 	// Exercise all styles repeatedly, including releasing the decoration font for papyr.
-	for _, key := range []string{"Down", "Up", "Up", "Down", "Down", "Up"} {
+	for _, key := range []string{"Down", "Down", "Down", "Down", "Up", "Up"} {
 		pickerTap(t, wm, key)
 		cfg, err := reloadConfig()
 		if err != nil || cfg.Appearance.Theme != wm.Theme.Name || p.err != "" {
@@ -464,7 +464,9 @@ func TestIntegration_ThemePickerErrors(t *testing.T) {
 	if err := wm.openThemePicker(); err != nil {
 		t.Fatal(err)
 	}
-	pickerTap(t, wm, "Down") // windowmaker
+	for wm.activeThemePicker().names[wm.activeThemePicker().selected] != styleWindowMaker {
+		pickerTap(t, wm, "Down")
+	}
 	before, err := os.ReadFile(configPath())
 	if err != nil {
 		t.Fatal(err)

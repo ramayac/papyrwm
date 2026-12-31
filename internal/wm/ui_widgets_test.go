@@ -19,9 +19,9 @@ func TestFT2WidgetTemplatesAndUITestLayout(t *testing.T) {
 		}
 	}
 
-	l := computeUITestLayout(560, 356, 21)
+	l := computeUITestLayout(600, 388, 21)
 	for i, r := range l.controls {
-		if r.W <= 0 || r.H <= 0 || r.X < 0 || r.Y < 0 || r.X+r.W > 560 || r.Y+r.H > 356 {
+		if r.W <= 0 || r.H <= 0 || r.X < 0 || r.Y < 0 || r.X+r.W > 600 || r.Y+r.H > 388 {
 			t.Fatalf("control %d out of popup bounds: %+v", i, r)
 		}
 		for j := i + 1; j < len(l.controls); j++ {
@@ -32,6 +32,14 @@ func TestFT2WidgetTemplatesAndUITestLayout(t *testing.T) {
 				t.Fatalf("control %d (%+v) overlaps control %d (%+v)", i, r, j, o)
 			}
 		}
+	}
+
+	sb := frameRect{500, 30, uiScrollW, 140}
+	if hitVScrollBar(sb, 509, 34) != scrollHitPrev || hitVScrollBar(sb, 509, 166) != scrollHitNext || hitVScrollBar(sb, 509, 95) != scrollHitTrack {
+		t.Fatalf("unexpected hitVScrollBar regions for %+v", sb)
+	}
+	if sampleAmplitude(0, 0.25, true) == sampleAmplitude(0, 0.25, false) && sampleAmplitude(1, 0.15, true) == sampleAmplitude(1, 0.15, false) {
+		t.Fatal("expected 8-bit quantization to quantize waveform amplitudes")
 	}
 
 	u := newDefaultUITestPopup()

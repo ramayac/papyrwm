@@ -16,6 +16,8 @@ const (
 	pickerHitNone pickerHitKind = iota
 	pickerHitRow
 	pickerHitCloseBtn
+	pickerHitScrollUp
+	pickerHitScrollDown
 )
 
 type themePicker struct {
@@ -56,8 +58,9 @@ func (wm *PapyrWM) openThemePicker() error {
 }
 
 func (p *themePicker) closeButtonRect() frameRect {
-	btnH := max(18, p.rowH+2)
-	by := 4 + (p.rows+1)*p.rowH + max(4, (2*p.rowH-btnH)/2)
+	_, _, _, footer := p.listLayoutRects(p.rows)
+	btnH := min(max(18, p.rowH+2), max(14, footer.H-8))
+	by := footer.Y + max(2, (footer.H-btnH)/2)
 	btnW := 64
 	return frameRect{p.width - 8 - btnW, by, btnW, btnH}
 }
@@ -65,6 +68,13 @@ func (p *themePicker) closeButtonRect() frameRect {
 func (p *themePicker) hitTest(x, y int) (pickerHitKind, int) {
 	if p.width >= 260 && p.closeButtonRect().contains(x, y) {
 		return pickerHitCloseBtn, -1
+	}
+	_, _, sb, _ := p.listLayoutRects(p.rows)
+	switch hitVScrollBar(sb, x, y) {
+	case scrollHitPrev:
+		return pickerHitScrollUp, -1
+	case scrollHitNext:
+		return pickerHitScrollDown, -1
 	}
 	if idx := p.listRowAt(x, y, p.rows, p.first, len(p.names)); idx >= 0 {
 		return pickerHitRow, idx
@@ -153,6 +163,10 @@ func (tp *themePickerPlugin) openPopup(wm *PapyrWM) error {
 				tp.selectIndex(wm, actIdx)
 			case pickerHitCloseBtn:
 				tp.closePopup(wm, true)
+			case pickerHitScrollUp:
+				tp.moveSelection(wm, -1)
+			case pickerHitScrollDown:
+				tp.moveSelection(wm, 1)
 			}
 		},
 	)
@@ -254,29 +268,39 @@ func (tp *themePickerPlugin) drawPopup(wm *PapyrWM, forceFull bool) {
 	}
 	t := wm.decorationTheme()
 	pal := t.Palette
-	rowW := max(0, p.width-12)
+	gutter, rowsBox, sb, footer := p.listLayoutRects(p.rows)
+	rowX := rowsBox.X + 1
+	rowW := max(0, rowsBox.W-2)
 	drawRow := func(i int) {
 		if i < p.first || i >= p.first+p.rows || i < 0 || i >= len(p.names) {
 			return
 		}
 		row := i - p.first
-		fg, bg := pal.Outline, pal.Face
-		if i == p.selected {
-			fg, bg = pal.TextActive, pal.TitleActive
+		selected := i == p.selected
+		y := rowsBox.Y + row*p.rowH
+		if gutter.W > 4 {
+			gr := frameRect{gutter.X + 1, y, gutter.W - 2, p.rowH}
+			p.fill(wm, gr.X, gr.Y, gr.W, gr.H, pal.TitleActive)
+			hexStr := fmt.Sprintf("%02X", i&0xff)
+			gx := gr.X + max(2, (gr.W-p.font.measure(hexStr))/2)
+			p.drawTextAt(wm, hexStr, gr, gx, pal.TextActive, pal.TitleActive)
 		}
-		y := 4 + (row+1)*p.rowH
-		p.fill(wm, 6, y, rowW, p.rowH, bg)
-		if i == p.selected && rowW > 4 && p.rowH > 4 {
-			p.bevelRect(wm, frameRect{6, y, rowW, p.rowH}, 1, pal.Shadow, pal.Highlight)
+		if selected {
+			p.drawSunkenWell(wm, frameRect{rowX, y, rowW, p.rowH}, pal.TitleActive)
 		} else {
-			p.fill(wm, 6, y+p.rowH-1, rowW, 1, pal.Shadow)
+			p.fill(wm, rowX, y, rowW, p.rowH, pal.Face)
+			p.fill(wm, rowX, y+p.rowH-1, rowW, 1, pal.Shadow)
 		}
 		ry := y + max(0, (p.rowH-uiRadioH)/2)
 		isPressed := p.pressKind == pickerHitRow && p.pressInside && p.pressRowIdx == i
-		p.drawRadioButton(wm, 13, ry, p.names[i] == t.Name, isPressed)
-		textX := 13 + uiRadioW + 9
-		r := frameRect{textX, y + 1, max(0, 6+rowW-textX-4), max(0, p.rowH-2)}
-		p.drawTextAt(wm, p.names[i], r, textX, fg, bg)
+		p.drawRadioButton(wm, rowX+7, ry, p.names[i] == t.Name, isPressed)
+		textX := rowX + 7 + uiRadioW + 8
+		r := frameRect{textX, y + 1, max(0, rowX+rowW-textX-4), max(0, p.rowH-2)}
+		if selected {
+			p.drawTextAt(wm, p.names[i], r, textX, pal.TextActive, pal.TitleActive)
+		} else {
+			p.drawPanelTextAt(wm, p.names[i], r, textX)
+		}
 	}
 
 	canPartial := !forceFull && p.drawnOnce &&
@@ -288,49 +312,55 @@ func (tp *themePickerPlugin) drawPopup(wm *PapyrWM, forceFull bool) {
 		if p.lastDrawnSelected != p.selected {
 			drawRow(p.lastDrawnSelected)
 			drawRow(p.selected)
-			y := 4 + (p.rows+1)*p.rowH
 			closeBtn := p.closeButtonRect()
-			textW := p.width - 8
+			textRight := p.width - 8
 			if p.width >= 260 {
-				textW = closeBtn.X - 10
+				textRight = closeBtn.X - 6
 			}
-			p.fill(wm, 4, y+1, max(0, textW), p.rowH, pal.Face)
-			r := frameRect{6, y + 1, max(0, textW-2), p.rowH}
-			p.drawTextAt(wm, fmt.Sprintf("%d/%d  Up/Down or Click: apply + save", p.selected+1, len(p.names)), r, 8, pal.Outline, pal.Face)
+			p.fill(wm, 4, footer.Y+2, max(0, textRight-4), p.rowH, pal.Face)
+			r := frameRect{6, footer.Y + 2, max(0, textRight-6), p.rowH}
+			p.drawPanelTextAt(wm, fmt.Sprintf("%d/%d  Up/Down or Click: apply + save", p.selected+1, len(p.names)), r, 8)
 			p.lastDrawnSelected = p.selected
 		}
 		return
 	}
 
 	p.drawBevelPanel(wm, "Choose theme")
-	listTop := 4 + p.rowH
-	listH := max(1, p.rows) * p.rowH
-	if p.width > 12 && listTop+listH+1 < p.height {
-		p.fill(wm, 5, listTop, 1, listH, pal.Shadow)
-		p.fill(wm, p.width-6, listTop, 1, listH, pal.Highlight)
-		p.fill(wm, 5, listTop+listH, p.width-10, 1, pal.Highlight)
+	if footer.W > 2 && footer.H > 2 {
+		p.drawFramework(wm, footer)
+	}
+	if gutter.W > 2 && gutter.H > 2 {
+		p.drawSunkenWell(wm, gutter, pal.TitleActive)
+	}
+	if rowsBox.W > 2 && rowsBox.H > 2 {
+		p.drawFramework(wm, rowsBox)
+	}
+	if sb.W > 4 && sb.H > 12 {
+		p.drawVScrollBar(wm, sb, p.first, p.rows, len(p.names),
+			p.pressKind == pickerHitScrollUp && p.pressInside,
+			p.pressKind == pickerHitScrollDown && p.pressInside)
 	}
 	for row := 0; row < p.rows; row++ {
 		if p.first+row < len(p.names) {
 			drawRow(p.first + row)
 		} else {
-			p.fill(wm, 6, listTop+row*p.rowH, rowW, p.rowH, pal.Face)
+			y := rowsBox.Y + row*p.rowH
+			p.fill(wm, rowX, y, rowW, min(p.rowH, rowsBox.Y+rowsBox.H-y-1), pal.Face)
 		}
 	}
-	y := 4 + (p.rows+1)*p.rowH
 	closeBtn := p.closeButtonRect()
 	textRight := p.width - 8
 	if p.width >= 260 {
 		textRight = closeBtn.X - 6
 		p.drawPushButton(wm, closeBtn, "Exit", p.pressKind == pickerHitCloseBtn && p.pressInside, false)
 	}
-	r1 := frameRect{6, y + 1, max(0, textRight-6), p.rowH}
-	r2 := frameRect{6, y + p.rowH, max(0, textRight-6), p.rowH}
-	p.drawTextAt(wm, fmt.Sprintf("%d/%d  Up/Down or Click: apply + save", p.selected+1, len(p.names)), r1, 8, pal.Outline, pal.Face)
-	p.drawTextAt(wm, "Enter/Esc: close   Diamond LED = active", r2, 8, pal.Outline, pal.Face)
+	r1 := frameRect{6, footer.Y + 2, max(0, textRight-6), p.rowH}
+	r2 := frameRect{6, footer.Y + 1 + p.rowH, max(0, textRight-6), p.rowH}
+	p.drawPanelTextAt(wm, fmt.Sprintf("%d/%d  Up/Down or Click: apply + save", p.selected+1, len(p.names)), r1, 8)
+	p.drawPanelTextAt(wm, "Enter/Esc: close   Diamond LED = active", r2, 8)
 	if p.err != "" {
-		p.drawLineText(wm, "Error: "+p.err, 4, y+2*p.rowH, pal.Outline, pal.Face)
-		p.drawLineText(wm, "Previous theme kept. See WM log for details.", 4, y+3*p.rowH, pal.Outline, pal.Face)
+		p.drawLineText(wm, "Error: "+p.err, 4, footer.Y+2*p.rowH, pal.Outline, pal.Face)
+		p.drawLineText(wm, "Previous theme kept. See WM log for details.", 4, footer.Y+3*p.rowH, pal.Outline, pal.Face)
 	}
 	p.drawnOnce = true
 	p.lastDrawnFirst = p.first

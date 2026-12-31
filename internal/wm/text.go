@@ -277,6 +277,36 @@ func renderLabel(face font.Face, s string, w, h, dx int, fg, bg uint32) *image.R
 	return dst
 }
 
+// renderLabelShadow rasterizes s with an FT2 (+1, +1) drop shadow over bg.
+func renderLabelShadow(face font.Face, s string, w, h, dx int, fg, shadowCol, bg uint32) *image.RGBA {
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(dst, dst.Bounds(), image.NewUniform(rgbaColor(bg)), image.Point{}, draw.Src)
+	m := face.Metrics()
+	ascent, descent := m.Ascent.Ceil(), m.Descent.Ceil()
+	baseY := (h-ascent-descent)/2 + ascent
+	ds := font.Drawer{Dst: dst, Src: image.NewUniform(rgbaColor(shadowCol)), Face: face,
+		Dot: fixed.P(dx+1, baseY+1)}
+	ds.DrawString(s)
+	df := font.Drawer{Dst: dst, Src: image.NewUniform(rgbaColor(fg)), Face: face,
+		Dot: fixed.P(dx, baseY)}
+	df.DrawString(s)
+	return dst
+}
+
+func polyTextItems(s string) []byte {
+	if s == "" {
+		return nil
+	}
+	out := make([]byte, 0, len(s)+2*(1+len(s)/254))
+	for rem := s; len(rem) > 0; {
+		n := min(254, len(rem))
+		out = append(out, byte(n), 0)
+		out = append(out, rem[:n]...)
+		rem = rem[n:]
+	}
+	return out
+}
+
 // pixelFormat describes how a ZPixmap PutImage must encode pixels for a drawable.
 type pixelFormat struct {
 	Depth, BitsPerPixel, ScanlinePad int
@@ -529,5 +559,32 @@ func (wm *PapyrWM) drawText(f *titleFont, t textTarget, gc xproto.Gcontext, r fr
 	img := renderLabel(f.face, s, band.W, band.H, x-band.X, fg, bg)
 	if err := wm.putImage(t, gc, img, band.X, band.Y); err != nil {
 		log.Printf("Draw text on 0x%x: %v", t.Drawable, err)
+	}
+}
+
+// drawTextShadow draws an already fitted s at x with an FT2 (+1, +1) drop
+// shadow (textOutShadow in ft2_gui.c) over bg, supporting both core PolyText8
+// and TrueType PutImage backends.
+func (wm *PapyrWM) drawTextShadow(f *titleFont, t textTarget, gc xproto.Gcontext, r frameRect, x int, s string, fg, shadowCol, bg uint32) {
+	if f == nil || s == "" || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	if f.face == nil {
+		items := polyTextItems(s)
+		xproto.SetClipRectangles(wm.X.Conn(), xproto.ClipOrderingUnsorted, gc, 0, 0,
+			[]xproto.Rectangle{{X: int16(r.X), Y: int16(r.Y), Width: uint16(r.W), Height: uint16(r.H)}})
+		baseline := r.Y + (r.H-f.height())/2 + f.Ascent
+		xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground|xproto.GcFont, []uint32{shadowCol, uint32(f.ID)})
+		xproto.PolyText8(wm.X.Conn(), t.Drawable, gc, int16(x+1), int16(baseline+1), items)
+		xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcForeground, []uint32{fg})
+		xproto.PolyText8(wm.X.Conn(), t.Drawable, gc, int16(x), int16(baseline), items)
+		xproto.ChangeGC(wm.X.Conn(), gc, xproto.GcClipMask, []uint32{xproto.PixmapNone})
+		return
+	}
+	bandH := min(r.H, f.height()+1)
+	band := frameRect{r.X, r.Y + max(0, (r.H-bandH)/2), r.W, bandH}
+	img := renderLabelShadow(f.face, s, band.W, band.H, x-band.X, fg, shadowCol, bg)
+	if err := wm.putImage(t, gc, img, band.X, band.Y); err != nil {
+		log.Printf("Draw shadowed text on 0x%x: %v", t.Drawable, err)
 	}
 }

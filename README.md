@@ -113,7 +113,7 @@ Create `~/.config/papyrwm/config.json` (all fields optional, defaults shown):
 ```json
 {
   "appearance": {
-    "theme": "win31"
+    "theme": "fasttracker"
   },
   "workspaces": 5,
   "gap": 16,
@@ -159,9 +159,9 @@ Themes are JSON files. The built-in ones live in the repo's
 
 | Theme | Look |
 |---|---|
-| `win31` (default, also for configs that omit the theme) | Windows 3.1/3.11-inspired: teal desktop, navy active caption, grey bevels, square controls |
+| `fasttracker` (default, also for configs that omit the theme) | Triton FastTracker II (`ft2-clone`)-inspired: `#0A1014` CRT desktop, `#497582` steel teal-blue chiseled panels (`#8ADBF3`/`#18282D` bevels), `#9E9E9E` silver-grey 3D controls, sunken `#000000` readout bar with `#FFFF82` yellow text |
+| `win31` | Windows 3.1/3.11-inspired: teal desktop, navy active caption, grey bevels, square controls |
 | `windowmaker` | Window Maker/NeXTSTEP-inspired: `#505075` desktop, black focused title bar with centered title, raised grey title-bar buttons, bottom resize bar with grips |
-| `fasttracker` | Triton FastTracker II-inspired: `#101420` tracker desktop, chiseled `#9C9A9C` grey panels, sunken `#142448` navy LCD readout bar with `#FFFF55` yellow text, pixel tracker glyphs |
 | `papyr` | The original 8px gold checkerboard frame |
 | `dark-plus` | VS Code Dark+-inspired charcoal desktop and controls, blue focused caption, light text; uses win31 geometry |
 | `motif` | Sun OpenWindows/Motif-era: `#3FA0C0` desktop, light-grey faces, black outlines, darker grey focused caption with black text; uses win31 geometry |

@@ -921,7 +921,7 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 	}
 	theme, err := resolveTheme(cfg)
 	if err != nil {
-		log.Printf("Invalid appearance: %v; using win31 defaults", err)
+		log.Printf("Invalid appearance: %v; using %s defaults", err, defaultThemeName)
 		wm.Cfg.Appearance = DefaultConfig().Appearance
 		wm.Cfg.Colors = ConfigColors{}
 		theme, err = resolveTheme(wm.Cfg)

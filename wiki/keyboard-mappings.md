@@ -87,7 +87,7 @@ their placement across the four frame zones (`title_left`, `title_right`,
 | Slide left (`left`) | Bottom-left | Title bar, after collapse | Swap window one position left in the ribbon |
 | Slide right (`right`) | Bottom-right | Title bar, before close | Swap window one position right in the ribbon |
 
-`win31` (the default), `windowmaker`, and `fasttracker` use beveled controls in
+`fasttracker` (the default), `win31`, and `windowmaker` use beveled controls in
 the caption/bottom bars. Primary-button release inside the original control
 activates it once; release outside cancels. Explicit `papyr` retains its 8px
 corner controls and press-time activation. Theme selection does not rebind

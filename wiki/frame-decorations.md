@@ -8,10 +8,10 @@ tags: [themes, frames, ui]
 # Frame decorations
 
 PapyrWM is a reparenting WM: each client lives in one decorative X11 frame.
-The **default is Windows 3.1/3.11-inspired `win31`**. Select `papyr` explicitly
-for the original 8px checkerboard surround, `windowmaker` for a Window
-Maker/NeXTSTEP-inspired frame, or `fasttracker` for a FastTracker II chiseled
-panel frame. Each theme is a JSON file in [`theme/`](../theme)
+The **default is Triton FastTracker II-inspired `fasttracker`**. Select `win31`
+for Windows 3.1/3.11-inspired bevels, `windowmaker` for a Window
+Maker/NeXTSTEP-inspired frame, or `papyr` explicitly for the original 8px
+checkerboard surround. Each theme is a JSON file in [`theme/`](../theme)
 (see [colors](colors.md)); its `style` picks one of the four renderers below.
 
 See [colors](colors.md), [margins](margins.md), and [button actions](keyboard-mappings.md).
@@ -21,14 +21,13 @@ See [colors](colors.md), [margins](margins.md), and [button actions](keyboard-ma
 ```json
 {
   "appearance": {
-    "theme": "win31",
-    "titlebar_height": 22
+    "theme": "fasttracker",
+    "titlebar_height": 20
   }
 }
 ```
 
-Existing files without `appearance.theme` now use `win31` too. To retain the
-previous appearance, set `"appearance": {"theme": "papyr"}` and run
+Existing files without `appearance.theme` use `fasttracker`. To select Windows 3.1 or legacy decorations, set `"appearance": {"theme": "win31"}` or `"appearance": {"theme": "papyr"}` and run
 `papyrwm-ctl reload`. Unknown themes are rejected. Theme selection changes the
 root background (from the theme file) but not gaps, ratios, animation,
 keybindings, application themes, or sessions.
