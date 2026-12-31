@@ -115,14 +115,6 @@ type layoutDialog struct {
 	Rect      *layoutRect `json:"rect,omitempty"`
 }
 
-type panoramaStrip struct {
-	Index     int `json:"index"`
-	CameraX   int `json:"camera_x"`
-	SourceX   int `json:"source_x"`
-	PanoramaX int `json:"panorama_x"`
-	Width     int `json:"width"`
-}
-
 func (wm *PapyrWM) expectedOuterRect(idx int) layoutRect {
 	if wm.Windows[idx] == wm.FullscreenWin && wm.FullscreenWin != 0 {
 		return layoutRect{0, 0, wm.ScreenWidth, wm.ScreenHeight}

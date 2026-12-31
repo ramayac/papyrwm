@@ -7,6 +7,12 @@ import "strings"
 // Fallback is the RRGGBB colour papyr-mock paints for unknown names.
 const Fallback = "888888"
 
+// Sequence is the deterministic colour cycle used when spawning test windows.
+var Sequence = []string{
+	"red", "green", "blue", "yellow", "cyan",
+	"magenta", "orange", "indigo", "violet", "white",
+}
+
 var colors = map[string]string{
 	"red":     "ff0000",
 	"green":   "00ff00",
