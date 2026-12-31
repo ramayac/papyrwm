@@ -44,34 +44,78 @@ func availableThemes() ([]string, error) {
 	return result, nil
 }
 
-func themeConfigData(data []byte, name string) ([]byte, error) {
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("read config object: %w", err)
+func decodeRawJSONObject(data []byte, what string) (map[string]json.RawMessage, error) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return nil, fmt.Errorf("read %s object: %w", what, err)
 	}
-	if root == nil {
-		return nil, fmt.Errorf("config must be a JSON object")
+	if obj == nil {
+		return nil, fmt.Errorf("%s must be a JSON object", what)
 	}
-	appearance := make(map[string]json.RawMessage)
-	if raw, ok := root["appearance"]; ok {
-		if err := json.Unmarshal(raw, &appearance); err != nil {
-			return nil, fmt.Errorf("read appearance object: %w", err)
-		}
-		if appearance == nil {
-			return nil, fmt.Errorf("appearance must be a JSON object")
-		}
-	}
-	value, err := json.Marshal(name)
+	return obj, nil
+}
+
+func patchRawConfigJSON(data []byte, mutate func(root map[string]json.RawMessage) error) ([]byte, error) {
+	root, err := decodeRawJSONObject(data, "config")
 	if err != nil {
 		return nil, err
 	}
-	appearance["theme"] = value
-	root["appearance"], err = json.Marshal(appearance)
-	if err != nil {
+	if err := mutate(root); err != nil {
 		return nil, err
 	}
 	result, err := json.MarshalIndent(root, "", "  ")
-	return append(result, '\n'), err
+	if err != nil {
+		return nil, err
+	}
+	return append(result, '\n'), nil
+}
+
+func themeConfigData(data []byte, name string) ([]byte, error) {
+	return patchRawConfigJSON(data, func(root map[string]json.RawMessage) error {
+		appearance := make(map[string]json.RawMessage)
+		if raw, ok := root["appearance"]; ok {
+			var err error
+			if appearance, err = decodeRawJSONObject(raw, "appearance"); err != nil {
+				return err
+			}
+		}
+		value, err := json.Marshal(name)
+		if err != nil {
+			return err
+		}
+		appearance["theme"] = value
+		root["appearance"], err = json.Marshal(appearance)
+		return err
+	})
+}
+
+func pluginConfigData(data []byte, id string, enabled bool) ([]byte, error) {
+	return patchRawConfigJSON(data, func(root map[string]json.RawMessage) error {
+		plugins := make(map[string]json.RawMessage)
+		if raw, ok := root["plugins"]; ok {
+			var err error
+			if plugins, err = decodeRawJSONObject(raw, "plugins"); err != nil {
+				return err
+			}
+		}
+		entry := make(map[string]json.RawMessage)
+		if raw, ok := plugins[id]; ok {
+			var err error
+			if entry, err = decodeRawJSONObject(raw, "plugins."+id); err != nil {
+				return err
+			}
+		}
+		val, err := json.Marshal(enabled)
+		if err != nil {
+			return err
+		}
+		entry["enabled"] = val
+		if plugins[id], err = json.Marshal(entry); err != nil {
+			return err
+		}
+		root["plugins"], err = json.Marshal(plugins)
+		return err
+	})
 }
 
 // writeFileAtomic writes data to a temporary file in the same directory, syncs
@@ -107,7 +151,7 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-func saveThemeSelection(name string) error {
+func savePatchedConfig(host *PluginHost, patch func([]byte) ([]byte, error)) error {
 	path := configPath()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -116,17 +160,27 @@ func saveThemeSelection(name string) error {
 	if err != nil {
 		return fmt.Errorf("read config: %w", err)
 	}
-	data, err = themeConfigData(data, name)
+	data, err = patch(data)
 	if err != nil {
 		return err
 	}
-	if _, err := parseConfig(data); err != nil {
+	if _, err := parseConfigWithHost(data, host); err != nil {
 		return fmt.Errorf("validate saved config: %w", err)
 	}
 	if err := writeFileAtomic(path, data, 0600); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
 	return nil
+}
+
+func (wm *PapyrWM) savePluginEnabled(id string, enabled bool) error {
+	host := wm.plugins
+	if host == nil {
+		host = newDefaultPluginHost()
+	}
+	return savePatchedConfig(host, func(data []byte) ([]byte, error) {
+		return pluginConfigData(data, id, enabled)
+	})
 }
 
 func (wm *PapyrWM) selectTheme(name string) error {
@@ -136,7 +190,13 @@ func (wm *PapyrWM) selectTheme(name string) error {
 	if err != nil {
 		return err
 	}
-	if err := saveThemeSelection(name); err != nil {
+	host := wm.plugins
+	if host == nil {
+		host = newDefaultPluginHost()
+	}
+	if err := savePatchedConfig(host, func(data []byte) ([]byte, error) {
+		return themeConfigData(data, name)
+	}); err != nil {
 		prepared.release(wm)
 		return err
 	}

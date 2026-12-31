@@ -74,6 +74,9 @@ func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 			}
 		}
 		wm.Relayout()
+		if wm.plugins != nil {
+			wm.plugins.emitFullscreenChange(wm, true)
+		}
 	} else if !enable && ws.FullscreenWin == winID {
 		wm.debugf("Fullscreen: disabling on 0x%x (ws=%d)", winID, wsIdx)
 		ws.FullscreenWin = 0
@@ -95,5 +98,8 @@ func (wm *PapyrWM) setFullscreen(winID xproto.Window, enable bool) {
 		}
 		wm.Relayout()
 		wm.showWorkspaceDialogs(wsIdx)
+		if wm.plugins != nil {
+			wm.plugins.emitFullscreenChange(wm, false)
+		}
 	}
 }

@@ -185,7 +185,7 @@ func (wm *PapyrWM) findWindowIndexAt(rootX int16) int {
 
 // focusWindow sets input focus to winID, sending WM_TAKE_FOCUS if supported.
 func (wm *PapyrWM) focusWindow(winID xproto.Window) {
-	if wm.picker != nil {
+	if wm.hasModalOpen() {
 		return
 	}
 	if wm.X == nil {
@@ -314,7 +314,7 @@ func (wm *PapyrWM) applyState() {
 				wm.focusedDialog = 0
 			}
 		}
-		if activeHint == 0 && wm.picker == nil {
+		if activeHint == 0 && !wm.hasModalOpen() {
 			_ = xproto.SetInputFocus(wm.X.Conn(), xproto.InputFocusPointerRoot, wm.X.RootWin(), xproto.TimeCurrentTime)
 		}
 	}
@@ -326,7 +326,7 @@ func (wm *PapyrWM) applyState() {
 
 	// Publish atomic IPC snapshot for concurrent queries.
 	wm.publishIPCSnapshot()
-	wm.refreshThemePicker()
+	wm.refreshOverlays()
 }
 
 // setEWMHDesktopHints updates _NET_DESKTOP_VIEWPORT, _NET_WORKAREA,

@@ -2,6 +2,7 @@ package wm
 
 import (
 	"log"
+	"reflect"
 
 	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
@@ -23,16 +24,17 @@ func (wm *PapyrWM) applyConfig(newCfg Config) error {
 	if err != nil {
 		return err
 	}
-	wm.commitConfig(prepared)
-	return nil
+	return wm.commitConfigChecked(prepared)
 }
 
 // preparedConfig owns any fonts opened during preparation until commit or release.
 type preparedConfig struct {
-	cfg        Config
-	theme      Theme
-	font       *titleFont
-	pickerFont *titleFont // Replacement for an open picker whose font changed.
+	cfg         Config
+	theme       Theme
+	font        *titleFont
+	pickerFont  *titleFont            // Replacement for an open picker whose font changed.
+	drawerFont  *titleFont            // Replacement for an open plugin drawer whose font changed.
+	pluginFonts map[string]*titleFont // Replacements for open plugin overlays whose font changed.
 }
 
 // release closes resources prepared for a configuration that is not committed.
@@ -41,12 +43,20 @@ func (p preparedConfig) release(wm *PapyrWM) {
 		wm.closeTextFont(p.font)
 	}
 	wm.closeTextFont(p.pickerFont)
+	wm.closeTextFont(p.drawerFont)
+	if wm.plugins != nil {
+		wm.plugins.releasePreparedFonts(wm, p.pluginFonts)
+	}
 }
 
 func (wm *PapyrWM) prepareConfig(newCfg Config) (preparedConfig, error) {
 	// Phase 1: Validate everything before applying anything.
 	fillConfigDefaults(&newCfg)
-	if err := validateConfig(newCfg); err != nil {
+	host := wm.plugins
+	if host == nil {
+		host = newDefaultPluginHost()
+	}
+	if err := validateConfigWithHost(newCfg, host); err != nil {
 		return preparedConfig{}, err
 	}
 
@@ -59,8 +69,20 @@ func (wm *PapyrWM) prepareConfig(newCfg Config) (preparedConfig, error) {
 		return preparedConfig{}, err
 	}
 	prepared := preparedConfig{cfg: newCfg, theme: theme, font: font}
-	if wm.picker != nil && wm.picker.font.spec != theme.Font {
+	if wm.picker != nil && wm.picker.font != nil && wm.picker.font.spec != theme.Font {
 		if prepared.pickerFont, err = wm.openTextFont(theme.Font); err != nil {
+			prepared.release(wm)
+			return preparedConfig{}, err
+		}
+	}
+	if wm.drawer != nil && wm.drawer.font != nil && wm.drawer.font.spec != theme.Font {
+		if prepared.drawerFont, err = wm.openTextFont(theme.Font); err != nil {
+			prepared.release(wm)
+			return preparedConfig{}, err
+		}
+	}
+	if wm.plugins != nil {
+		if prepared.pluginFonts, err = wm.plugins.prepareFonts(wm, theme.Font); err != nil {
 			prepared.release(wm)
 			return preparedConfig{}, err
 		}
@@ -69,16 +91,34 @@ func (wm *PapyrWM) prepareConfig(newCfg Config) (preparedConfig, error) {
 }
 
 func (wm *PapyrWM) commitConfig(prepared preparedConfig) {
+	if err := wm.commitConfigChecked(prepared); err != nil {
+		log.Printf("Commit configuration warning: %v", err)
+	}
+}
+
+func (wm *PapyrWM) commitConfigChecked(prepared preparedConfig) error {
 	newCfg, theme, font := prepared.cfg, prepared.theme, prepared.font
-	// Phase 2: Check if keybindings changed (requires re-grab).
+	// Phase 2: Check if keybindings or active plugins changed (requires re-grab).
 	oldCfg := wm.Cfg
-	keysChanged := oldCfg.Keys != newCfg.Keys || oldCfg.Mouse != newCfg.Mouse || oldCfg.Workspaces != newCfg.Workspaces
+	keysChanged := oldCfg.Keys != newCfg.Keys ||
+		oldCfg.Mouse != newCfg.Mouse ||
+		oldCfg.Workspaces != newCfg.Workspaces ||
+		!reflect.DeepEqual(oldCfg.Plugins, newCfg.Plugins)
+
+	// Reconcile plugin lifecycle before swapping remaining resources; roll back on error.
+	wm.Cfg = newCfg
+	if wm.plugins != nil {
+		if err := wm.plugins.SyncConfig(wm); err != nil {
+			wm.Cfg = oldCfg
+			prepared.release(wm)
+			return err
+		}
+	}
 
 	// Phase 3: Apply non-keybinding changes.
 	wm.cancelFramePress()
 	wm.invalidateAnimation()
 	oldFont := wm.titleFont
-	wm.Cfg = newCfg
 	wm.setTheme(theme)
 	if wm.picker != nil {
 		wm.picker.err = ""
@@ -87,6 +127,16 @@ func (wm *PapyrWM) commitConfig(prepared preparedConfig) {
 			wm.picker.setFont(prepared.pickerFont)
 		}
 	}
+	if wm.drawer != nil {
+		wm.drawer.err = ""
+		if prepared.drawerFont != nil {
+			wm.closeTextFont(wm.drawer.font)
+			wm.drawer.setFont(prepared.drawerFont)
+		}
+	}
+	if wm.plugins != nil && len(prepared.pluginFonts) > 0 {
+		wm.plugins.commitFonts(wm, prepared.pluginFonts)
+	}
 	wm.titleFont = font
 	if oldFont != font {
 		wm.closeTextFont(oldFont)
@@ -94,13 +144,13 @@ func (wm *PapyrWM) commitConfig(prepared preparedConfig) {
 
 	// Resize workspace list if configured workspace count changed, and clamp
 	// per-window ratio indices across all workspaces.
-	wm.resizeWorkspaces(newCfg.Workspaces)
+	wm.resizeWorkspaces(wm.effectiveWorkspaceCount(newCfg))
 	maxIdx := len(newCfg.WidthRatios) - 1
 	for _, ws := range wm.Workspaces {
 		ws.ClampRatios(maxIdx)
 	}
 
-	// Phase 4: Re-grab keys if bindings changed.
+	// Phase 4: Re-grab keys if bindings or plugins changed.
 	if keysChanged && wm.X != nil {
 		wm.registerBindings()
 	}
@@ -109,10 +159,12 @@ func (wm *PapyrWM) commitConfig(prepared preparedConfig) {
 		wm.setupRootBackground()
 	}
 	wm.Relayout()
+	wm.publishIPCSnapshot()
 
 	wm.debugf("Config reloaded — gap=%d border=%d ratios=%v anim_ms=%d",
 		wm.Cfg.Gap, wm.Cfg.BorderWidth, wm.Cfg.WidthRatios, wm.Cfg.AnimationDurationMs)
 	log.Println("Configuration reloaded successfully.")
+	return nil
 }
 
 // registerBindings detaches and re-attaches all key/mouse grabs from wm.Cfg.
@@ -130,6 +182,11 @@ func (wm *PapyrWM) registerBindings() {
 		name, key string
 		run       func()
 	}{
+		{"Plugins", cfg.Keys.Plugins, func() {
+			if err := wm.openPluginDrawer(); err != nil {
+				log.Printf("Plugin drawer: %v", err)
+			}
+		}},
 		{"ThemePicker", cfg.Keys.ThemePicker, func() {
 			if err := wm.openThemePicker(); err != nil {
 				log.Printf("Theme picker: %v", err)
@@ -173,6 +230,18 @@ func (wm *PapyrWM) registerBindings() {
 			k.run()
 		}).Connect(wm.X, root, k.key, true); err != nil {
 			log.Printf("Register %s shortcut %q: %v", k.name, k.key, err)
+		}
+	}
+
+	if wm.plugins != nil {
+		for _, pk := range wm.plugins.KeyBindings(wm) {
+			binding := pk
+			if err := keybind.KeyPressFun(func(_ *xgbutil.XUtil, _ xevent.KeyPressEvent) {
+				wm.debugf("Key(Plugin): %s (%s)", binding.Name, binding.Key)
+				binding.Run()
+			}).Connect(wm.X, root, binding.Key, true); err != nil {
+				log.Printf("Register plugin %s shortcut %q: %v", binding.Name, binding.Key, err)
+			}
 		}
 	}
 

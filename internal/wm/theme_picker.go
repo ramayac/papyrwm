@@ -39,6 +39,7 @@ func (wm *PapyrWM) openThemePicker() error {
 	if wm.quitting || wm.X == nil || wm.xDead.Load() {
 		return fmt.Errorf("window manager is not available")
 	}
+	wm.closeModalsExcept("theme_picker", false)
 	names, err := availableThemes()
 	if err != nil {
 		return err

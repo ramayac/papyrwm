@@ -24,16 +24,23 @@ type ConfigColors struct {
 
 // ConfigKeys holds the keybinding strings.
 type ConfigKeys struct {
-	Terminal     string `json:"terminal"`
-	Runner       string `json:"runner"`
-	ThemePicker  string `json:"theme_picker"`
-	FocusLeft    string `json:"focus_left"`
-	FocusRight   string `json:"focus_right"`
-	CycleWidth   string `json:"cycle_width"`
-	SaveSession  string `json:"save_session"`
-	Quit         string `json:"quit"`
-	ClearSession string `json:"clear_session"`
-	CloseWindow  string `json:"close_window"`
+	Terminal         string `json:"terminal"`
+	Runner           string `json:"runner"`
+	Plugins          string `json:"plugins"`
+	ThemePicker      string `json:"theme_picker"`
+	WindowOverview   string `json:"window_overview"`
+	Minimap          string `json:"minimap"`
+	Screenshot       string `json:"screenshot"`
+	ScreenshotWindow string `json:"screenshot_window"`
+	DebugSnapshot    string `json:"debug_snapshot"`
+	SpawnTestWindow  string `json:"spawn_test_window"`
+	FocusLeft        string `json:"focus_left"`
+	FocusRight       string `json:"focus_right"`
+	CycleWidth       string `json:"cycle_width"`
+	SaveSession      string `json:"save_session"`
+	Quit             string `json:"quit"`
+	ClearSession     string `json:"clear_session"`
+	CloseWindow      string `json:"close_window"`
 }
 
 // ConfigMouse holds the mouse binding strings.
@@ -46,17 +53,18 @@ type ConfigMouse struct {
 
 // Config is the top-level configuration loaded from config.json.
 type Config struct {
-	Appearance          ConfigAppearance `json:"appearance"`
-	Workspaces          int              `json:"workspaces,omitempty"`
-	Gap                 int              `json:"gap"`
-	BorderWidth         int              `json:"border_width"`
-	WidthRatios         []float64        `json:"width_ratios"`
-	AnimationDurationMs int              `json:"animation_duration_ms"`
-	Colors              ConfigColors     `json:"colors,omitzero"`
-	Keys                ConfigKeys       `json:"keys"`
-	Mouse               ConfigMouse      `json:"mouse"`
-	Terminals           []string         `json:"terminals"`
-	Runners             []string         `json:"runners"`
+	Appearance          ConfigAppearance        `json:"appearance"`
+	Workspaces          int                     `json:"workspaces,omitempty"`
+	Gap                 int                     `json:"gap"`
+	BorderWidth         int                     `json:"border_width"`
+	WidthRatios         []float64               `json:"width_ratios"`
+	AnimationDurationMs int                     `json:"animation_duration_ms"`
+	Colors              ConfigColors            `json:"colors,omitzero"`
+	Keys                ConfigKeys              `json:"keys"`
+	Mouse               ConfigMouse             `json:"mouse"`
+	Terminals           []string                `json:"terminals"`
+	Runners             []string                `json:"runners"`
+	Plugins             map[string]PluginConfig `json:"plugins,omitempty"`
 }
 
 var (
@@ -74,16 +82,23 @@ func DefaultConfig() Config {
 		WidthRatios:         append([]float64(nil), defaultWidthRatios...),
 		AnimationDurationMs: 180,
 		Keys: ConfigKeys{
-			Terminal:     "Mod4-Return",
-			Runner:       "Mod4-d",
-			ThemePicker:  "Mod4-t",
-			FocusLeft:    "Mod4-h",
-			FocusRight:   "Mod4-l",
-			CycleWidth:   "Mod4-w",
-			SaveSession:  "Mod4-Shift-s",
-			Quit:         "Mod4-Shift-q",
-			ClearSession: "Mod4-Shift-Delete",
-			CloseWindow:  "Mod4-Shift-c",
+			Terminal:         "Mod4-Return",
+			Runner:           "Mod4-d",
+			Plugins:          "Mod4-p",
+			ThemePicker:      "Mod4-t",
+			WindowOverview:   "Mod4-o",
+			Minimap:          "Mod4-m",
+			Screenshot:       "Print",
+			ScreenshotWindow: "Mod4-Print",
+			DebugSnapshot:    "Mod4-F12",
+			SpawnTestWindow:  "Mod4-F9",
+			FocusLeft:        "Mod4-h",
+			FocusRight:       "Mod4-l",
+			CycleWidth:       "Mod4-w",
+			SaveSession:      "Mod4-Shift-s",
+			Quit:             "Mod4-Shift-q",
+			ClearSession:     "Mod4-Shift-Delete",
+			CloseWindow:      "Mod4-Shift-c",
 		},
 		Mouse: ConfigMouse{
 			ScrollRight:  "Mod4-5",
@@ -160,6 +175,10 @@ func reloadConfig() (Config, error) {
 }
 
 func parseConfig(data []byte) (Config, error) {
+	return parseConfigWithHost(data, newDefaultPluginHost())
+}
+
+func parseConfigWithHost(data []byte, host *PluginHost) (Config, error) {
 	cfg := DefaultConfig()
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Config{}, err
@@ -168,7 +187,7 @@ func parseConfig(data []byte) (Config, error) {
 	if _, err := resolveTheme(cfg); err != nil {
 		return Config{}, err
 	}
-	if err := validateConfig(cfg); err != nil {
+	if err := validateConfigWithHost(cfg, host); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
@@ -179,8 +198,29 @@ func fillConfigDefaults(cfg *Config) {
 	if cfg.Workspaces == 0 {
 		cfg.Workspaces = d.Workspaces
 	}
+	if cfg.Keys.Plugins == "" {
+		cfg.Keys.Plugins = d.Keys.Plugins
+	}
 	if cfg.Keys.ThemePicker == "" {
 		cfg.Keys.ThemePicker = d.Keys.ThemePicker
+	}
+	if cfg.Keys.WindowOverview == "" {
+		cfg.Keys.WindowOverview = d.Keys.WindowOverview
+	}
+	if cfg.Keys.Minimap == "" {
+		cfg.Keys.Minimap = d.Keys.Minimap
+	}
+	if cfg.Keys.Screenshot == "" {
+		cfg.Keys.Screenshot = d.Keys.Screenshot
+	}
+	if cfg.Keys.ScreenshotWindow == "" {
+		cfg.Keys.ScreenshotWindow = d.Keys.ScreenshotWindow
+	}
+	if cfg.Keys.DebugSnapshot == "" {
+		cfg.Keys.DebugSnapshot = d.Keys.DebugSnapshot
+	}
+	if cfg.Keys.SpawnTestWindow == "" {
+		cfg.Keys.SpawnTestWindow = d.Keys.SpawnTestWindow
 	}
 	if len(cfg.WidthRatios) == 0 {
 		cfg.WidthRatios = d.WidthRatios
@@ -205,7 +245,7 @@ func fillConfigDefaults(cfg *Config) {
 	}
 }
 
-func validateConfig(cfg Config) error {
+func validateConfigWithHost(cfg Config, host *PluginHost) error {
 	if err := validateWidthRatios(cfg.WidthRatios); err != nil {
 		return err
 	}
@@ -220,6 +260,11 @@ func validateConfig(cfg Config) error {
 	}
 	if cfg.AnimationDurationMs < 0 || cfg.AnimationDurationMs > 5000 {
 		return fmt.Errorf("animation_duration_ms=%d out of range [0, 5000]", cfg.AnimationDurationMs)
+	}
+	if host != nil {
+		if err := host.ValidateConfigs(cfg.Plugins); err != nil {
+			return err
+		}
 	}
 	return nil
 }

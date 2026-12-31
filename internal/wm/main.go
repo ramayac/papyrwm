@@ -46,6 +46,8 @@ type PapyrWM struct {
 	Theme        Theme
 	titleFont    *titleFont
 	picker       *themePicker
+	drawer       *pluginDrawer
+	plugins      *PluginHost
 	pressedFrame *Frame
 	Cfg          Config
 
@@ -363,11 +365,11 @@ func (wm *PapyrWM) connectRootEvents() {
 		xwindow.New(X, e.Window).Configure(
 			int(e.ValueMask), int(e.X), int(e.Y), int(e.Width), int(e.Height), e.Sibling, e.StackMode,
 		)
-		wm.raiseThemePicker()
+		wm.raiseOverlays()
 	}).Connect(X, root.Id)
 
 	xevent.MapNotifyFun(func(_ *xgbutil.XUtil, _ xevent.MapNotifyEvent) {
-		wm.raiseThemePicker()
+		wm.raiseOverlays()
 	}).Connect(X, root.Id)
 
 	xevent.KeyPressFun(func(X *xgbutil.XUtil, e xevent.KeyPressEvent) {
@@ -523,7 +525,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	if _, isFrame := wm.frameToClient[winID]; isFrame {
 		return
 	}
-	if wm.picker != nil && winID == wm.picker.window {
+	if wm.ownsOverlayWindow(winID) {
 		return
 	}
 	wm.debugf("ManageWindow: window=0x%x", winID)
@@ -537,7 +539,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		wm.debugf("manageWindow: 0x%x passthrough (OR=%v)", winID, attrs != nil && attrs.OverrideRedirect)
 		if attrs == nil || attrs.Class != xproto.WindowClassInputOnly {
 			xwindow.New(wm.X, winID).Map()
-			wm.raiseThemePicker()
+			wm.raiseOverlays()
 		}
 		return
 	case windowPopup:
@@ -559,31 +561,54 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	ratioIdx := defaultWidthRatioIdx
 	restoredOrder := -1
 
-	if len(wm.pendingRestoredWindows) > 0 {
-		wmClass, err := icccm.WmClassGet(wm.X, winID)
-		if err == nil && wmClass != nil {
-			matchedIdx := -1
-			for i, p := range wm.pendingRestoredWindows {
-				if strings.EqualFold(p.Class, wmClass.Class) {
-					matchedIdx = i
-					break
-				}
+	var wmClass *icccm.WmClass
+	if cls, err := icccm.WmClassGet(wm.X, winID); err == nil {
+		wmClass = cls
+	}
+	matchedSession := false
+	if len(wm.pendingRestoredWindows) > 0 && wmClass != nil {
+		matchedIdx := -1
+		for i, p := range wm.pendingRestoredWindows {
+			if strings.EqualFold(p.Class, wmClass.Class) {
+				matchedIdx = i
+				break
 			}
-			if matchedIdx != -1 {
-				p := wm.pendingRestoredWindows[matchedIdx]
-				if p.WidthRatioIdx != nil {
-					ratioIdx = *p.WidthRatioIdx
-				}
-				if p.workspace >= 0 && p.workspace < len(wm.Workspaces) {
-					targetWSIdx = p.workspace
-					targetWS = wm.Workspaces[targetWSIdx]
-				}
-				restoredOrder = p.Index
-				insertAt = wm.insertIndexForRestoredOrder(targetWS, restoredOrder)
-				wm.pendingRestoredWindows = append(
-					wm.pendingRestoredWindows[:matchedIdx],
-					wm.pendingRestoredWindows[matchedIdx+1:]...,
-				)
+		}
+		if matchedIdx != -1 {
+			matchedSession = true
+			p := wm.pendingRestoredWindows[matchedIdx]
+			if p.WidthRatioIdx != nil {
+				ratioIdx = *p.WidthRatioIdx
+			}
+			if p.workspace >= 0 && p.workspace < len(wm.Workspaces) {
+				targetWSIdx = p.workspace
+				targetWS = wm.Workspaces[targetWSIdx]
+			}
+			restoredOrder = p.Index
+			insertAt = wm.insertIndexForRestoredOrder(targetWS, restoredOrder)
+			wm.pendingRestoredWindows = append(
+				wm.pendingRestoredWindows[:matchedIdx],
+				wm.pendingRestoredWindows[matchedIdx+1:]...,
+			)
+		}
+	}
+	if !matchedSession && wm.plugins != nil {
+		var clsName, instName string
+		if wmClass != nil {
+			clsName, instName = wmClass.Class, wmClass.Instance
+		}
+		if decision, ok := wm.plugins.ResolvePlacement(wm, winID, clsName, instName); ok {
+			if decision.Float {
+				wm.manageDialog(winID, 0, winW, winH, attrs, focus)
+				return
+			}
+			if decision.HasWorkspace && decision.Workspace >= 0 && decision.Workspace < len(wm.Workspaces) {
+				targetWSIdx = decision.Workspace
+				targetWS = wm.Workspaces[targetWSIdx]
+				insertAt = len(targetWS.Windows)
+			}
+			if decision.HasRatioIdx {
+				ratioIdx = decision.RatioIdx
 			}
 		}
 	}
@@ -719,6 +744,9 @@ func (wm *PapyrWM) adoptExistingWindows() {
 		return
 	}
 	for _, child := range tree.Children {
+		if wm.ownsOverlayWindow(child) {
+			continue
+		}
 		attrs, err := xproto.GetWindowAttributes(wm.X.Conn(), child).Reply()
 		if err != nil {
 			continue
@@ -892,6 +920,10 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 		}
 	}
 	wm.setTheme(theme)
+	wm.plugins = newDefaultPluginHost()
+	if err := wm.plugins.SyncConfig(wm); err != nil {
+		log.Printf("Plugin initialization warning: %v", err)
+	}
 	wm.publishIPCSnapshot()
 	return wm
 }
