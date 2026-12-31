@@ -360,6 +360,8 @@ func (wm *PapyrWM) refreshOverlays() {
 	if wm.plugins != nil {
 		wm.plugins.emitRelayout(wm)
 	}
-	wm.refreshThemePicker()
+	if wm.plugins == nil || !wm.plugins.hasPlugin(pluginIDThemePicker) {
+		wm.refreshThemePicker()
+	}
 	wm.refreshPluginDrawer()
 }

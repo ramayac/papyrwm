@@ -13,7 +13,26 @@ const (
 	maxWorkspaceCount     = 10
 )
 
+func (wm *PapyrWM) workspacesEnabled() bool {
+	return wm.plugins == nil || !wm.plugins.hasPlugin(pluginIDWorkspaces) || wm.plugins.IsEnabled(pluginIDWorkspaces)
+}
+
+func (cfg Config) pluginEnabledByID(id string, defaultEnabled bool) bool {
+	if cfg.Plugins != nil {
+		if pc, ok := cfg.Plugins[id]; ok && pc.Enabled != nil {
+			return *pc.Enabled
+		}
+	}
+	return defaultEnabled
+}
+
 func (wm *PapyrWM) effectiveWorkspaceCount(cfg Config) int {
+	if !cfg.pluginEnabledByID(pluginIDWorkspaces, true) {
+		return 1
+	}
+	if wm != nil && wm.plugins != nil && wm.plugins.hasPlugin(pluginIDWorkspaces) && !wm.plugins.IsEnabled(pluginIDWorkspaces) {
+		return 1
+	}
 	n := cfg.Workspaces
 	if n < minWorkspaceCount || n > maxWorkspaceCount {
 		n = defaultWorkspaceCount
@@ -106,6 +125,9 @@ func (wm *PapyrWM) mapUnframedWorkspace(ws *Workspace) {
 
 // SwitchWorkspace switches the active workspace to targetIdx (0-based).
 func (wm *PapyrWM) SwitchWorkspace(targetIdx int) bool {
+	if !wm.workspacesEnabled() {
+		return false
+	}
 	wm.activeWS()
 	if targetIdx < 0 || targetIdx >= len(wm.Workspaces) || targetIdx == wm.ActiveWS {
 		return false
@@ -136,6 +158,9 @@ func (wm *PapyrWM) SwitchWorkspace(targetIdx int) bool {
 
 // MoveFocusedToWorkspace moves the currently focused window to targetIdx (0-based).
 func (wm *PapyrWM) MoveFocusedToWorkspace(targetIdx int) bool {
+	if !wm.workspacesEnabled() {
+		return false
+	}
 	ws := wm.activeWS()
 	if targetIdx < 0 || targetIdx >= len(wm.Workspaces) || targetIdx == wm.ActiveWS {
 		return false

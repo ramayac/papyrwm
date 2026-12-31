@@ -21,6 +21,7 @@ usage() {
     echo "  disable-plugin <id>    Disable plugin <id> and save to config.json"
     echo "  toggle-plugin <id>     Toggle plugin <id> and save to config.json"
     echo "  plugins-popup          Open the interactive Plugins popup (Mod4-p)"
+    echo "  theme-picker           Open the interactive Theme Picker (Mod4-t)"
     echo "  quit                   Quit PapyrWM (saves session first)"
     exit 1
 }
@@ -45,7 +46,7 @@ case "$CMD" in
     -h|--help|help)
         usage
         ;;
-    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused|list-plugins|plugins-popup)
+    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused|list-plugins|plugins-popup|theme-picker)
         ;;
     enable-plugin|disable-plugin|toggle-plugin)
         TARGET="${1:-}"

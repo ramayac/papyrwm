@@ -148,7 +148,18 @@ func newPluginHost(plugins ...Plugin) *PluginHost {
 }
 
 func defaultPlugins() []Plugin {
-	return nil
+	return []Plugin{
+		newWorkspacesPlugin(),
+		newThemePickerPlugin(),
+	}
+}
+
+func (h *PluginHost) hasPlugin(id string) bool {
+	if h == nil {
+		return false
+	}
+	_, ok := h.byID[id]
+	return ok
 }
 
 func newDefaultPluginHost() *PluginHost {

@@ -32,7 +32,7 @@ type preparedConfig struct {
 	cfg         Config
 	theme       Theme
 	font        *titleFont
-	pickerFont  *titleFont            // Replacement for an open picker whose font changed.
+	pickerFont  *titleFont            // Fallback when theme_picker plugin is unregistered in custom tests.
 	drawerFont  *titleFont            // Replacement for an open plugin drawer whose font changed.
 	pluginFonts map[string]*titleFont // Replacements for open plugin overlays whose font changed.
 }
@@ -69,7 +69,8 @@ func (wm *PapyrWM) prepareConfig(newCfg Config) (preparedConfig, error) {
 		return preparedConfig{}, err
 	}
 	prepared := preparedConfig{cfg: newCfg, theme: theme, font: font}
-	if wm.picker != nil && wm.picker.font != nil && wm.picker.font.spec != theme.Font {
+	if (wm.plugins == nil || !wm.plugins.hasPlugin(pluginIDThemePicker)) &&
+		wm.picker != nil && wm.picker.font != nil && wm.picker.font.spec != theme.Font {
 		if prepared.pickerFont, err = wm.openTextFont(theme.Font); err != nil {
 			prepared.release(wm)
 			return preparedConfig{}, err
@@ -120,7 +121,7 @@ func (wm *PapyrWM) commitConfigChecked(prepared preparedConfig) error {
 	wm.invalidateAnimation()
 	oldFont := wm.titleFont
 	wm.setTheme(theme)
-	if wm.picker != nil {
+	if wm.picker != nil && (wm.plugins == nil || !wm.plugins.hasPlugin(pluginIDThemePicker)) {
 		wm.picker.err = ""
 		if prepared.pickerFont != nil {
 			wm.closeTextFont(wm.picker.font)
@@ -151,7 +152,7 @@ func (wm *PapyrWM) commitConfigChecked(prepared preparedConfig) error {
 	}
 
 	// Phase 4: Re-grab keys if bindings or plugins changed.
-	if keysChanged && wm.X != nil {
+	if keysChanged && wm.X != nil && wm.bindingsRegistered {
 		wm.registerBindings()
 	}
 
@@ -170,6 +171,7 @@ func (wm *PapyrWM) commitConfigChecked(prepared preparedConfig) error {
 // registerBindings detaches and re-attaches all key/mouse grabs from wm.Cfg.
 // Must be called from the main event loop goroutine.
 func (wm *PapyrWM) registerBindings() {
+	wm.bindingsRegistered = true
 	wm.debugf("Config: registering keybindings")
 	keybind.Detach(wm.X, wm.X.RootWin())
 	mousebind.Detach(wm.X, wm.X.RootWin())
@@ -185,11 +187,6 @@ func (wm *PapyrWM) registerBindings() {
 		{"Plugins", cfg.Keys.Plugins, func() {
 			if err := wm.openPluginDrawer(); err != nil {
 				log.Printf("Plugin drawer: %v", err)
-			}
-		}},
-		{"ThemePicker", cfg.Keys.ThemePicker, func() {
-			if err := wm.openThemePicker(); err != nil {
-				log.Printf("Theme picker: %v", err)
 			}
 		}},
 		{"Terminal", cfg.Keys.Terminal, func() {
@@ -242,30 +239,6 @@ func (wm *PapyrWM) registerBindings() {
 			}).Connect(wm.X, root, binding.Key, true); err != nil {
 				log.Printf("Register plugin %s shortcut %q: %v", binding.Name, binding.Key, err)
 			}
-		}
-	}
-
-	// Workspace switching (Mod4-1..9, Mod4-0) and moving focused window (Mod4-Shift-1..9, Mod4-Shift-0).
-	wsKeys := []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"}
-	wsCount := len(wm.Workspaces)
-	if wsCount == 0 {
-		wsCount = cfg.Workspaces
-	}
-	for i := 0; i < wsCount && i < len(wsKeys); i++ {
-		idx := i
-		switchKey := "Mod4-" + wsKeys[i]
-		if err := keybind.KeyPressFun(func(_ *xgbutil.XUtil, _ xevent.KeyPressEvent) {
-			wm.debugf("Key: SwitchWorkspace %d (%s)", idx+1, switchKey)
-			wm.SwitchWorkspace(idx)
-		}).Connect(wm.X, root, switchKey, true); err != nil {
-			log.Printf("Register SwitchWorkspace %d shortcut %q: %v", idx+1, switchKey, err)
-		}
-		moveKey := "Mod4-Shift-" + wsKeys[i]
-		if err := keybind.KeyPressFun(func(_ *xgbutil.XUtil, _ xevent.KeyPressEvent) {
-			wm.debugf("Key: MoveToWorkspace %d (%s)", idx+1, moveKey)
-			wm.MoveFocusedToWorkspace(idx)
-		}).Connect(wm.X, root, moveKey, true); err != nil {
-			log.Printf("Register MoveToWorkspace %d shortcut %q: %v", idx+1, moveKey, err)
 		}
 	}
 

@@ -320,8 +320,7 @@ func (s *IPCServer) dispatch(raw []byte) string {
 
 	// Mutating commands — post to main event loop via ClientMessage and wait for result.
 	case "plugins-popup", "focus-left", "focus-right", "cycle-width", "close-window",
-		"quit", "reload", "save-session", "clear-session",
-		"workspace", "move-to-workspace":
+		"quit", "reload", "save-session", "clear-session":
 		res := s.wm.postIPCRequest(req)
 		return marshalResp(res.ok, res.err, res.data)
 
@@ -571,20 +570,6 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 		}
 	case "clear-session":
 		wm.ClearSession()
-	case "workspace":
-		target := call.arg - 1 // 1-based CLI argument -> 0-based index
-		if target < 0 || target >= len(wm.Workspaces) {
-			cmdErr = fmt.Errorf("workspace %d out of range [1, %d]", call.arg, len(wm.Workspaces))
-		} else {
-			wm.SwitchWorkspace(target)
-		}
-	case "move-to-workspace":
-		target := call.arg - 1
-		if target < 0 || target >= len(wm.Workspaces) {
-			cmdErr = fmt.Errorf("workspace %d out of range [1, %d]", call.arg, len(wm.Workspaces))
-		} else {
-			wm.MoveFocusedToWorkspace(target)
-		}
 	default:
 		wm.debugf("IPC: unknown command: %s", call.cmd)
 		cmdErr = fmt.Errorf("unknown command: %s", call.cmd)
