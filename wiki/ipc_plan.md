@@ -83,6 +83,7 @@ Examples:
 | `screenshot` | `target?` (`root`\|`window`\|`panorama`) | `ok`, `data: {path, mode, width, height}`, `error?` | Event loop (`screenshots` plugin) |
 | `debug-snapshot` | — | `ok`, `data: DebugSnapshot`, `error?` | Event loop (`debug_session` plugin) |
 | `spawn-test-window` | `target?` (color/label) | `ok`, `data: {name, color, binary}`, `error?` | Event loop (`spawn_test_windows` plugin) |
+| `ui-test` | — | `ok`, `data: {visible}`, `error?` | Event loop (`ui_test_window` plugin) |
 
 ### Decision Records
 

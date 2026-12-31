@@ -16,11 +16,23 @@ type drawerRow struct {
 	enabled  bool
 }
 
+type drawerHitKind uint8
+
+const (
+	drawerHitNone drawerHitKind = iota
+	drawerHitRow
+	drawerHitToggleBtn
+	drawerHitCloseBtn
+)
+
 type pluginDrawer struct {
 	overlaySurface
 	groupedListCursor
-	rows []drawerRow
-	err  string
+	rows        []drawerRow
+	err         string
+	pressKind   drawerHitKind
+	pressRowIdx int
+	pressInside bool
 }
 
 // buildDrawerRows constructs the grouped display rows and selectable row indices
@@ -47,16 +59,12 @@ func buildDrawerRows(infos []PluginInfo) ([]drawerRow, []int) {
 	for _, g := range groups {
 		rows = append(rows, drawerRow{
 			header: true,
-			label:  "-- " + g + " --",
+			label:  g,
 		})
 		for _, info := range byGroup[g] {
-			mark := "[ ] "
-			if info.Enabled {
-				mark = "[x] "
-			}
 			selectable = append(selectable, len(rows))
 			rows = append(rows, drawerRow{
-				label:    mark + info.Title + " (" + info.ID + ")",
+				label:    info.Title + " (" + info.ID + ")",
 				pluginID: info.ID,
 				enabled:  info.Enabled,
 			})
@@ -75,6 +83,31 @@ func (d *pluginDrawer) selectedPluginID() string {
 		return ""
 	}
 	return d.rows[idx].pluginID
+}
+
+func (d *pluginDrawer) footerButtonRects() (toggleBtn, closeBtn frameRect) {
+	btnH := max(18, d.rowH+2)
+	by := 4 + (d.visRows+1)*d.rowH + max(4, (2*d.rowH-btnH)/2)
+	closeW, toggleW := 62, 74
+	closeBtn = frameRect{d.width - 8 - closeW, by, closeW, btnH}
+	toggleBtn = frameRect{closeBtn.X - 6 - toggleW, by, toggleW, btnH}
+	return toggleBtn, closeBtn
+}
+
+func (d *pluginDrawer) hitTest(x, y int) (drawerHitKind, int) {
+	toggleBtn, closeBtn := d.footerButtonRects()
+	if d.width >= 300 {
+		if toggleBtn.contains(x, y) {
+			return drawerHitToggleBtn, -1
+		}
+		if closeBtn.contains(x, y) {
+			return drawerHitCloseBtn, -1
+		}
+	}
+	if idx := d.listRowAt(x, y, d.visRows, d.first, len(d.rows)); idx >= 0 && !d.rows[idx].header {
+		return drawerHitRow, idx
+	}
+	return drawerHitNone, -1
 }
 
 func (d *pluginDrawer) syncModel(infos []PluginInfo, preserveID string) {
@@ -105,7 +138,7 @@ func (wm *PapyrWM) openPluginDrawer() error {
 		return fmt.Errorf("window manager is not available")
 	}
 
-	d := &pluginDrawer{}
+	d := &pluginDrawer{pressRowIdx: -1}
 	if wm.plugins != nil {
 		d.syncModel(wm.plugins.Infos(), "")
 	}
@@ -128,6 +161,61 @@ func (wm *PapyrWM) openPluginDrawer() error {
 		func() bool { return wm.drawer == d },
 		func() { wm.drawPluginDrawer() },
 		func() { wm.closePluginDrawer(true) },
+	)
+
+	d.connectMousePressRelease(
+		wm,
+		func() bool { return wm.drawer == d },
+		func(x, y int) {
+			kind, idx := d.hitTest(x, y)
+			if kind == drawerHitNone {
+				return
+			}
+			d.pressKind = kind
+			d.pressRowIdx = idx
+			d.pressInside = true
+			if kind == drawerHitRow {
+				for pos, rIdx := range d.selectable {
+					if rIdx == idx {
+						d.selPos = pos
+						break
+					}
+				}
+			}
+			wm.drawPluginDrawer()
+		},
+		func(x, y int) {
+			if d.pressKind == drawerHitNone {
+				return
+			}
+			kind, idx := d.hitTest(x, y)
+			inside := kind == d.pressKind && idx == d.pressRowIdx
+			if inside != d.pressInside {
+				d.pressInside = inside
+				wm.drawPluginDrawer()
+			}
+		},
+		func(x, y int) {
+			if d.pressKind == drawerHitNone {
+				return
+			}
+			kind, idx := d.hitTest(x, y)
+			inside := kind == d.pressKind && idx == d.pressRowIdx
+			actKind := d.pressKind
+			d.pressKind = drawerHitNone
+			d.pressRowIdx = -1
+			d.pressInside = false
+			if !inside {
+				wm.drawPluginDrawer()
+				return
+			}
+			switch actKind {
+			case drawerHitRow, drawerHitToggleBtn:
+				wm.toggleSelectedDrawerPlugin()
+			case drawerHitCloseBtn:
+				wm.closePluginDrawer(true)
+			}
+		},
 	)
 
 	xevent.KeyPressFun(func(_ *xgbutil.XUtil, e xevent.KeyPressEvent) {
@@ -176,7 +264,7 @@ func (wm *PapyrWM) positionPluginDrawer() {
 	if d.err != "" {
 		chromeRows = 4
 	}
-	d.visRows = d.configureCentered(wm, 520, 12, max(1, len(d.rows)), chromeRows)
+	d.visRows = d.configureCentered(wm, 540, 13, max(1, len(d.rows)), chromeRows)
 	d.keepVisible(len(d.rows), d.isHeaderRow)
 }
 
@@ -233,12 +321,37 @@ func (wm *PapyrWM) drawPluginDrawer() {
 	pal := wm.decorationTheme().Palette
 	d.drawBevelPanel(wm, "Plugins & Mods")
 	d.drawGroupedRows(wm, len(d.rows), d.groupedListCursor, func(idx int) groupedDisplayRow {
-		return groupedDisplayRow{header: d.rows[idx].header, label: d.rows[idx].label}
+		row := d.rows[idx]
+		if row.header {
+			return groupedDisplayRow{header: true, label: row.label}
+		}
+		return groupedDisplayRow{
+			label:   row.label,
+			control: rowControlCheckbox,
+			checked: row.enabled,
+			pressed: d.pressKind == drawerHitRow && d.pressInside && d.pressRowIdx == idx,
+		}
 	}, "No plugins registered.")
 
 	y := 4 + (d.visRows+1)*d.rowH
-	d.drawLineText(wm, d.countLabel()+"  Up/Down: select   Space: toggle + save", 4, y, pal.Outline, pal.Face)
-	d.drawLineText(wm, "Enter/Esc: close   [x] active plugin", 4, y+d.rowH, pal.Outline, pal.Face)
+	activeCount := 0
+	for _, r := range d.rows {
+		if !r.header && r.enabled {
+			activeCount++
+		}
+	}
+	toggleBtn, closeBtn := d.footerButtonRects()
+	textRight := d.width - 8
+	if d.width >= 300 {
+		textRight = toggleBtn.X - 6
+		d.drawPushButton(wm, toggleBtn, "Toggle", d.pressKind == drawerHitToggleBtn && d.pressInside, false)
+		d.drawPushButton(wm, closeBtn, "Exit", d.pressKind == drawerHitCloseBtn && d.pressInside, false)
+	}
+	lineRect1 := frameRect{6, y + 1, max(0, textRight-6), d.rowH}
+	lineRect2 := frameRect{6, y + d.rowH, max(0, textRight-6), d.rowH}
+	status := fmt.Sprintf("%s  (%d ON)  Up/Down: select  Space: toggle", d.countLabel(), activeCount)
+	d.drawTextAt(wm, status, lineRect1, 8, pal.Outline, pal.Face)
+	d.drawTextAt(wm, "Click checkbox or button   Enter/Esc: close", lineRect2, 8, pal.Outline, pal.Face)
 	if d.err != "" {
 		d.drawLineText(wm, "Error: "+d.err, 4, y+2*d.rowH, pal.Outline, pal.Face)
 	}

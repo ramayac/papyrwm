@@ -22,6 +22,7 @@ const pluginIDWindowOverview = "window_overview"
 type overviewRow struct {
 	header    bool
 	floating  bool
+	active    bool
 	label     string
 	workspace int // 0-based
 	winIdx    int // 0-based ribbon index on workspace (-1 when floating)
@@ -32,6 +33,15 @@ type overviewFloating struct {
 	WinID     xproto.Window
 	Workspace int
 }
+
+type overviewHitKind uint8
+
+const (
+	overviewHitNone overviewHitKind = iota
+	overviewHitRow
+	overviewHitJumpBtn
+	overviewHitCloseBtn
+)
 
 // buildOverviewRows constructs the pure cross-workspace window jump list filtered
 // case-insensitively by query, returning display rows, selectable row indices,
@@ -74,18 +84,13 @@ func buildOverviewRows(
 				continue
 			}
 			isFocused := wsIdx == activeWS && focusedDialog == 0 && winIdx == ws.FocusIdx
-			prefix := "  "
-			if isFocused {
-				prefix = "* "
-			} else if winIdx == ws.FocusIdx {
-				prefix = "> "
-			}
 			suffix := ""
 			if minimized[winID] {
 				suffix = " [collapsed]"
 			}
 			wsMatches = append(wsMatches, overviewRow{
-				label:     fmt.Sprintf("%s[%d] %s%s", prefix, winIdx+1, title, suffix),
+				active:    isFocused,
+				label:     fmt.Sprintf("[%d] %s%s", winIdx+1, title, suffix),
 				workspace: wsIdx,
 				winIdx:    winIdx,
 				winID:     winID,
@@ -102,13 +107,11 @@ func buildOverviewRows(
 				!strings.Contains(wsTag, needle) {
 				continue
 			}
-			prefix := "  "
-			if wsIdx == activeWS && focusedDialog == dlgID {
-				prefix = "* "
-			}
+			isFocused := wsIdx == activeWS && focusedDialog == dlgID
 			wsMatches = append(wsMatches, overviewRow{
 				floating:  true,
-				label:     fmt.Sprintf("%s[F] %s [floating]", prefix, title),
+				active:    isFocused,
+				label:     fmt.Sprintf("[F] %s [floating]", title),
 				workspace: wsIdx,
 				winIdx:    -1,
 				winID:     dlgID,
@@ -117,18 +120,14 @@ func buildOverviewRows(
 		if len(wsMatches) == 0 {
 			continue
 		}
-		hdr := fmt.Sprintf("-- Workspace %d --", wsIdx+1)
+		hdr := fmt.Sprintf("Workspace %d", wsIdx+1)
 		if wsIdx == activeWS {
-			hdr = fmt.Sprintf("-- Workspace %d (active) --", wsIdx+1)
+			hdr = fmt.Sprintf("Workspace %d (active)", wsIdx+1)
 		}
 		rows = append(rows, overviewRow{header: true, label: hdr, workspace: wsIdx})
 		for _, m := range wsMatches {
-			if m.workspace == activeWS {
-				if m.floating && focusedDialog == m.winID {
-					initialSel = len(selectable)
-				} else if !m.floating && focusedDialog == 0 && m.winIdx == workspaces[activeWS].FocusIdx {
-					initialSel = len(selectable)
-				}
+			if m.active {
+				initialSel = len(selectable)
 			}
 			selectable = append(selectable, len(rows))
 			rows = append(rows, m)
@@ -140,8 +139,11 @@ func buildOverviewRows(
 type windowOverviewPopup struct {
 	overlaySurface
 	groupedListCursor
-	filter string
-	rows   []overviewRow
+	filter      string
+	rows        []overviewRow
+	pressKind   overviewHitKind
+	pressRowIdx int
+	pressInside bool
 }
 
 func (o *windowOverviewPopup) isHeaderRow(idx int) bool {
@@ -154,6 +156,31 @@ func (o *windowOverviewPopup) selectedRow() (overviewRow, bool) {
 		return overviewRow{}, false
 	}
 	return o.rows[idx], true
+}
+
+func (o *windowOverviewPopup) footerButtonRects() (jumpBtn, closeBtn frameRect) {
+	btnH := max(18, o.rowH+2)
+	by := 4 + (o.visRows+1)*o.rowH + max(4, (2*o.rowH-btnH)/2)
+	closeW, jumpW := 62, 68
+	closeBtn = frameRect{o.width - 8 - closeW, by, closeW, btnH}
+	jumpBtn = frameRect{closeBtn.X - 6 - jumpW, by, jumpW, btnH}
+	return jumpBtn, closeBtn
+}
+
+func (o *windowOverviewPopup) hitTest(x, y int) (overviewHitKind, int) {
+	jumpBtn, closeBtn := o.footerButtonRects()
+	if o.width >= 300 {
+		if jumpBtn.contains(x, y) {
+			return overviewHitJumpBtn, -1
+		}
+		if closeBtn.contains(x, y) {
+			return overviewHitCloseBtn, -1
+		}
+	}
+	if idx := o.listRowAt(x, y, o.visRows, o.first, len(o.rows)); idx >= 0 && !o.rows[idx].header {
+		return overviewHitRow, idx
+	}
+	return overviewHitNone, -1
 }
 
 type windowOverviewPlugin struct {
@@ -334,7 +361,7 @@ func (p *windowOverviewPlugin) openPopup(wm *PapyrWM) error {
 		return fmt.Errorf("window manager is not available")
 	}
 
-	o := &windowOverviewPopup{}
+	o := &windowOverviewPopup{pressRowIdx: -1}
 	if err := o.open(wm, "PapyrWM Window Overview", true, 0); err != nil {
 		return fmt.Errorf("create window overview: %w", err)
 	}
@@ -356,6 +383,61 @@ func (p *windowOverviewPlugin) openPopup(wm *PapyrWM) error {
 		func() bool { return p.popup == o },
 		func() { p.drawPopup(wm) },
 		func() { p.closePopup(wm, true) },
+	)
+
+	o.connectMousePressRelease(
+		wm,
+		func() bool { return p.popup == o },
+		func(x, y int) {
+			kind, idx := o.hitTest(x, y)
+			if kind == overviewHitNone {
+				return
+			}
+			o.pressKind = kind
+			o.pressRowIdx = idx
+			o.pressInside = true
+			if kind == overviewHitRow {
+				for pos, rIdx := range o.selectable {
+					if rIdx == idx {
+						o.selPos = pos
+						break
+					}
+				}
+			}
+			p.drawPopup(wm)
+		},
+		func(x, y int) {
+			if o.pressKind == overviewHitNone {
+				return
+			}
+			kind, idx := o.hitTest(x, y)
+			inside := kind == o.pressKind && idx == o.pressRowIdx
+			if inside != o.pressInside {
+				o.pressInside = inside
+				p.drawPopup(wm)
+			}
+		},
+		func(x, y int) {
+			if o.pressKind == overviewHitNone {
+				return
+			}
+			kind, idx := o.hitTest(x, y)
+			inside := kind == o.pressKind && idx == o.pressRowIdx
+			actKind := o.pressKind
+			o.pressKind = overviewHitNone
+			o.pressRowIdx = -1
+			o.pressInside = false
+			if !inside {
+				p.drawPopup(wm)
+				return
+			}
+			switch actKind {
+			case overviewHitRow, overviewHitJumpBtn:
+				p.activateSelection(wm)
+			case overviewHitCloseBtn:
+				p.closePopup(wm, true)
+			}
+		},
 	)
 
 	xevent.KeyPressFun(func(_ *xgbutil.XUtil, e xevent.KeyPressEvent) {
@@ -537,12 +619,30 @@ func (p *windowOverviewPlugin) drawPopup(wm *PapyrWM) {
 		emptyMsg = "No windows matching \"" + o.filter + "\"."
 	}
 	o.drawGroupedRows(wm, len(o.rows), o.groupedListCursor, func(idx int) groupedDisplayRow {
-		return groupedDisplayRow{header: o.rows[idx].header, label: o.rows[idx].label}
+		row := o.rows[idx]
+		if row.header {
+			return groupedDisplayRow{header: true, label: row.label}
+		}
+		return groupedDisplayRow{
+			label:   row.label,
+			control: rowControlRadio,
+			checked: row.active,
+			pressed: o.pressKind == overviewHitRow && o.pressInside && o.pressRowIdx == idx,
+		}
 	}, emptyMsg)
 
 	y := 4 + (o.visRows+1)*o.rowH
-	o.drawLineText(wm, o.countLabel()+"  Type: filter   Up/Down: select", 4, y, pal.Outline, pal.Face)
-	o.drawLineText(wm, "Enter: jump to window   Esc: close", 4, y+o.rowH, pal.Outline, pal.Face)
+	jumpBtn, closeBtn := o.footerButtonRects()
+	textRight := o.width - 8
+	if o.width >= 300 {
+		textRight = jumpBtn.X - 6
+		o.drawPushButton(wm, jumpBtn, "Jump", o.pressKind == overviewHitJumpBtn && o.pressInside, false)
+		o.drawPushButton(wm, closeBtn, "Exit", o.pressKind == overviewHitCloseBtn && o.pressInside, false)
+	}
+	r1 := frameRect{6, y + 1, max(0, textRight-6), o.rowH}
+	r2 := frameRect{6, y + o.rowH, max(0, textRight-6), o.rowH}
+	o.drawTextAt(wm, o.countLabel()+"  Type: filter   Up/Down or Click: select", r1, 8, pal.Outline, pal.Face)
+	o.drawTextAt(wm, "Enter: jump   Ctrl+U: clear   Esc: close", r2, 8, pal.Outline, pal.Face)
 }
 
 func (p *windowOverviewPlugin) closePopup(wm *PapyrWM, restoreFocus bool) {

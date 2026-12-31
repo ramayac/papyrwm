@@ -42,6 +42,7 @@ section.
 | `screenshot_window` | `Mod4-Print` | Save focused-window PNG screenshot (`screenshots` plugin) |
 | `debug_snapshot` | `Mod4-F12` | Save live diagnostic JSON snapshot (`debug_session` plugin, opt-in) |
 | `spawn_test_window` | `Mod4-F9` | Spawn a coloured test window (`spawn_test_windows` plugin, opt-in) |
+| `ui_test_window` | `Mod4-F10` | Open interactive FT2 UI Component Test Bench (`ui_test_window` plugin, opt-in) |
 | `focus_left` | `Mod4-h` | Focus previous window (scroll ribbon left) |
 | `focus_right` | `Mod4-l` | Focus next window (scroll ribbon right) |
 | `cycle_width` | `Mod4-w` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
@@ -61,9 +62,9 @@ Workspace count defaults to 5 and is configurable via `workspaces` (1–10) in `
 
 ### Theme picker
 
-**Super+T** opens the keyboard-only theme list. **Up/Down** applies and saves
-each successful selection immediately; **Enter/Escape** closes without undoing
-the last selection. The `*` marks the active theme. Ordinary application keys
+**Super+T** opens the live theme list. **Up/Down** (or clicking a row) applies and saves
+each successful selection immediately; **Enter**, **Escape**, or **Exit** closes without undoing
+the last selection. The lit 3D diamond radio indicator marks the active theme. Ordinary application keys
 are captured while the picker is open, and client focus is restored on close.
 
 Built-in and user themes share one alphabetical list. Existing appearance

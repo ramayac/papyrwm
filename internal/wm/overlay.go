@@ -77,7 +77,7 @@ func (s *overlaySurface) open(wm *PapyrWM, title string, modal bool, extraMask u
 	}
 	mask := uint32(xproto.EventMaskExposure | xproto.EventMaskStructureNotify | extraMask)
 	if modal {
-		mask |= xproto.EventMaskKeyPress
+		mask |= xproto.EventMaskKeyPress | xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease | xproto.EventMaskButton1Motion
 	}
 	// Always use root depth/visual rather than inheriting a 32-bit client ARGB visual.
 	if err := xproto.CreateWindowChecked(
@@ -259,8 +259,14 @@ func (s *overlaySurface) bevelRect(wm *PapyrWM, r frameRect, thickness int, topL
 func (s *overlaySurface) drawBevelPanel(wm *PapyrWM, header string) {
 	pal := wm.decorationTheme().Palette
 	s.fill(wm, 0, 0, s.width, s.height, pal.Face)
-	s.bevelRect(wm, frameRect{0, 0, s.width, s.height}, 2, pal.Highlight, pal.Shadow)
-	if header != "" {
+	s.strokeRect(wm, frameRect{0, 0, s.width, s.height}, 1, pal.Outline)
+	if s.width > 2 && s.height > 2 {
+		s.bevelRect(wm, frameRect{1, 1, s.width - 2, s.height - 2}, 1, pal.Highlight, pal.Shadow)
+	}
+	if header != "" && s.width > 8 && s.height > s.rowH+4 {
+		// Sunken 1px LCD bezel around (4, 4, width-8, rowH) so the interior header
+		// band stays strictly pure TitleActive + TextActive for pixel-backend verification.
+		s.bevelRect(wm, frameRect{3, 3, s.width - 6, s.rowH + 2}, 1, pal.Shadow, pal.Highlight)
 		s.fill(wm, 4, 4, s.width-8, s.rowH, pal.TitleActive)
 		s.drawLineText(wm, header, 4, 4, pal.TextActive, pal.TitleActive)
 	}
@@ -326,8 +332,11 @@ func keepScrollVisible(selected, first, rows, total int) int {
 }
 
 type groupedDisplayRow struct {
-	header bool
-	label  string
+	header  bool
+	label   string
+	control groupedRowControl
+	checked bool
+	pressed bool
 }
 
 // groupedListCursor manages selection and group-header-aware scrolling for
@@ -405,26 +414,66 @@ func (s *overlaySurface) drawGroupedRows(
 	emptyMsg string,
 ) {
 	pal := wm.decorationTheme().Palette
+	listTop := 4 + s.rowH
+	listH := max(1, cur.visRows) * s.rowH
+	// Sunken left/right/bottom border framing the scrollable list well without
+	// overlapping the header band at y = 4..4+rowH-1.
+	if s.width > 12 && listTop+listH+1 < s.height {
+		s.fill(wm, 5, listTop, 1, listH, pal.Shadow)
+		s.fill(wm, s.width-6, listTop, 1, listH, pal.Highlight)
+		s.fill(wm, 5, listTop+listH, s.width-10, 1, pal.Highlight)
+	}
 	if totalRows == 0 {
-		s.drawLineText(wm, emptyMsg, 6, 4+s.rowH, pal.Outline, pal.Face)
+		s.fill(wm, 6, listTop, max(0, s.width-12), listH, pal.Face)
+		s.drawLineText(wm, emptyMsg, 6, listTop, pal.Outline, pal.Face)
 		return
 	}
 	selRowIdx := -1
 	if idx, ok := cur.selectedRowIdx(); ok {
 		selRowIdx = idx
 	}
-	for vis := 0; vis < cur.visRows && cur.first+vis < totalRows; vis++ {
+	for vis := 0; vis < cur.visRows; vis++ {
+		y := listTop + vis*s.rowH
+		rowW := max(0, s.width-12)
+		if cur.first+vis >= totalRows {
+			s.fill(wm, 6, y, rowW, s.rowH, pal.Face)
+			continue
+		}
 		idx := cur.first + vis
 		row := rowAt(idx)
-		y := 4 + (vis+1)*s.rowH
-		fg, bg := pal.Outline, pal.Face
 		if row.header {
-			fg, bg = pal.TextInactive, pal.TitleInactive
-		} else if idx == selRowIdx {
+			// Chiseled FT2 section divider strip.
+			s.fill(wm, 6, y, rowW, s.rowH, pal.TitleInactive)
+			s.fill(wm, 6, y, rowW, 1, pal.Highlight)
+			s.fill(wm, 6, y+s.rowH-1, rowW, 1, pal.Shadow)
+			r := frameRect{6, y + 1, rowW, max(0, s.rowH-2)}
+			s.drawTextAt(wm, row.label, r, 14, pal.TextInactive, pal.TitleInactive)
+			continue
+		}
+		fg, bg := pal.Outline, pal.Face
+		if idx == selRowIdx {
 			fg, bg = pal.TextActive, pal.TitleActive
 		}
-		s.fill(wm, 6, y, s.width-12, s.rowH, bg)
-		s.drawLineText(wm, row.label, 6, y, fg, bg)
+		s.fill(wm, 6, y, rowW, s.rowH, bg)
+		if idx == selRowIdx && rowW > 4 && s.rowH > 4 {
+			s.bevelRect(wm, frameRect{6, y, rowW, s.rowH}, 1, pal.Shadow, pal.Highlight)
+		} else {
+			s.fill(wm, 6, y+s.rowH-1, rowW, 1, pal.Shadow)
+		}
+
+		textX := 16
+		switch row.control {
+		case rowControlCheckbox:
+			cy := y + max(0, (s.rowH-uiCheckboxH)/2)
+			s.drawCheckbox(wm, 12, cy, row.checked, row.pressed)
+			textX = 12 + uiCheckboxW + 8
+		case rowControlRadio:
+			ry := y + max(0, (s.rowH-uiRadioH)/2)
+			s.drawRadioButton(wm, 13, ry, row.checked, row.pressed)
+			textX = 13 + uiRadioW + 9
+		}
+		r := frameRect{textX, y + 1, max(0, 6+rowW-textX-4), max(0, s.rowH-2)}
+		s.drawTextAt(wm, row.label, r, textX, fg, bg)
 	}
 }
 

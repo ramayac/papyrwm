@@ -17,7 +17,7 @@ INSTALL_DIR  := /usr/local/bin
 DOC_DIR      := /usr/local/share/doc/papyrwm
 COVER_FILE   := coverage.out
 INTEG_COVER  := coverage_integration.out
-MATRIX_TESTS := TestIntegration_(ThemePicker|ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|TrueType|ConfigMatrix|FourWindowsWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen|FloatingDialogScreenshots|PluginDrawerTextBackends|WindowOverviewFilterJumpAndTextBackends|MinimapHUDClicksFullscreenAutoHideAndBackends|FastTrackerWithPluginsShowcase)
+MATRIX_TESTS := TestIntegration_(ThemePicker|ThemeMatrix|ThemeScreenshots|ThemeDestroyCleanup|TrueType|ConfigMatrix|FourWindowsWidth|RainbowShuffleThenOrder|RainbowCloseAllKeepGreen|FloatingDialogScreenshots|PluginDrawerTextBackends|WindowOverviewFilterJumpAndTextBackends|MinimapHUDClicksFullscreenAutoHideAndBackends|FastTrackerWithPluginsShowcase|FT2UIComponentTestBenchAndUpgradedOverlays)
 
 # Version info injected at build time.
 VERSION  ?= dev

@@ -34,6 +34,7 @@ type ConfigKeys struct {
 	ScreenshotWindow string `json:"screenshot_window"`
 	DebugSnapshot    string `json:"debug_snapshot"`
 	SpawnTestWindow  string `json:"spawn_test_window"`
+	UITestWindow     string `json:"ui_test_window"`
 	FocusLeft        string `json:"focus_left"`
 	FocusRight       string `json:"focus_right"`
 	CycleWidth       string `json:"cycle_width"`
@@ -93,6 +94,7 @@ func DefaultConfig() Config {
 			ScreenshotWindow: "Mod4-Print",
 			DebugSnapshot:    "Mod4-F12",
 			SpawnTestWindow:  "Mod4-F9",
+			UITestWindow:     "Mod4-F10",
 			FocusLeft:        "Mod4-h",
 			FocusRight:       "Mod4-l",
 			CycleWidth:       "Mod4-w",
@@ -222,6 +224,9 @@ func fillConfigDefaults(cfg *Config) {
 	}
 	if cfg.Keys.SpawnTestWindow == "" {
 		cfg.Keys.SpawnTestWindow = d.Keys.SpawnTestWindow
+	}
+	if cfg.Keys.UITestWindow == "" {
+		cfg.Keys.UITestWindow = d.Keys.UITestWindow
 	}
 	if len(cfg.WidthRatios) == 0 {
 		cfg.WidthRatios = d.WidthRatios

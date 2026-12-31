@@ -7,6 +7,11 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2026-12-31] feature | add FastTracker II widget toolkit and UI Component Test Bench
+
+- Added theme-native FastTracker II (`ft2-clone`) UI widgets (`internal/wm/ui_widgets.go`: `13x12` 3D checkboxes, `11x11` 3D diamond radio buttons, chiseled section frameworks, sunken LCD readout wells, and press-and-release 3D pushbuttons), upgraded `Mod4-p` Plugins & Mods, `Mod4-t` Choose theme, and `Mod4-o` Window Overview, and added the opt-in `ui_test_window` (`Mod4-F10` / `papyrwm-ctl ui-test`) interactive test bench (`internal/wm/plugin_ui_bench.go`).
+- Synced `README.md`, `CHANGELOG.md`, [plugin-system.md](../plugin-system.md), [keyboard-mappings.md](../keyboard-mappings.md), [ipc_plan.md](../ipc_plan.md), and [repo-map.md](repo-map.md).
+
 ## [2026-12-31] fix | resolve adversarial audit findings across plugin system, capture, and docs
 
 - Fixed `PluginHost.SyncConfig` rollback against `oldCfg` + `PluginOverlayHook` teardown, moved `themePicker` ownership onto `themePickerPlugin`, protected modal-to-modal handoffs from dropping X11 focus on failure, guarded modified shortcuts (`Control`/`Alt`/`Mod4`) and added floating-dialog jumping in `window_overview`, wired `plugins.screenshots.mode` defaults, hardened `capture.go` ZPixmap opaque alpha/scanline stride and geometry-only panorama stitching, removed off-loop `time.Sleep` goroutines in `internal/mockclient`, fixed `isExecutableFile` and `papyrwm-ctl` zero-padded workspace JSON, unified overlay font/grouped-list/bevel helpers, added `assertTextBackend` pixel proofs + `MATRIX_TESTS` + CI `make fuzz-smoke`, and synced `CHANGELOG.md`, `README.md`, [plugin-system.md](../plugin-system.md), [workspace_indicator_plan.md](../workspace_indicator_plan.md), [index.md](../index.md), [margins.md](../margins.md), [frame-decorations.md](../frame-decorations.md), [ipc_plan.md](../ipc_plan.md), and [keyboard-mappings.md](../keyboard-mappings.md).
