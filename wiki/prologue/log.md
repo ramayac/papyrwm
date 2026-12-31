@@ -13,6 +13,11 @@ Append-only timeline of wiki maintenance activity.
 - Shipped 8 built-in toggleable plugins: `workspaces` (consolidates onto workspace 1 when disabled), `theme_picker`, `window_overview` (`Mod4-o` searchable cross-workspace switcher), `window_rules` (`WM_CLASS`/instance routing and `float: true`), `minimap` (`Mod4-m` clickable workspace pips + 1D ribbon radar), `screenshots` (shared pure-Go `capture.go` `root`/`window`/`panorama` PNG capture), `debug_session` (`debug-snapshot.json` diagnostic state), and `spawn_test_windows` (shared `internal/mockclient` + `--internal-test-window` fallback).
 - Extended `papyrwm-ctl` with plugin commands and a `python3` `AF_UNIX` fallback; added [plugin-system.md](../plugin-system.md) and updated [index.md](../index.md), [repo-map.md](repo-map.md), [keyboard-mappings.md](../keyboard-mappings.md), and [ipc_plan.md](../ipc_plan.md).
 
+## [2026-12-31] feature | add fasttracker theme and frame style
+
+- Added [fasttracker.json](../../theme/fasttracker.json) with the Triton FastTracker II palette and dedicated `fasttracker` frame renderer (`styleFastTracker`).
+- Updated [frame-decorations.md](../frame-decorations.md), [colors.md](../colors.md), and [index.md](../index.md) with `fasttracker` extents, default buttons, sunken LCD readout bar, and colour roles.
+
 ## [2026-11-22] fix | resolve all 23 audit006 findings (security, logic, perf, docs)
 
 - Resolved all 23 findings from [audit006.md](../audit006.md) on `docs/audit-006`:

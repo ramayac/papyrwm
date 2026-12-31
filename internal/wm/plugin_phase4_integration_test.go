@@ -267,3 +267,94 @@ func TestIntegration_EndToEndPluginCLISpawnSnapshotAndDrawer(t *testing.T) {
 	}
 	assertCleanWMState(t, wm)
 }
+
+func TestIntegration_FastTrackerWithPluginsShowcase(t *testing.T) {
+	wm, client := pickerTestWM(t)
+	wm.initEWMH()
+
+	tr := true
+	cfg := wm.Cfg
+	cfg.Appearance.Theme = styleFastTracker
+	cfg.Appearance.Font = &ConfigFont{Enabled: &tr}
+	if err := wm.applyConfig(cfg); err != nil {
+		t.Fatalf("apply fasttracker theme: %v", err)
+	}
+
+	makeWin := func(title string, fill uint32) *xwindow.Window {
+		w, err := xwindow.Create(client, client.RootWin())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = xproto.ChangeWindowAttributesChecked(client.Conn(), w.Id, xproto.CwBackPixel, []uint32{fill}).Check()
+		_ = ewmh.WmNameSet(client, w.Id, title)
+		client.Sync()
+		wm.manageWindow(w.Id, true)
+		return w
+	}
+
+	w1 := makeWin("FT2 Pattern Editor [00:00]", 0xff1c2b4a)
+	w2 := makeWin("Sample Editor - Kick909.wav", 0xff22382c)
+	wm.MoveFocusedToWorkspace(2)
+	w3 := makeWin("Instrument 01: Synth Lead.xi", 0xff243456)
+	themePump(t, wm.X)
+
+	// 1. Show Ribbon Minimap over FastTracker II theme.
+	mm := wm.plugins.byID[pluginIDMinimap].plugin.(*minimapPlugin)
+	if err := mm.toggleOrFlash(wm); err != nil {
+		t.Fatal(err)
+	}
+	themePump(t, wm.X)
+	path1, err := writeArtifactPNG(captureRoot(t, wm.X), "fasttracker-minimap-showcase.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logLayoutMetadata(t, wm.X, wm, "fasttracker-minimap-showcase", "screenshot", path1, nil)
+	assertLayoutClean(t, wm.X, wm)
+
+	// 2. Open Mod4-p Plugins & Mods drawer over FastTracker II + Minimap.
+	if err := wm.openPluginDrawer(); err != nil {
+		t.Fatal(err)
+	}
+	themePump(t, wm.X)
+	path2, err := writeArtifactPNG(captureRoot(t, wm.X), "fasttracker-plugins-drawer.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logLayoutMetadata(t, wm.X, wm, "fasttracker-plugins-drawer", "screenshot", path2, nil)
+	assertLayoutClean(t, wm.X, wm)
+
+	// 3. Switch directly to Mod4-o Window Overview (verifying modal handoff with Minimap stacked underneath).
+	ov := wm.plugins.byID[pluginIDWindowOverview].plugin.(*windowOverviewPlugin)
+	if err := ov.openPopup(wm); err != nil {
+		t.Fatal(err)
+	}
+	themePump(t, wm.X)
+	if wm.drawer != nil {
+		t.Fatal("opening overview did not close plugin drawer")
+	}
+	path3, err := writeArtifactPNG(captureRoot(t, wm.X), "fasttracker-window-overview.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logLayoutMetadata(t, wm.X, wm, "fasttracker-window-overview", "screenshot", path3, nil)
+	assertLayoutClean(t, wm.X, wm)
+	ov.closePopup(wm, true)
+	themePump(t, wm.X)
+
+	wm.SwitchWorkspace(2)
+	themePump(t, wm.X)
+	w2.Unmap()
+	themePump(t, wm.X)
+	w2.Destroy()
+	themePump(t, wm.X)
+	wm.SwitchWorkspace(0)
+	themePump(t, wm.X)
+	for _, w := range []*xwindow.Window{w1, w3} {
+		w.Unmap()
+		themePump(t, wm.X)
+		w.Destroy()
+		themePump(t, wm.X)
+	}
+	wm.releaseDecorationResources()
+	assertCleanWMState(t, wm)
+}

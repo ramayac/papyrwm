@@ -1,0 +1,23 @@
+{
+  "style": "fasttracker",
+  "titlebar_height": 20,
+  "buttons": {
+    "title_left": ["collapse", "left"],
+    "title_right": ["right", "close"],
+    "bottom_left": [],
+    "bottom_right": []
+  },
+  "colors": {
+    "background": "101420",
+    "border_active": "4975B6",
+    "border_inactive": "515551",
+    "face": "9C9A9C",
+    "highlight": "CECFCE",
+    "shadow": "525552",
+    "outline": "000000",
+    "title_active": "142448",
+    "title_inactive": "282C34",
+    "text_active": "FFFF55",
+    "text_inactive": "9C9A9C"
+  }
+}

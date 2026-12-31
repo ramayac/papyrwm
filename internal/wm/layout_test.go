@@ -232,7 +232,7 @@ func TestWindowHeight(t *testing.T) {
 }
 
 func TestWindowClientHeightSymmetricMargins(t *testing.T) {
-	for _, theme := range []string{"papyr", "win31", "windowmaker"} {
+	for _, theme := range []string{"papyr", "win31", "windowmaker", "fasttracker"} {
 		wm := newWM(nil, DefaultConfig(), 1280, 720)
 		wm.Cfg.Appearance.Theme = theme
 		wm.Theme = Theme{}

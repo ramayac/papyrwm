@@ -24,7 +24,7 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Autostart** — launch apps on WM startup via `~/.config/papyrwm/autostart`
 - **Application runner** — Super+D opens `dmenu`/`rofi`/`wofi`
 - **Drag-to-reorder** — Super+Click+Drag to swap window positions
-- **Retro frame themes** — Windows 3.11-inspired (default) and Window Maker-inspired frames, plus the legacy checkerboard; every theme is a JSON file
+- **Retro frame themes** — Windows 3.11-inspired (default), Window Maker-inspired, and FastTracker II-inspired (`fasttracker`) frames, plus the legacy checkerboard; every theme is a JSON file
 - **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
 - **Built-in plugin system (`Super+P`)** — live toggleable plugins (`workspaces`, `window_overview`, `window_rules`, `theme_picker`, `minimap`, `screenshots`, `debug_session`, `spawn_test_windows`) managed via `Super+P` or `papyrwm-ctl`; see [`wiki/plugin-system.md`](wiki/plugin-system.md)
 - **Floating & dialog handling** — 3-pass classifier (`_NET_WM_WINDOW_TYPE`, `WM_TRANSIENT_FOR`, fixed-size `WM_NORMAL_HINTS`) centers and focuses workspace-following dialogs while leaving popups/menus/tooltips untracked
@@ -150,6 +150,7 @@ Themes are JSON files. The built-in ones live in the repo's
 |---|---|
 | `win31` (default, also for configs that omit the theme) | Windows 3.1/3.11-inspired: teal desktop, navy active caption, grey bevels, square controls |
 | `windowmaker` | Window Maker/NeXTSTEP-inspired: `#505075` desktop, black focused title bar with centered title, raised grey title-bar buttons, bottom resize bar with grips |
+| `fasttracker` | Triton FastTracker II-inspired: `#101420` tracker desktop, chiseled `#9C9A9C` grey panels, sunken `#142448` navy LCD readout bar with `#FFFF55` yellow text, pixel tracker glyphs |
 | `papyr` | The original 8px gold checkerboard frame |
 | `dark-plus` | VS Code Dark+-inspired charcoal desktop and controls, blue focused caption, light text; uses win31 geometry |
 | `motif` | Sun OpenWindows/Motif-era: `#3FA0C0` desktop, light-grey faces, black outlines, darker grey focused caption with black text; uses win31 geometry |
@@ -197,8 +198,8 @@ and background, not application/toolkit settings. No external picker is needed.
 
 #### Theme files
 
-Each theme file sets a `style` (the renderer: `papyr`, `win31` or
-`windowmaker`), a `titlebar_height`, optional `buttons` placement and **every** colour role:
+Each theme file sets a `style` (the renderer: `papyr`, `win31`,
+`windowmaker`, or `fasttracker`), a `titlebar_height`, optional `buttons` placement and **every** colour role:
 
 ```json
 {
@@ -495,6 +496,8 @@ PapyrWM/
 ├── theme/                        # Built-in theme JSON files (embedded via go:embed)
 │   ├── dark-plus.json
 │   ├── embed.go
+│   ├── fasttracker.json
+│   ├── motif.json
 │   ├── papyr.json
 │   ├── win31.json
 │   └── windowmaker.json

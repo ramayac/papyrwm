@@ -335,9 +335,12 @@ func TestWorkspaceEdgeCases(t *testing.T) {
 	}
 	ws.ClampRatios(-1) // negative maxIdx is a safe no-op
 
-	// defaultButtons covers both windowmaker and win31 styles.
+	// defaultButtons covers windowmaker, fasttracker, and win31 styles.
 	if b := defaultButtons(styleWindowMaker); len(b.TitleLeft) != 2 || len(b.BottomLeft) != 0 {
 		t.Errorf("unexpected windowmaker default buttons: %+v", b)
+	}
+	if b := defaultButtons(styleFastTracker); len(b.TitleLeft) != 2 || len(b.BottomLeft) != 0 {
+		t.Errorf("unexpected fasttracker default buttons: %+v", b)
 	}
 	if b := defaultButtons(styleWin31); len(b.TitleLeft) != 1 || len(b.BottomLeft) != 1 {
 		t.Errorf("unexpected win31 default buttons: %+v", b)
