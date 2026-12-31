@@ -26,6 +26,7 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Drag-to-reorder** — Super+Click+Drag to swap window positions
 - **Retro frame themes** — Windows 3.11-inspired (default) and Window Maker-inspired frames, plus the legacy checkerboard; every theme is a JSON file
 - **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
+- **Built-in plugin system (`Super+P`)** — live toggleable plugins (`workspaces`, `window_overview`, `window_rules`, `theme_picker`, `minimap`, `screenshots`, `debug_session`, `spawn_test_windows`) managed via `Super+P` or `papyrwm-ctl`; see [`wiki/plugin-system.md`](wiki/plugin-system.md)
 - **Floating & dialog handling** — 3-pass classifier (`_NET_WM_WINDOW_TYPE`, `WM_TRANSIENT_FOR`, fixed-size `WM_NORMAL_HINTS`) centers and focuses workspace-following dialogs while leaving popups/menus/tooltips untracked
 - **Optional antialiased fonts** — bundled Go Regular or your own `.ttf`/`.otf`, rendered in pure Go (off by default)
 - **0 C dependencies** — pure Go; direct modules are only `jezek/xgb`, `jezek/xgbutil` and `golang.org/x/image`
@@ -70,7 +71,11 @@ make build
 |---|---|
 | `Super + Return` | Launch terminal (tries `terminals` list in config) |
 | `Super + D` | Open application runner (`dmenu_run` → `rofi` → `wofi`) |
+| `Super + P` | Open interactive Plugins & Mods drawer (Space toggles + saves; Enter/Escape closes) |
 | `Super + T` | Open live theme picker (Up/Down applies and saves; Enter/Escape closes) |
+| `Super + O` | Open searchable cross-workspace window overview |
+| `Super + M` | Toggle or flash the workspace & 1D ribbon minimap HUD |
+| `Print` / `Super + Print` | Capture full-screen / focused-window PNG screenshot |
 | `Super + H` | Focus previous window (left) |
 | `Super + L` | Focus next window (right) |
 | `Super + W` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
@@ -383,6 +388,14 @@ papyrwm-ctl move-to-workspace <N>  # Move focused window to workspace N (1-based
 papyrwm-ctl reload                 # Reload configuration from config.json
 papyrwm-ctl list-windows           # Return JSON list of windows, ratios, and focus
 papyrwm-ctl get-focused            # Return JSON info for the focused window
+papyrwm-ctl list-plugins           # Return JSON list of plugins and enabled states
+papyrwm-ctl toggle-plugin <id>     # Toggle a plugin live and persist to config.json
+papyrwm-ctl plugins-popup          # Open the Super+P Plugins & Mods drawer
+papyrwm-ctl overview               # Open the Super+O searchable window overview
+papyrwm-ctl minimap                # Toggle or flash the Super+M ribbon minimap
+papyrwm-ctl screenshot [mode]      # Save PNG screenshot (root, window, panorama)
+papyrwm-ctl debug-snapshot         # Dump live WM diagnostic JSON (when debug_session enabled)
+papyrwm-ctl spawn-test-window [c]  # Spawn coloured test client (when spawn_test_windows enabled)
 papyrwm-ctl save-session           # Save session state to session.json
 papyrwm-ctl clear-session          # Close all windows and clear session
 papyrwm-ctl quit                   # Quit PapyrWM cleanly

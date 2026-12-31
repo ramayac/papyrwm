@@ -8,6 +8,8 @@ references: ["source:internal/wm/theme_picker.go", "source:internal/wm/text.go",
 ---
 # Workspace Indicator Overlay Plan
 
+> **Implemented & Extended:** Shipped as the built-in `minimap` plugin (combining clickable workspace pips with a live 1D active-ribbon radar); see [plugin-system.md](plugin-system.md).
+
 ## Summary
 
 Now that multi-workspaces are live (`Super+1..0`, `Super+Shift+1..0`, default 5

@@ -35,7 +35,7 @@ Protocol:    Newline-delimited JSON (one JSON object per line)
 ### Protocol Schema
 
 Every request is a single JSON object on one line:
-`{"command":"<cmd>"}` (or `{"command":"<cmd>","arg":<int>}` for workspace commands).
+`{"command":"<cmd>"}` (with optional `"arg":<int>` or `"target":"<string>"`).
 
 Every response is a single JSON object on one line:
 `{"ok": <bool>, "error": "<string, optional>", "data": <object, optional>}`
@@ -71,8 +71,18 @@ Examples:
 | `save-session` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `clear-session` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `list-windows` | — | `ok`, `data: {windows, total, focused_idx, active_workspace, total_workspaces}` | Lock-free atomic snapshot |
-| `list-workspaces` | — | `ok`, `data: {workspaces[]}` | *(Future)* |
 | `get-focused` | — | `ok`, `data: {id, idx, width_ratio}` | Lock-free atomic snapshot |
+| `list-plugins` | — | `ok`, `data: {plugins[], total}` | Lock-free atomic snapshot |
+| `enable-plugin` | `target` (plugin ID) | `ok`, `data: PluginInfo`, `error?` | Event loop + atomic `config.json` save |
+| `disable-plugin` | `target` (plugin ID) | `ok`, `data: PluginInfo`, `error?` | Event loop + atomic `config.json` save |
+| `toggle-plugin` | `target` (plugin ID) | `ok`, `data: PluginInfo`, `error?` | Event loop + atomic `config.json` save |
+| `plugins-popup` | — | `ok`, `error?` | Event loop (`Mod4-p` drawer) |
+| `theme-picker` | — | `ok`, `error?` | Event loop (`theme_picker` plugin) |
+| `overview` | — | `ok`, `error?` | Event loop (`window_overview` plugin) |
+| `minimap` | — | `ok`, `data: {visible}`, `error?` | Event loop (`minimap` plugin) |
+| `screenshot` | `target?` (`root`\|`window`\|`panorama`) | `ok`, `data: {path, mode, width, height}`, `error?` | Event loop (`screenshots` plugin) |
+| `debug-snapshot` | — | `ok`, `data: DebugSnapshot`, `error?` | Event loop (`debug_session` plugin) |
+| `spawn-test-window` | `target?` (color/label) | `ok`, `data: {name, color, binary}`, `error?` | Event loop (`spawn_test_windows` plugin) |
 
 ### Decision Records
 
@@ -136,8 +146,7 @@ It derives the socket from `DISPLAY` and prefers:
 2. `~/.config/papyrwm/papyrwm-<display>.sock`
 3. legacy fallback `~/.config/papyrwm/ipc.sock` (compat)
 
-It validates commands before socket I/O, sends a one-line JSON request, and
-exits non-zero when reply includes `"ok":false`.
+It validates commands before socket I/O, connects via `socat`, `nc`, or `python3` stdlib `AF_UNIX`, sends a one-line JSON request, and exits non-zero when reply includes `"ok":false`.
 
 ### Session lifecycle
 
@@ -181,5 +190,6 @@ exits non-zero when reply includes `"ok":false`.
 
 ## Related
 
+- [plugin-system.md](plugin-system.md) — plugin-contributed IPC commands and disabled-plugin gating
 - [keyboard-mappings.md](keyboard-mappings.md) — keyboard equivalents of IPC commands
 - [functional_core_plan.md](functional_core_plan.md) — workspace IPC commands and E2E tests
