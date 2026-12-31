@@ -279,13 +279,18 @@ func (wm *PapyrWM) currentFocusedManaged() xproto.Window {
 
 // manageDialog centers, tracks, and optionally maps & focuses a floating dialog.
 func (wm *PapyrWM) manageDialog(winID, parent xproto.Window, winW, winH int, attrs *xproto.GetWindowAttributesReply, focus bool) {
+	wm.manageDialogOnWorkspace(winID, parent, wm.dialogWorkspace(parent), winW, winH, attrs, focus)
+}
+
+func (wm *PapyrWM) manageDialogOnWorkspace(winID, parent xproto.Window, wsIdx, winW, winH int, attrs *xproto.GetWindowAttributesReply, focus bool) {
 	if wm.X == nil || wm.xDead.Load() {
 		return
 	}
 	if wm.dialogs == nil {
 		wm.dialogs = make(map[xproto.Window]*floatingDialog)
 	}
-	wsIdx := wm.dialogWorkspace(parent)
+	wm.activeWS()
+	wsIdx = max(0, min(len(wm.Workspaces)-1, wsIdx))
 	cx, cy := centerDialogRect(wm.ScreenWidth, wm.ScreenHeight, winW, winH)
 
 	existing, tracked := wm.dialogs[winID]

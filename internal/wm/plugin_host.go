@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/jezek/xgb/xproto"
+	"github.com/jezek/xgbutil/xevent"
 )
 
 // Canonical plugin group titles displayed in the Mod4-p Plugins drawer.
@@ -119,6 +120,13 @@ type PluginOverlayHook interface {
 	ReleaseResources(wm *PapyrWM)
 }
 
+// PluginClientMessageHook is an optional hook allowing plugins to process
+// custom root ClientMessage events (such as background timer notifications)
+// on the single X11 event-loop thread.
+type PluginClientMessageHook interface {
+	HandleClientMessage(wm *PapyrWM, e xevent.ClientMessageEvent) bool
+}
+
 // PluginCleanAsserter is an optional test-invariant hook verifying zero leaked
 // resources after releaseDecorationResources().
 type PluginCleanAsserter interface {
@@ -150,7 +158,10 @@ func newPluginHost(plugins ...Plugin) *PluginHost {
 func defaultPlugins() []Plugin {
 	return []Plugin{
 		newWorkspacesPlugin(),
+		newWindowOverviewPlugin(),
+		newWindowRulesPlugin(),
 		newThemePickerPlugin(),
+		newMinimapPlugin(),
 	}
 }
 
@@ -393,6 +404,21 @@ func (h *PluginHost) emitFullscreenChange(wm *PapyrWM, active bool) {
 			lh.OnFullscreenChange(wm, active)
 		}
 	}
+}
+
+func (h *PluginHost) handleClientMessage(wm *PapyrWM, ev xevent.ClientMessageEvent) bool {
+	if h == nil {
+		return false
+	}
+	for _, e := range h.entries {
+		if !e.enabled.Load() {
+			continue
+		}
+		if ch, ok := e.plugin.(PluginClientMessageHook); ok && ch.HandleClientMessage(wm, ev) {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *PluginHost) ownsWindow(win xproto.Window) bool {
