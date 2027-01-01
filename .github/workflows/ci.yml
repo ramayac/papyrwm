@@ -55,11 +55,8 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             gcc libc6-dev make socat x11-utils x11-xserver-utils xfonts-base xvfb
 
-      - name: Run unit tests (race detector)
-        run: CGO_ENABLED=1 go test -v -count=1 -race ./...
-
-      - name: Run integration tests (race detector)
-        run: CGO_ENABLED=1 go test -v -count=1 -race -tags=integration -timeout=120s ./...
+      - name: Run unit and integration tests (race detector)
+        run: CGO_ENABLED=1 go test -v -count=1 -race -tags=integration -timeout=300s ./...
 
       - name: Run config matrix integration tests (with screenshots)
         run: make test-matrix-artifacts
