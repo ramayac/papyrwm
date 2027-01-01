@@ -149,6 +149,19 @@ func (wm *PapyrWM) commitConfigChecked(prepared preparedConfig) error {
 	return nil
 }
 
+// reloadConfigFromDisk parses config.json and applies it transactionally.
+func (wm *PapyrWM) reloadConfigFromDisk() error {
+	newCfg, err := reloadConfig()
+	if err != nil {
+		return err
+	}
+	if err := wm.applyConfig(newCfg); err != nil {
+		log.Printf("Config reload FAILED: %v — keeping old config", err)
+		return err
+	}
+	return nil
+}
+
 // registerBindings detaches and re-attaches all key/mouse grabs from wm.Cfg.
 // Must be called from the main event loop goroutine.
 func (wm *PapyrWM) registerBindings() {
@@ -192,7 +205,19 @@ func (wm *PapyrWM) registerBindings() {
 		}},
 		{"FocusLeft", cfg.Keys.FocusLeft, wm.ScrollLeft},
 		{"FocusRight", cfg.Keys.FocusRight, wm.ScrollRight},
+		{"PanLeft", cfg.Keys.PanLeft, wm.PanLeft},
+		{"PanRight", cfg.Keys.PanRight, wm.PanRight},
+		{"PanHome", cfg.Keys.PanHome, wm.PanHome},
+		{"PanEnd", cfg.Keys.PanEnd, wm.PanEnd},
+		{"MoveLeft", cfg.Keys.MoveLeft, wm.MoveFocusedLeft},
+		{"MoveRight", cfg.Keys.MoveRight, wm.MoveFocusedRight},
 		{"CycleWidth", cfg.Keys.CycleWidth, wm.CycleWidth},
+		{"Reload", cfg.Keys.Reload, func() {
+			if err := wm.reloadConfigFromDisk(); err != nil {
+				log.Printf("Config reload FAILED: %v", err)
+			}
+		}},
+		{"Restart", cfg.Keys.Restart, wm.Restart},
 		{"SaveSession", cfg.Keys.SaveSession, func() {
 			if err := wm.SaveSession(); err != nil {
 				log.Printf("SaveSession FAILED: %v", err)
@@ -203,6 +228,9 @@ func (wm *PapyrWM) registerBindings() {
 		{"CloseWindow", cfg.Keys.CloseWindow, wm.CloseFocusedWindow},
 	}
 	for _, k := range keys {
+		if k.key == "" {
+			continue
+		}
 		if err := keybind.KeyPressFun(func(xu *xgbutil.XUtil, e xevent.KeyPressEvent) {
 			wm.debugf("Key: %s (%s)", k.name, k.key)
 			k.run()
@@ -245,13 +273,14 @@ func (wm *PapyrWM) registerBindings() {
 			wm.DragStartX = int(e.RootX)
 			wm.DragWinIdx = clickIdx
 			wm.FocusIdx = clickIdx
+			wm.activeWS().AttachCamera()
 			wm.Relayout()
 		}
 	}).Connect(wm.X, root, cfg.Mouse.DragReorder, false, true)
 
 	mousebind.ButtonPressFun(func(xu *xgbutil.XUtil, e xevent.ButtonPressEvent) {
 		clickIdx := wm.findWindowIndexAt(e.RootX)
-		if clickIdx != -1 && clickIdx != wm.FocusIdx {
+		if clickIdx != -1 && (clickIdx != wm.FocusIdx || wm.activeWS().CameraDetached) {
 			wm.debugf("Mouse: ClickToFocus (%s) rootX=%d  %d→%d", cfg.Mouse.ClickToFocus, e.RootX, wm.FocusIdx, clickIdx)
 			wm.focusAndAnimate(clickIdx)
 		}

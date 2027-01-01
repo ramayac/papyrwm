@@ -66,10 +66,9 @@ flowchart LR
    - Interactive `Mod4+1..0` pressing the already-active workspace optionally
      toggles to `PrevWS` (controlled by `workspace_back_and_forth: bool`, default
      `true` for keybinds only, never for EWMH/IPC).
-4. **EWMH-Aware `adoptExistingWindows` ([main.go](../internal/wm/main.go)):**
-   - Read root `_NET_CURRENT_DESKTOP` at startup (clamped to `len(wm.Workspaces)`)
-     and per-window `_NET_WM_DESKTOP` when adopting existing windows, preserving
-     workspace placement if PapyrWM starts over an existing X session.
+4. **✅ EWMH-Aware `adoptExistingWindows` ([main.go](../internal/wm/main.go)) — Implemented:**
+   - Reads root `_NET_CURRENT_DESKTOP` at startup (`restoreCurrentDesktopFromRoot()`, clamped to `len(wm.Workspaces)`)
+     and per-window `_NET_WM_DESKTOP` (plus `WM_STATE=NormalState` for inactive workspaces) when adopting existing windows across restarts.
 
 ### Tests
 - **Unit (`workspace_test.go`):** `nextPopulatedWorkspace` / `prevPopulatedWorkspace`
@@ -147,19 +146,21 @@ with zero new dependencies.
      (sets `cmd.Dir = dir`).
    - Config key `keys.terminal_here` (default `"Mod4-Shift-Return"`) + IPC
      `terminal-here`.
-2. **Declarative `WM_CLASS` Window Rules ([config.go](../internal/wm/config.go), [main.go](../internal/wm/main.go)):**
-   - Optional `"rules"` array in `config.json`:
+2. **✅ Declarative `WM_CLASS` Window Rules ([plugin_window_rules.go](../internal/wm/plugin_window_rules.go), [config.go](../internal/wm/config.go), [main.go](../internal/wm/main.go)) — Implemented:**
+   - Optional `"rules"` array in `config.json` (with case-insensitive `*`/`?` glob support plus `WM_CLIENT_LEADER`/`_NET_WM_PID` group affinity for pinned apps like Steam):
      ```json
      {
        "rules": [
-         { "class": "Firefox", "workspace": 2, "width_ratio": 0.75 },
-         { "class": "copyq", "float": true }
+         { "class": "Google-chrome", "workspace": 1 },
+         { "class": "Code", "workspace": 2, "width_ratio": 0.75 },
+         { "class": "steam*", "workspace": 3 },
+         { "instance": "copyq", "float": true }
        ]
      }
      ```
-   - Pure matcher `matchWindowRule(rules, class, instance)` evaluated in
-     `manageWindow` (only when not already routed by session restore), reusing
-     `icccm.WmClassGet`. Validated in `parseConfig` and hot-reloaded in
+   - Pure matcher `matchWindowRule` inside the `window_rules` plugin, evaluated in
+     `manageWindow` (only when not already routed by session restore or adoption), reusing
+     `icccm.WmClassGet`. Validated in `validateConfigWithHost` and hot-reloaded in
      `applyConfig`.
 3. **Optional LIFO Window Stash (Scratchpad):**
    - Small LIFO slice `wm.stash []xproto.Window` (max 8) holding hidden windows
@@ -195,13 +196,12 @@ refinements to the planned workspace indicator and `picom` coexistence.
      - Sweep `Frames`/`Workspaces` with `GetGeometry` to drop any ghost clients
        whose destroy events were missed.
      - Run idempotent `adoptExistingWindows()` to recapture stray top-levels.
-2. **Optional In-Place Restart (`papyrwm-ctl restart`):**
-   - Clean ICCCM handoff: release decoration resources, un-reparent all framed
-     clients back to root (`ReparentWindow` + `ChangeSaveSet(Delete)` + destroy
-     frames, preserving `_NET_WM_DESKTOP` and `_NET_CURRENT_DESKTOP`), drop
-     `SubstructureRedirectMask` and `X.Sync()`, resolve
+2. **✅ In-Place Restart (`papyrwm-ctl restart` / `Mod4-Shift-r`) — Implemented:**
+   - Clean ICCCM handoff in `wm_lifecycle.go` (`Restart()` / `execRestart()`): exits fullscreen, un-reparents all framed
+     clients back to root (preserving `_NET_WM_DESKTOP`, `_NET_CURRENT_DESKTOP`, and `WM_STATE=NormalState`), drops
+     `SubstructureRedirectMask` and calls `X.Sync()`, resolves
      `strings.TrimSuffix(os.Readlink("/proc/self/exe"), " (deleted)")`, and
-     `syscall.Exec` with `--no-autostart` (keeping `X` open if `Exec` fails).
+     execs with `--no-autostart`.
 3. **Workspace Indicator Visual Rhythm (extends [workspace_indicator_plan.md](workspace_indicator_plan.md)):**
    - When `len(wm.Workspaces) > 5`, add a slightly wider group gap after cells 3,
      6, and 9 (`[1 2 3] · [4 5 6] · [7 8 9] · [0]`).

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -189,6 +188,20 @@ func (s *IPCServer) Stop() {
 	}
 }
 
+// WaitStopped waits up to timeout for any in-flight IPC handler goroutines
+// (such as "restart" flushing its reply) to exit.
+func (s *IPCServer) WaitStopped(timeout time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		s.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+	}
+}
+
 // acceptLoop accepts incoming connections and spawns bounded handlers.
 // Implements exponential backoff on error to prevent spinning.
 func (s *IPCServer) acceptLoop() {
@@ -321,8 +334,9 @@ func (s *IPCServer) dispatch(raw []byte) string {
 		return marshalResp(res.ok, res.err, res.data)
 
 	// Mutating commands — post to main event loop via ClientMessage and wait for result.
-	case "plugins-popup", "focus-left", "focus-right", "cycle-width", "close-window",
-		"quit", "reload", "save-session", "clear-session":
+	case "plugins-popup", "focus-left", "focus-right", "pan-left", "pan-right", "pan-home", "pan-end",
+		"move-left", "move-right", "cycle-width", "close-window",
+		"quit", "reload", "restart", "save-session", "clear-session":
 		res := s.wm.postIPCRequest(req)
 		return marshalResp(res.ok, res.err, res.data)
 
@@ -345,6 +359,8 @@ func (s *IPCServer) handleListWindows() string {
 		"windows":          snap.Windows,
 		"total":            len(snap.Windows),
 		"focused_idx":      snap.FocusIdx,
+		"camera_idx":       snap.CameraIdx,
+		"camera_detached":  snap.CameraDetached,
 		"active_workspace": snap.ActiveWorkspace,
 		"total_workspaces": snap.TotalWorkspaces,
 	})
@@ -401,6 +417,8 @@ type winInfo struct {
 type ipcSnapshot struct {
 	Windows         []winInfo
 	FocusIdx        int
+	CameraIdx       int
+	CameraDetached  bool
 	ActiveWorkspace int
 	TotalWorkspaces int
 	Plugins         []PluginInfo
@@ -439,6 +457,8 @@ func (wm *PapyrWM) publishIPCSnapshot() {
 	wm.ipcSnap.Store(&ipcSnapshot{
 		Windows:         wins,
 		FocusIdx:        ws.FocusIdx,
+		CameraIdx:       ws.EffectiveCameraIdx(),
+		CameraDetached:  ws.CameraDetached,
 		ActiveWorkspace: wm.ActiveWS + 1, // 1-based for user/CLI display
 		TotalWorkspaces: len(wm.Workspaces),
 		Plugins:         plugins,
@@ -546,6 +566,18 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 		wm.ScrollLeft()
 	case "focus-right":
 		wm.ScrollRight()
+	case "pan-left":
+		wm.PanLeft()
+	case "pan-right":
+		wm.PanRight()
+	case "pan-home":
+		wm.PanHome()
+	case "pan-end":
+		wm.PanEnd()
+	case "move-left":
+		wm.MoveFocusedLeft()
+	case "move-right":
+		wm.MoveFocusedRight()
 	case "cycle-width":
 		wm.CycleWidth()
 	case "close-window":
@@ -553,15 +585,9 @@ func (wm *PapyrWM) handleIPCCommand(e xevent.ClientMessageEvent) {
 	case "quit":
 		wm.Quit()
 	case "reload":
-		newCfg, err := reloadConfig()
-		if err != nil {
-			cmdErr = err
-			break
-		}
-		if err := wm.applyConfig(newCfg); err != nil {
-			log.Printf("Config reload FAILED: %v — keeping old config", err)
-			cmdErr = err
-		}
+		cmdErr = wm.reloadConfigFromDisk()
+	case "restart":
+		wm.Restart()
 	case "save-session":
 		if err := wm.SaveSession(); err != nil {
 			cmdErr = err

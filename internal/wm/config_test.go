@@ -33,8 +33,20 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Keys.FocusRight != "Mod4-l" {
 		t.Errorf("expected FocusRight=Mod4-l, got %s", cfg.Keys.FocusRight)
 	}
+	if cfg.Keys.PanLeft != "Mod4-Left" || cfg.Keys.PanRight != "Mod4-Right" ||
+		cfg.Keys.PanHome != "Mod4-Home" || cfg.Keys.PanEnd != "Mod4-End" {
+		t.Errorf("unexpected pan bindings: %+v", cfg.Keys)
+	}
+	if cfg.Keys.WorkspacePrev != "Mod4-Up" || cfg.Keys.WorkspaceNext != "Mod4-Down" ||
+		cfg.Keys.MoveLeft != "Mod4-Shift-Left" || cfg.Keys.MoveRight != "Mod4-Shift-Right" ||
+		cfg.Keys.MoveWorkspacePrev != "Mod4-Shift-Up" || cfg.Keys.MoveWorkspaceNext != "Mod4-Shift-Down" {
+		t.Errorf("unexpected directional move/workspace bindings: %+v", cfg.Keys)
+	}
 	if cfg.Keys.CycleWidth != "Mod4-w" {
 		t.Errorf("expected CycleWidth=Mod4-w, got %s", cfg.Keys.CycleWidth)
+	}
+	if cfg.Keys.Reload != "Mod4-Control-r" || cfg.Keys.Restart != "Mod4-Shift-r" {
+		t.Errorf("unexpected reload/restart bindings: reload=%s restart=%s", cfg.Keys.Reload, cfg.Keys.Restart)
 	}
 	if cfg.Keys.SaveSession != "Mod4-Shift-s" {
 		t.Errorf("expected SaveSession=Mod4-Shift-s, got %s", cfg.Keys.SaveSession)

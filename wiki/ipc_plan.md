@@ -61,6 +61,12 @@ Examples:
 |---|---|---|---|
 | `focus-left` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `focus-right` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `pan-left` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `pan-right` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `pan-home` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `pan-end` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `move-left` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `move-right` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `workspace` | `arg` (1-based int) | `ok`, `error?` | Event loop (ClientMessage) |
 | `move-to-workspace` | `arg` (1-based int) | `ok`, `error?` | Event loop (ClientMessage) |
 | `cycle-width` | — | `ok`, `error?` | Event loop (ClientMessage) |
@@ -68,9 +74,10 @@ Examples:
 | `close-window` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `quit` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `reload` | — | `ok`, `error?` | Event loop (ClientMessage) |
+| `restart` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `save-session` | — | `ok`, `error?` | Event loop (ClientMessage) |
 | `clear-session` | — | `ok`, `error?` | Event loop (ClientMessage) |
-| `list-windows` | — | `ok`, `data: {windows, total, focused_idx, active_workspace, total_workspaces}` | Lock-free atomic snapshot |
+| `list-windows` | — | `ok`, `data: {windows, total, focused_idx, camera_idx, camera_detached, active_workspace, total_workspaces}` | Lock-free atomic snapshot |
 | `get-focused` | — | `ok`, `data: {id, idx, width_ratio}` | Lock-free atomic snapshot |
 | `list-plugins` | — | `ok`, `data: {plugins[], total}` | Lock-free atomic snapshot |
 | `enable-plugin` | `target` (plugin ID) | `ok`, `data: PluginInfo`, `error?` | Event loop + atomic `config.json` save |

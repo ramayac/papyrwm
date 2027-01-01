@@ -33,7 +33,7 @@ func (p *workspacesPlugin) KeyBindings(wm *PapyrWM) []PluginKeyBinding {
 	if wsCount == 0 {
 		wsCount = wm.effectiveWorkspaceCount(wm.Cfg)
 	}
-	bindings := make([]PluginKeyBinding, 0, min(wsCount, len(wsKeys))*2)
+	bindings := make([]PluginKeyBinding, 0, min(wsCount, len(wsKeys))*2+4)
 	for i := 0; i < wsCount && i < len(wsKeys); i++ {
 		idx := i
 		bindings = append(bindings,
@@ -48,6 +48,16 @@ func (p *workspacesPlugin) KeyBindings(wm *PapyrWM) []PluginKeyBinding {
 				Run:  func() { wm.MoveFocusedToWorkspace(idx) },
 			},
 		)
+	}
+	for _, b := range []PluginKeyBinding{
+		{Name: "WorkspacePrev", Key: wm.Cfg.Keys.WorkspacePrev, Run: func() { wm.SwitchWorkspaceRelative(-1) }},
+		{Name: "WorkspaceNext", Key: wm.Cfg.Keys.WorkspaceNext, Run: func() { wm.SwitchWorkspaceRelative(1) }},
+		{Name: "MoveWorkspacePrev", Key: wm.Cfg.Keys.MoveWorkspacePrev, Run: func() { wm.MoveFocusedToWorkspaceRelative(-1) }},
+		{Name: "MoveWorkspaceNext", Key: wm.Cfg.Keys.MoveWorkspaceNext, Run: func() { wm.MoveFocusedToWorkspaceRelative(1) }},
+	} {
+		if b.Key != "" {
+			bindings = append(bindings, b)
+		}
 	}
 	return bindings
 }

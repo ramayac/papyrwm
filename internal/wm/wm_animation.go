@@ -118,6 +118,7 @@ func (wm *PapyrWM) slideWindowLeft(clientID xproto.Window) {
 		if w == clientID && i > 0 {
 			wm.swapWindows(i, i-1)
 			wm.FocusIdx = i - 1
+			wm.activeWS().AttachCamera()
 			wm.animateTo(wm.FocusIdx)
 			return
 		}
@@ -131,6 +132,7 @@ func (wm *PapyrWM) slideWindowRight(clientID xproto.Window) {
 		if w == clientID && i < len(wm.Windows)-1 {
 			wm.swapWindows(i, i+1)
 			wm.FocusIdx = i + 1
+			wm.activeWS().AttachCamera()
 			wm.animateTo(wm.FocusIdx)
 			return
 		}

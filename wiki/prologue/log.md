@@ -7,6 +7,13 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2027-01-01] feature | merge PR #17 decoupled panning, directional shortcuts, window_rules globs & in-place restart
+
+- Fixed framed-client misalignment bug (Steam Friends List, KCalc): added `EventMaskSubstructureRedirect` + `ConfigureRequestFun`/`MapRequestFun` to reparenting frames in `internal/wm/frame.go` (plus `TestIntegration_FramedClientConfigureRequestBlocked`) and documented in [lessons.md](../lessons.md).
+- Added decoupled camera panning (`Workspace.CameraDetached`/`CameraIdx`, `Super+Left`/`Right`/`Home`/`End`, IPC `pan-*`) keeping keyboard focus unchanged until clicking another window or explicitly focusing.
+- Added directional & lifecycle shortcuts (`Super+Up`/`Down`, `Super+Shift+Left`/`Right`/`Up`/`Down`, `Super+Control+R`, `Super+Shift+R`) while preserving core/plugin shortcuts (`Super+Return`, `Super+P`, `Super+T`, `Super+Shift+C`, `Super+Shift+Q`).
+- Folded `*`/`?` glob matching and `WM_CLIENT_LEADER`/`_NET_WM_PID` pinned-app workspace affinity into `internal/wm/plugin_window_rules.go`, and added in-place restart (`Restart()`, `--no-autostart`, EWMH-aware `adoptExistingWindows()`); synced [keyboard-mappings.md](../keyboard-mappings.md), [ipc_plan.md](../ipc_plan.md), and [tile_inspired_roadmap.md](../tile_inspired_roadmap.md).
+
 ## [2027-01-01] ci | migrate to ramayac/workflows on ubuntu-slim and fix ARGB theme test
 
 - Fixed `TestIntegration_ARGB32BitFrame` (`internal/wm/crash_integration_test.go`) to compare against `wm.decorationTheme().Palette.Face` instead of hardcoded `win31` `0xffc0c0c0` after `fasttracker` became the default theme.
