@@ -67,6 +67,7 @@ func pickerTestWM(t *testing.T) (*PapyrWM, *xgbutil.XUtil) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	themePumpPeers.Store(X, client)
 	t.Cleanup(func() {
 		for _, f := range wm.Frames {
 			wm.destroyFrame(f)
@@ -74,6 +75,7 @@ func pickerTestWM(t *testing.T) (*PapyrWM, *xgbutil.XUtil) {
 		wm.Windows = nil
 		wm.Frames = make(map[xproto.Window]*Frame)
 		themePump(t, X)
+		themePumpPeers.Delete(X)
 		client.Conn().Close()
 	})
 	return wm, client

@@ -232,7 +232,7 @@ func TestThemeSaveWriteFailure(t *testing.T) {
 		t.Fatal("expected temporary file creation error")
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != `{"appearance":{"theme":"papyr"}}` || wm.Theme.Name != "win31" {
+	if err != nil || string(data) != `{"appearance":{"theme":"papyr"}}` || wm.Theme.Name != defaultThemeName {
 		t.Fatal("write failure did not preserve file/live theme")
 	}
 	entries, err := os.ReadDir(dir)

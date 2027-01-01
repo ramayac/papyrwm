@@ -115,7 +115,7 @@ fi
 
 REPLY=""
 if command -v socat >/dev/null 2>&1; then
-    REPLY=$(printf "%s\n" "$PAYLOAD" | socat - "UNIX-CONNECT:$SOCK" 2>/dev/null) || {
+    REPLY=$(printf "%s\n" "$PAYLOAD" | socat -t 5 - "UNIX-CONNECT:$SOCK" 2>/dev/null) || {
         echo "Error: Cannot connect to PapyrWM IPC socket at $SOCK"
         echo "Is PapyrWM running?"
         exit 1

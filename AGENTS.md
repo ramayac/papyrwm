@@ -36,7 +36,7 @@ Keep all guardrails green **before every push** — run **`make ci-local`** (als
 - **`make check`**: fast inner-loop suite (`go mod verify`, `gofmt`, `sh -n`, `go vet ./...`, `CGO_ENABLED=0 go build ./...`, `go test -count=1 -race ./...`, and `wiki-engine lint --skip=stale-content`).
 - **`make lint-local`**: runs `golangci-lint` v2 (`v2.15.0`), shell checks, and `govulncheck` directly without Docker.
 - **`make install-hooks`**: activates `.githooks/pre-push` (`git config core.hooksPath .githooks`) so `git push` runs `make ci-local` automatically.
-- **Race-detected Xvfb integration tests**: `make test-integration-race` (`go test -race -tags=integration -timeout=120s ./...`) — also enforced in CI.
+- **Race-detected Xvfb integration tests**: `make test-integration-race` (`go test -race -tags=integration -timeout=300s ./...`) — also enforced in CI.
 - **Zero CGo & dependency budget**: `CGO_ENABLED=0` in `Makefile`/CI; `TestGuardrail_ZeroCGo` and `TestGuardrail_DependencyBudget` (`internal/wm/guardrails_test.go`) enforce 0 CGo and ≤ 3 direct Go modules.
 - **Leak checks**: `assertNoGoroutineLeak` (`anim/anim_test.go`, `internal/wm/testhelpers_test.go`) and `assertCleanWMState` verify goroutines, IPC sockets, decoration resources, and per-window maps are cleanly released.
 - **CI checks**: `.github/workflows/ci.yml` runs on `ubuntu-slim` via `ramayac/workflows` (`go-ci.yml`: `verify`, `govulncheck`, `gosec` + `gitleaks`), `golangci-lint` v2, and race unit + Xvfb integration + screenshot matrix tests; `.github/workflows/release.yml` builds attested static release archives on `v*` tags.

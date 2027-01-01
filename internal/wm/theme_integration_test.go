@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jezek/xgb"
@@ -30,8 +31,13 @@ func internAtom(X *xgbutil.XUtil, name string) xproto.Atom {
 	return reply.Atom
 }
 
+var themePumpPeers sync.Map // map[*xgbutil.XUtil]*xgbutil.XUtil
+
 func themePump(t *testing.T, X *xgbutil.XUtil) {
 	t.Helper()
+	if peer, ok := themePumpPeers.Load(X); ok {
+		peer.(*xgbutil.XUtil).Sync()
+	}
 	atom := internAtom(X, "PAPYRWM_TEST_DRAIN")
 	if err := xproto.ChangeWindowAttributesChecked(X.Conn(), X.RootWin(), xproto.CwEventMask, []uint32{xproto.EventMaskStructureNotify}).Check(); err != nil {
 		t.Fatal(err)

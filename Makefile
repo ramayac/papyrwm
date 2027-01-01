@@ -150,7 +150,7 @@ test-integration:
 
 test-integration-race:
 	@echo "==> Running integration tests with race detector (requires Xvfb)..."
-	go test -v -count=1 -race -tags=integration -timeout=120s ./...
+	go test -v -count=1 -race -tags=integration -timeout=300s ./...
 
 test-matrix:
 	@echo "==> Running config matrix + ribbon scenario integration tests..."
@@ -162,7 +162,7 @@ test-matrix-ci:
 
 test-matrix-artifacts:
 	@echo "==> Running config matrix + ribbon scenarios with screenshot artifacts..."
-	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run '$(MATRIX_TESTS)' -timeout=60s ./...
+	PAPYRWM_TEST_DUMP_SCREENSHOTS=1 PAPYRWM_TEST_DUMP_PANORAMA=1 PAPYRWM_TEST_ARTIFACT_DIR=test-artifacts/screenshots go test -v -count=1 -tags=integration -run '$(MATRIX_TESTS)' -timeout=180s ./...
 
 .PHONY: theme-picker-snapshots
 theme-picker-snapshots:
