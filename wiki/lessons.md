@@ -18,6 +18,7 @@ Most recent first.
 
 | # | Date | Bug / Issue | Root Cause | Fix |
 |---|---|---|---|---|
+| 0 | 2026-11-22 | Framed clients (Steam Friends, KCalc) misaligned inside frame | `frameID` lacked `SubstructureRedirectMask`, so post-reparent client `ConfigureWindow` bypassed root's `ConfigureRequestFun` and moved/resized inside `frameID` | Select `EventMaskSubstructureRedirect` on `frameID` and intercept `ConfigureRequest` (`sendFrameConfigure`) + `MapRequest` in `wireFrameControls` |
 | 1 | 2026-08-08 | `sendDeleteWindow` atom decoding | Iterated bytes over 32-bit atom property | `xgb.Get32` in 4-byte strides with `Format==32` guard |
 | 2 | 2026-08-08 | Double frame destruction | `removeWindow` + event handlers both calling `destroyFrame` | Frame lifecycle owned exclusively by event handlers |
 | 3 | 2026-08-06 | Slide buttons panned instead of reordering | Handlers called `ScrollLeft/Right` instead of swapping | `slideWindowLeft/Right` methods |

@@ -2,9 +2,13 @@ package wm
 
 import (
 	"encoding/binary"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jezek/xgb/xproto"
@@ -212,4 +216,98 @@ func (wm *PapyrWM) ClearSession() {
 		log.Printf("Deleted session file: %s", sessionPath)
 	}
 	wm.Relayout()
+}
+
+// buildRestartArgs returns CLI args for an in-place restart, preserving flags
+// like --debug and ensuring --no-autostart is present exactly once.
+func buildRestartArgs(origArgs []string) []string {
+	out := make([]string, 0, len(origArgs)+1)
+	hasNoAutostart := false
+	for _, a := range origArgs {
+		if a == "--no-autostart" || a == "-no-autostart" {
+			hasNoAutostart = true
+		}
+		out = append(out, a)
+	}
+	if !hasNoAutostart {
+		out = append(out, "--no-autostart")
+	}
+	return out
+}
+
+// Restart performs a clean in-place restart of PapyrWM without closing managed
+// applications. Frames are un-reparented back to root while preserving
+// _NET_CURRENT_DESKTOP, _NET_WM_DESKTOP, and WM_STATE so the newly exec'd
+// PapyrWM re-adopts every window on its exact workspace.
+func (wm *PapyrWM) Restart() {
+	if wm.quitting {
+		wm.debugf("Restart: already shutting down")
+		return
+	}
+	wm.quitting = true
+	wm.restartRequested = true
+	wm.debugf("Restart: preparing in-place restart")
+	log.Println("Restarting PapyrWM in-place...")
+
+	for _, ws := range wm.Workspaces {
+		if ws.FullscreenWin != 0 {
+			wm.setFullscreen(ws.FullscreenWin, false)
+		}
+	}
+	wm.setCurrentDesktopHint()
+
+	if wm.X != nil && !wm.xDead.Load() {
+		for wsIdx, ws := range wm.Workspaces {
+			for _, winID := range ws.Windows {
+				wm.setWindowDesktop(winID, wsIdx)
+				if wm.wmStateAtom != 0 {
+					stateData := []byte{1, 0, 0, 0, 0, 0, 0, 0}
+					_ = xproto.ChangeProperty(wm.X.Conn(), xproto.PropModeReplace, winID,
+						wm.wmStateAtom, wm.wmStateAtom, 32, 2, stateData)
+				}
+				if f, ok := wm.Frames[winID]; ok {
+					wm.destroyFrame(f)
+					delete(wm.Frames, winID)
+					delete(wm.frameToClient, f.FrameID)
+					if wsIdx == wm.ActiveWS {
+						xproto.MapWindow(wm.X.Conn(), winID)
+					} else {
+						xproto.UnmapWindow(wm.X.Conn(), winID)
+					}
+				}
+				delete(wm.clientMeta, winID)
+				delete(wm.suppressUnmap, winID)
+			}
+		}
+		wm.clearDialogTracking()
+		wm.releaseDecorationResources()
+		_ = xproto.ChangeWindowAttributesChecked(wm.X.Conn(), wm.X.RootWin(),
+			xproto.CwEventMask, []uint32{0}).Check()
+		wm.X.Sync()
+	} else {
+		wm.clearDialogTracking()
+		wm.releaseDecorationResources()
+	}
+
+	if wm.ipcServer != nil {
+		wm.ipcServer.Stop()
+	}
+	wm.finishQuit("restart")
+}
+
+func (wm *PapyrWM) execRestart(origArgs []string) error {
+	exe, err := os.Readlink("/proc/self/exe")
+	if err != nil {
+		exe, err = os.Executable()
+		if err != nil {
+			return fmt.Errorf("restart: locate executable: %w", err)
+		}
+	}
+	exe = strings.TrimSuffix(exe, " (deleted)")
+	argv := slices.Concat([]string{exe}, buildRestartArgs(origArgs))
+	execFn := wm.restartExec
+	if execFn == nil {
+		execFn = syscall.Exec
+	}
+	return execFn(exe, argv, os.Environ())
 }

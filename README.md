@@ -15,8 +15,9 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 
 ## Features
 
-- **Paper-strip layout** — windows at configurable width, infinite horizontal scroll
-- **Multi-workspaces** — configurable 1–10 independent ribbons (default 5) with `Super+1..0` switching and `Super+Shift+1..0` window moving
+- **Paper-strip layout** — windows at configurable width, infinite horizontal scroll, plus decoupled camera panning (`Super+Left/Right/Home/End`) that keeps keyboard focus where you are typing until you click another window
+- **Multi-workspaces** — configurable 1–10 independent ribbons (default 5) with `Super+1..0` / `Super+Up/Down` switching, `Super+Shift+1..0` / `Super+Shift+Up/Down` window moving, and declarative `WM_CLASS` workspace rules (with `*`/`?` globs and pinned-app group affinity for apps like Steam)
+- **In-place restart** — `Super+Shift+R` (`papyrwm-ctl restart`) hot-restarts PapyrWM without closing open applications or losing workspace placement
 - **Cyclic width ratios** — cycle through 25% → 33% → 50% → 75% screen width (PaperWM-style)
 - **Smooth camera animation** — 180ms cubic ease-out when changing focus
 - **Configurable** — JSON config for gaps, borders, keybindings, terminals; colors live in JSON theme files
@@ -81,9 +82,16 @@ make build
 | `Super + F12` | Save live WM diagnostic JSON snapshot (`debug_session` plugin, opt-in) |
 | `Super + H` | Focus previous window (left) |
 | `Super + L` | Focus next window (right) |
+| `Super + Left` / `Right` | Pan ribbon left / right without changing keyboard focus |
+| `Super + Home` / `End` | Pan to beginning / end of current ribbon without changing focus |
+| `Super + Shift + Left` / `Right` | Move focused window left / right in the current ribbon |
 | `Super + W` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
 | `Super + 1..9 / 0` | Switch to workspace 1..10 (default 5 workspaces) |
+| `Super + Up` / `Down` | Switch to workspace above / below |
 | `Super + Shift + 1..9 / 0` | Move focused window to workspace 1..10 |
+| `Super + Shift + Up` / `Down` | Move focused window to workspace above / below |
+| `Super + Control + R` | Live-reload `config.json` without restarting |
+| `Super + Shift + R` | Restart PapyrWM in-place (preserves open windows & workspaces) |
 | `Super + Mouse Scroll` | Pan left/right |
 | `Mouse Scroll` (no modifier, on the empty desktop) | Pan left/right |
 | `Super + Click Drag` | Drag window to reorder in ribbon |
@@ -393,12 +401,19 @@ PapyrWM exposes a Unix domain socket for external scripting and control:
 ```bash
 papyrwm-ctl focus-left             # Focus previous window (scroll left)
 papyrwm-ctl focus-right            # Focus next window (scroll right)
+papyrwm-ctl pan-left               # Pan ribbon left (keep focus unchanged)
+papyrwm-ctl pan-right              # Pan ribbon right (keep focus unchanged)
+papyrwm-ctl pan-home               # Pan ribbon to start (keep focus unchanged)
+papyrwm-ctl pan-end                # Pan ribbon to end (keep focus unchanged)
+papyrwm-ctl move-left              # Slide focused window left in ribbon
+papyrwm-ctl move-right             # Slide focused window right in ribbon
 papyrwm-ctl cycle-width            # Cycle focused window width ratio
 papyrwm-ctl close-window           # Close the focused window
 papyrwm-ctl workspace <N>          # Switch to workspace N (1-based)
 papyrwm-ctl move-to-workspace <N>  # Move focused window to workspace N (1-based)
 papyrwm-ctl reload                 # Reload configuration from config.json
-papyrwm-ctl list-windows           # Return JSON list of windows, ratios, and focus
+papyrwm-ctl restart                # Restart PapyrWM in-place (preserves open windows)
+papyrwm-ctl list-windows           # Return JSON list of windows, ratios, camera & focus
 papyrwm-ctl get-focused            # Return JSON info for the focused window
 papyrwm-ctl list-plugins           # Return JSON list of plugins and enabled states
 papyrwm-ctl enable-plugin <id>     # Enable plugin <id> live and persist to config.json

@@ -206,12 +206,49 @@ func (wm *PapyrWM) MoveFocusedToWorkspace(targetIdx int) bool {
 	}
 	dst.Insert(win, len(dst.Windows), ratioIdx)
 	dst.FocusIdx = len(dst.Windows) - 1
+	dst.AttachCamera()
 	wm.setWindowDesktop(win, targetIdx)
 	wm.moveParentDialogs(win, targetIdx)
 
 	wm.lastFocusedWindow = 0
 	wm.Relayout()
 	return true
+}
+
+// SwitchWorkspaceRelative switches active workspace by delta (-1 up, +1 down).
+func (wm *PapyrWM) SwitchWorkspaceRelative(delta int) bool {
+	return wm.SwitchWorkspace(wm.ActiveWS + delta)
+}
+
+// MoveFocusedToWorkspaceRelative moves the focused window by delta (-1 up, +1 down).
+func (wm *PapyrWM) MoveFocusedToWorkspaceRelative(delta int) bool {
+	return wm.MoveFocusedToWorkspace(wm.ActiveWS + delta)
+}
+
+// readCardinalProp reads a single 32-bit CARDINAL property from win.
+func (wm *PapyrWM) readCardinalProp(win xproto.Window, atom xproto.Atom) (int, bool) {
+	if wm.xDead.Load() || wm.X == nil || atom == 0 {
+		return 0, false
+	}
+	reply, err := xproto.GetProperty(wm.X.Conn(), false, win, atom, xproto.AtomCardinal, 0, 1).Reply()
+	if err != nil || reply == nil || reply.Format != 32 || len(reply.Value) < 4 {
+		return 0, false
+	}
+	return int(binary.LittleEndian.Uint32(reply.Value[:4])), true
+}
+
+// restoreCurrentDesktopFromRoot reads root _NET_CURRENT_DESKTOP before initEWMH
+// so an in-place restart preserves the active workspace.
+func (wm *PapyrWM) restoreCurrentDesktopFromRoot() {
+	wm.activeWS()
+	if wm.xDead.Load() || wm.X == nil {
+		return
+	}
+	if wsIdx, ok := wm.readCardinalProp(wm.X.RootWin(), wm.netCurrentDesktopAtom); ok &&
+		wsIdx >= 0 && wsIdx < len(wm.Workspaces) {
+		wm.ActiveWS = wsIdx
+		wm.Workspace = wm.Workspaces[wsIdx]
+	}
 }
 
 // resizeWorkspaces adjusts the workspace slice to count workspaces. If shrunk,

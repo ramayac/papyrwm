@@ -76,8 +76,10 @@ func (wm *PapyrWM) ribbonX(idx int) int {
 // CycleWidth advances through the preset width ratios for the focused window
 // and animates the camera to keep the focused window centered.
 func (wm *PapyrWM) CycleWidth() {
-	wm.activeWS().CycleWidth(wm.widthRatios())
-	wm.animateTo(wm.FocusIdx)
+	ws := wm.activeWS()
+	ws.CycleWidth(wm.widthRatios())
+	ws.AttachCamera()
+	wm.animateTo(ws.FocusIdx)
 }
 
 // currentWidthRatio returns the ratio value for the focused window preset.
@@ -110,7 +112,7 @@ func (wm *PapyrWM) cameraXLocked() int {
 	if len(wm.Windows) == 0 {
 		return 0
 	}
-	return wm.cameraTarget(wm.FocusIdx)
+	return wm.cameraTarget(wm.activeWS().EffectiveCameraIdx())
 }
 
 // windowScreenX returns the on-screen X coordinate for the window at the

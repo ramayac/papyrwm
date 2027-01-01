@@ -7,7 +7,9 @@ import "github.com/jezek/xgb/xproto"
 type Workspace struct {
 	Windows          []xproto.Window
 	FocusIdx         int
-	widthRatioIdx    int // default index into WidthRatios (default 2 = 50%)
+	CameraDetached   bool // true when camera was panned independently of FocusIdx
+	CameraIdx        int  // ribbon index centered by camera when CameraDetached is true
+	widthRatioIdx    int  // default index into WidthRatios (default 2 = 50%)
 	winWidthRatioIdx map[xproto.Window]int
 	FullscreenWin    xproto.Window // window currently in fullscreen (0 if none)
 }
@@ -159,6 +161,9 @@ func (ws *Workspace) Insert(win xproto.Window, at int, ratioIdx int) (int, bool)
 	if len(ws.Windows) > 1 && at <= ws.FocusIdx {
 		ws.FocusIdx++
 	}
+	if ws.CameraDetached && len(ws.Windows) > 1 && at <= ws.CameraIdx {
+		ws.CameraIdx++
+	}
 	if ws.FocusIdx < 0 || ws.FocusIdx >= len(ws.Windows) {
 		ws.FocusIdx = at
 	}
@@ -166,7 +171,7 @@ func (ws *Workspace) Insert(win xproto.Window, at int, ratioIdx int) (int, bool)
 	return at, true
 }
 
-// Remove deletes win from the workspace, adjusting FocusIdx and FullscreenWin.
+// Remove deletes win from the workspace, adjusting FocusIdx, CameraIdx, and FullscreenWin.
 func (ws *Workspace) Remove(win xproto.Window) bool {
 	if ws.FullscreenWin == win {
 		ws.FullscreenWin = 0
@@ -184,11 +189,98 @@ func (ws *Workspace) Remove(win xproto.Window) bool {
 			}
 			if len(ws.Windows) == 0 {
 				ws.FocusIdx = 0
+				ws.CameraIdx = 0
+				ws.CameraDetached = false
+			} else if ws.CameraDetached {
+				if i < ws.CameraIdx {
+					ws.CameraIdx--
+				} else if ws.CameraIdx >= len(ws.Windows) && ws.CameraIdx > 0 {
+					ws.CameraIdx--
+				}
+				ws.CameraDetached = ws.CameraIdx != ws.FocusIdx
 			}
 			return true
 		}
 	}
 	return false
+}
+
+// EffectiveCameraIdx returns the ribbon index that the camera centers on.
+// When CameraDetached is false (the default), this equals FocusIdx.
+func (ws *Workspace) EffectiveCameraIdx() int {
+	if len(ws.Windows) == 0 {
+		return 0
+	}
+	idx := ws.FocusIdx
+	if ws.CameraDetached {
+		idx = ws.CameraIdx
+	}
+	return max(0, min(len(ws.Windows)-1, idx))
+}
+
+// AttachCamera re-couples the camera to FocusIdx.
+func (ws *Workspace) AttachCamera() {
+	ws.CameraDetached = false
+	if len(ws.Windows) == 0 {
+		ws.CameraIdx = 0
+		return
+	}
+	ws.CameraIdx = max(0, min(len(ws.Windows)-1, ws.FocusIdx))
+}
+
+// PanLeft moves the camera one ribbon slot left without changing FocusIdx.
+func (ws *Workspace) PanLeft() bool {
+	if len(ws.Windows) == 0 {
+		return false
+	}
+	cur := ws.EffectiveCameraIdx()
+	if cur <= 0 {
+		return false
+	}
+	ws.CameraIdx = cur - 1
+	ws.CameraDetached = ws.CameraIdx != ws.FocusIdx
+	return true
+}
+
+// PanRight moves the camera one ribbon slot right without changing FocusIdx.
+func (ws *Workspace) PanRight() bool {
+	if len(ws.Windows) == 0 {
+		return false
+	}
+	cur := ws.EffectiveCameraIdx()
+	if cur >= len(ws.Windows)-1 {
+		return false
+	}
+	ws.CameraIdx = cur + 1
+	ws.CameraDetached = ws.CameraIdx != ws.FocusIdx
+	return true
+}
+
+// PanHome moves the camera to the start of the ribbon without changing FocusIdx.
+func (ws *Workspace) PanHome() bool {
+	if len(ws.Windows) == 0 {
+		return false
+	}
+	if ws.EffectiveCameraIdx() == 0 {
+		return false
+	}
+	ws.CameraIdx = 0
+	ws.CameraDetached = ws.CameraIdx != ws.FocusIdx
+	return true
+}
+
+// PanEnd moves the camera to the end of the ribbon without changing FocusIdx.
+func (ws *Workspace) PanEnd() bool {
+	if len(ws.Windows) == 0 {
+		return false
+	}
+	last := len(ws.Windows) - 1
+	if ws.EffectiveCameraIdx() == last {
+		return false
+	}
+	ws.CameraIdx = last
+	ws.CameraDetached = ws.CameraIdx != ws.FocusIdx
+	return true
 }
 
 // Swap exchanges windows at indices i and j if both are in bounds.
@@ -200,19 +292,21 @@ func (ws *Workspace) Swap(i, j int) bool {
 	return true
 }
 
-// FocusLeft moves focus one slot to the left. Returns true if FocusIdx changed.
+// FocusLeft moves focus one slot to the left and re-attaches the camera.
 func (ws *Workspace) FocusLeft() bool {
 	if ws.FocusIdx > 0 {
 		ws.FocusIdx--
+		ws.AttachCamera()
 		return true
 	}
 	return false
 }
 
-// FocusRight moves focus one slot to the right. Returns true if FocusIdx changed.
+// FocusRight moves focus one slot to the right and re-attaches the camera.
 func (ws *Workspace) FocusRight() bool {
 	if ws.FocusIdx < len(ws.Windows)-1 {
 		ws.FocusIdx++
+		ws.AttachCamera()
 		return true
 	}
 	return false

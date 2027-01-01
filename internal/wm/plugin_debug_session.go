@@ -116,7 +116,7 @@ func buildDebugSnapshot(wm *PapyrWM) DebugSnapshot {
 
 	workspaces := make([]debugWorkspaceInfo, 0, len(wm.Workspaces))
 	for wsIdx, ws := range wm.Workspaces {
-		camX := ws.CameraTarget(ws.FocusIdx, params)
+		camX := ws.CameraTarget(ws.EffectiveCameraIdx(), params)
 		if wsIdx == wm.ActiveWS {
 			camX = wm.cameraX()
 		}

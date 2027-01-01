@@ -43,9 +43,21 @@ section.
 | `debug_snapshot` | `Mod4-F12` | Save live diagnostic JSON snapshot (`debug_session` plugin, opt-in) |
 | `spawn_test_window` | `Mod4-F9` | Spawn a coloured test window (`spawn_test_windows` plugin, opt-in) |
 | `ui_test_window` | `Mod4-F10` | Open interactive FT2 UI Component Test Bench (`ui_test_window` plugin, opt-in) |
-| `focus_left` | `Mod4-h` | Focus previous window (scroll ribbon left) |
-| `focus_right` | `Mod4-l` | Focus next window (scroll ribbon right) |
+| `focus_left` | `Mod4-h` | Focus previous window (and center camera on it) |
+| `focus_right` | `Mod4-l` | Focus next window (and center camera on it) |
+| `pan_left` | `Mod4-Left` | Pan ribbon left without moving keyboard focus |
+| `pan_right` | `Mod4-Right` | Pan ribbon right without moving keyboard focus |
+| `pan_home` | `Mod4-Home` | Pan to beginning of ribbon without moving focus |
+| `pan_end` | `Mod4-End` | Pan to end of ribbon without moving focus |
+| `workspace_prev` | `Mod4-Up` | Switch to workspace above (`ActiveWS - 1`, `workspaces` plugin) |
+| `workspace_next` | `Mod4-Down` | Switch to workspace below (`ActiveWS + 1`, `workspaces` plugin) |
+| `move_left` | `Mod4-Shift-Left` | Slide focused window one slot left in the ribbon |
+| `move_right` | `Mod4-Shift-Right` | Slide focused window one slot right in the ribbon |
+| `move_workspace_prev` | `Mod4-Shift-Up` | Move focused window to workspace above (`workspaces` plugin) |
+| `move_workspace_next` | `Mod4-Shift-Down` | Move focused window to workspace below (`workspaces` plugin) |
 | `cycle_width` | `Mod4-w` | Cycle window width (25% → 33% → 50% → 75% → 25% …) |
+| `reload` | `Mod4-Control-r` | Live-reload `config.json` without restarting |
+| `restart` | `Mod4-Shift-r` | Restart PapyrWM in-place (preserves open windows & workspaces) |
 | `save_session` | `Mod4-Shift-s` | Save all workspaces to `session.json` |
 | `quit` | `Mod4-Shift-q` | Quit PapyrWM (saves session first) |
 | `clear_session` | `Mod4-Shift-Delete` | Clear session (close all windows across all workspaces + delete session file) |
@@ -59,6 +71,8 @@ Workspace count defaults to 5 and is configurable via `workspaces` (1–10) in `
 |---|---|
 | `Mod4-1` … `Mod4-9`, `Mod4-0` | Switch to workspace 1 … 10 |
 | `Mod4-Shift-1` … `Mod4-Shift-9`, `Mod4-Shift-0` | Move focused window to workspace 1 … 10 |
+| `Mod4-Up` / `Mod4-Down` | Switch to workspace above / below |
+| `Mod4-Shift-Up` / `Mod4-Shift-Down` | Move focused window to workspace above / below |
 
 ### Theme picker
 

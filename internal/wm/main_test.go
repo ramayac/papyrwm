@@ -400,7 +400,7 @@ func TestDebugfActiveFile(t *testing.T) {
 
 func TestInspectWindowKindNilX(t *testing.T) {
 	wm := &PapyrWM{X: nil}
-	if kind, _, _, _ := wm.inspectWindowKind(42, nil); kind != windowManaged {
+	if kind, _, _, _, _ := wm.inspectWindowKind(42, nil); kind != windowManaged {
 		t.Errorf("inspectWindowKind should return windowManaged with nil X, got %v", kind)
 	}
 }

@@ -24,24 +24,36 @@ type ConfigColors struct {
 
 // ConfigKeys holds the keybinding strings.
 type ConfigKeys struct {
-	Terminal         string `json:"terminal"`
-	Runner           string `json:"runner"`
-	Plugins          string `json:"plugins"`
-	ThemePicker      string `json:"theme_picker"`
-	WindowOverview   string `json:"window_overview"`
-	Minimap          string `json:"minimap"`
-	Screenshot       string `json:"screenshot"`
-	ScreenshotWindow string `json:"screenshot_window"`
-	DebugSnapshot    string `json:"debug_snapshot"`
-	SpawnTestWindow  string `json:"spawn_test_window"`
-	UITestWindow     string `json:"ui_test_window"`
-	FocusLeft        string `json:"focus_left"`
-	FocusRight       string `json:"focus_right"`
-	CycleWidth       string `json:"cycle_width"`
-	SaveSession      string `json:"save_session"`
-	Quit             string `json:"quit"`
-	ClearSession     string `json:"clear_session"`
-	CloseWindow      string `json:"close_window"`
+	Terminal          string `json:"terminal"`
+	Runner            string `json:"runner"`
+	Plugins           string `json:"plugins"`
+	ThemePicker       string `json:"theme_picker"`
+	WindowOverview    string `json:"window_overview"`
+	Minimap           string `json:"minimap"`
+	Screenshot        string `json:"screenshot"`
+	ScreenshotWindow  string `json:"screenshot_window"`
+	DebugSnapshot     string `json:"debug_snapshot"`
+	SpawnTestWindow   string `json:"spawn_test_window"`
+	UITestWindow      string `json:"ui_test_window"`
+	FocusLeft         string `json:"focus_left"`
+	FocusRight        string `json:"focus_right"`
+	PanLeft           string `json:"pan_left,omitempty"`
+	PanRight          string `json:"pan_right,omitempty"`
+	PanHome           string `json:"pan_home,omitempty"`
+	PanEnd            string `json:"pan_end,omitempty"`
+	WorkspacePrev     string `json:"workspace_prev,omitempty"`
+	WorkspaceNext     string `json:"workspace_next,omitempty"`
+	MoveLeft          string `json:"move_left,omitempty"`
+	MoveRight         string `json:"move_right,omitempty"`
+	MoveWorkspacePrev string `json:"move_workspace_prev,omitempty"`
+	MoveWorkspaceNext string `json:"move_workspace_next,omitempty"`
+	CycleWidth        string `json:"cycle_width"`
+	Reload            string `json:"reload,omitempty"`
+	Restart           string `json:"restart,omitempty"`
+	SaveSession       string `json:"save_session"`
+	Quit              string `json:"quit"`
+	ClearSession      string `json:"clear_session"`
+	CloseWindow       string `json:"close_window"`
 }
 
 // ConfigMouse holds the mouse binding strings.
@@ -84,24 +96,36 @@ func DefaultConfig() Config {
 		WidthRatios:         append([]float64(nil), defaultWidthRatios...),
 		AnimationDurationMs: 180,
 		Keys: ConfigKeys{
-			Terminal:         "Mod4-Return",
-			Runner:           "Mod4-d",
-			Plugins:          "Mod4-p",
-			ThemePicker:      "Mod4-t",
-			WindowOverview:   "Mod4-o",
-			Minimap:          "Mod4-m",
-			Screenshot:       "Print",
-			ScreenshotWindow: "Mod4-Print",
-			DebugSnapshot:    "Mod4-F12",
-			SpawnTestWindow:  "Mod4-F9",
-			UITestWindow:     "Mod4-F10",
-			FocusLeft:        "Mod4-h",
-			FocusRight:       "Mod4-l",
-			CycleWidth:       "Mod4-w",
-			SaveSession:      "Mod4-Shift-s",
-			Quit:             "Mod4-Shift-q",
-			ClearSession:     "Mod4-Shift-Delete",
-			CloseWindow:      "Mod4-Shift-c",
+			Terminal:          "Mod4-Return",
+			Runner:            "Mod4-d",
+			Plugins:           "Mod4-p",
+			ThemePicker:       "Mod4-t",
+			WindowOverview:    "Mod4-o",
+			Minimap:           "Mod4-m",
+			Screenshot:        "Print",
+			ScreenshotWindow:  "Mod4-Print",
+			DebugSnapshot:     "Mod4-F12",
+			SpawnTestWindow:   "Mod4-F9",
+			UITestWindow:      "Mod4-F10",
+			FocusLeft:         "Mod4-h",
+			FocusRight:        "Mod4-l",
+			PanLeft:           "Mod4-Left",
+			PanRight:          "Mod4-Right",
+			PanHome:           "Mod4-Home",
+			PanEnd:            "Mod4-End",
+			WorkspacePrev:     "Mod4-Up",
+			WorkspaceNext:     "Mod4-Down",
+			MoveLeft:          "Mod4-Shift-Left",
+			MoveRight:         "Mod4-Shift-Right",
+			MoveWorkspacePrev: "Mod4-Shift-Up",
+			MoveWorkspaceNext: "Mod4-Shift-Down",
+			CycleWidth:        "Mod4-w",
+			Reload:            "Mod4-Control-r",
+			Restart:           "Mod4-Shift-r",
+			SaveSession:       "Mod4-Shift-s",
+			Quit:              "Mod4-Shift-q",
+			ClearSession:      "Mod4-Shift-Delete",
+			CloseWindow:       "Mod4-Shift-c",
 		},
 		Mouse: ConfigMouse{
 			ScrollRight:  "Mod4-5",
@@ -227,6 +251,42 @@ func fillConfigDefaults(cfg *Config) {
 	}
 	if cfg.Keys.UITestWindow == "" {
 		cfg.Keys.UITestWindow = d.Keys.UITestWindow
+	}
+	if cfg.Keys.PanLeft == "" {
+		cfg.Keys.PanLeft = d.Keys.PanLeft
+	}
+	if cfg.Keys.PanRight == "" {
+		cfg.Keys.PanRight = d.Keys.PanRight
+	}
+	if cfg.Keys.PanHome == "" {
+		cfg.Keys.PanHome = d.Keys.PanHome
+	}
+	if cfg.Keys.PanEnd == "" {
+		cfg.Keys.PanEnd = d.Keys.PanEnd
+	}
+	if cfg.Keys.WorkspacePrev == "" {
+		cfg.Keys.WorkspacePrev = d.Keys.WorkspacePrev
+	}
+	if cfg.Keys.WorkspaceNext == "" {
+		cfg.Keys.WorkspaceNext = d.Keys.WorkspaceNext
+	}
+	if cfg.Keys.MoveLeft == "" {
+		cfg.Keys.MoveLeft = d.Keys.MoveLeft
+	}
+	if cfg.Keys.MoveRight == "" {
+		cfg.Keys.MoveRight = d.Keys.MoveRight
+	}
+	if cfg.Keys.MoveWorkspacePrev == "" {
+		cfg.Keys.MoveWorkspacePrev = d.Keys.MoveWorkspacePrev
+	}
+	if cfg.Keys.MoveWorkspaceNext == "" {
+		cfg.Keys.MoveWorkspaceNext = d.Keys.MoveWorkspaceNext
+	}
+	if cfg.Keys.Reload == "" {
+		cfg.Keys.Reload = d.Keys.Reload
+	}
+	if cfg.Keys.Restart == "" {
+		cfg.Keys.Restart = d.Keys.Restart
 	}
 	if len(cfg.WidthRatios) == 0 {
 		cfg.WidthRatios = d.WidthRatios

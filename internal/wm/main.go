@@ -63,6 +63,7 @@ type PapyrWM struct {
 	// Frame & client tracking (global across all workspaces).
 	Frames           map[xproto.Window]*Frame          // clientID -> Frame
 	frameToClient    map[xproto.Window]xproto.Window   // frameID -> clientID
+	clientMeta       map[xproto.Window]clientAppMeta   // clientID -> group/PID rule-pin metadata
 	dialogs          map[xproto.Window]*floatingDialog // dialogID -> workspace-following floating dialog
 	focusedDialog    xproto.Window                     // currently focused floating dialog (0 if none)
 	suppressUnmap    map[xproto.Window]int
@@ -70,10 +71,12 @@ type PapyrWM struct {
 	pixelFormatCache map[pixelFormatKey]pixelFormat
 
 	// Lifecycle & process execution.
-	quitting  bool
-	quitTimer *time.Timer
-	xDead     atomic.Bool // set when X server disconnects; checked before X calls
-	Exec      Executor    // defaults to OSExecutor; replaced with mock in tests
+	quitting         bool
+	restartRequested bool
+	restartExec      func(argv0 string, argv, envv []string) error // nil -> syscall.Exec
+	quitTimer        *time.Timer
+	xDead            atomic.Bool // set when X server disconnects; checked before X calls
+	Exec             Executor    // defaults to OSExecutor; replaced with mock in tests
 
 	wmRestoreState
 	wmDragState
@@ -194,6 +197,7 @@ func run(args []string, version, commit, buildTime string) error {
 	fs := flag.NewFlagSet("papyrwm", flag.ContinueOnError)
 	debugFlag := fs.Bool("debug", false, "Log all WM actions to ~/.config/papyrwm/debug.log")
 	versionFlag := fs.Bool("version", false, "Print version and exit")
+	noAutostart := fs.Bool("no-autostart", false, "Skip session restore and autostart (used during in-place restart)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -246,16 +250,19 @@ func run(args []string, version, commit, buildTime string) error {
 	}
 
 	wm.internAtoms()
+	wm.restoreCurrentDesktopFromRoot()
 	wm.initEWMH()
 	wm.connectRootEvents()
 	wm.initStartupTheme()
 	wm.initStipple()
 	wm.setupRootBackground()
 	wm.adoptExistingWindows()
-	wm.debugf("Startup: loading session")
-	wm.LoadSession()
-	wm.debugf("Startup: running autostart")
-	wm.runAutostart()
+	if !*noAutostart {
+		wm.debugf("Startup: loading session")
+		wm.LoadSession()
+		wm.debugf("Startup: running autostart")
+		wm.runAutostart()
+	}
 
 	// Start IPC server for papyrwm-ctl.
 	ipcPath := ipcSocketPath()
@@ -273,9 +280,21 @@ func run(args []string, version, commit, buildTime string) error {
 	wm.debugf("Event loop: entering xevent.Main (blocking)")
 	xevent.Main(X)
 
-	// X connection died (server shutdown, Xephyr killed, etc.).
 	// Signal all goroutines to stop making X calls.
 	wm.xDead.Store(true)
+	if wm.restartRequested {
+		stopSignalHandlers()
+		if wm.ipcServer != nil {
+			wm.ipcServer.WaitStopped(250 * time.Millisecond)
+		}
+		if wm.debugFile != nil {
+			wm.debugf("=== Restarting in-place ===\n")
+			_ = wm.debugFile.Close()
+			wm.debugFile = nil
+		}
+		X.Conn().Close()
+		return wm.execRestart(args)
+	}
 	wm.debugf("Event loop: xevent.Main returned — X connection closed")
 	log.Println("X connection closed — shutting down.")
 	return nil
@@ -493,6 +512,7 @@ func (wm *PapyrWM) ScrollRight() {
 	if wm.FocusIdx < len(wm.Windows)-1 {
 		wm.debugf("ScrollRight: %d→%d (of %d windows)", wm.FocusIdx, wm.FocusIdx+1, len(wm.Windows))
 		wm.FocusIdx++
+		wm.activeWS().AttachCamera()
 		wm.animateTo(wm.FocusIdx)
 	} else {
 		wm.debugf("ScrollRight: at right edge (idx=%d, total=%d)", wm.FocusIdx, len(wm.Windows))
@@ -506,9 +526,78 @@ func (wm *PapyrWM) ScrollLeft() {
 	if wm.FocusIdx > 0 {
 		wm.debugf("ScrollLeft: %d→%d (of %d windows)", wm.FocusIdx, wm.FocusIdx-1, len(wm.Windows))
 		wm.FocusIdx--
+		wm.activeWS().AttachCamera()
 		wm.animateTo(wm.FocusIdx)
 	} else {
 		wm.debugf("ScrollLeft: at left edge (idx=%d, total=%d)", wm.FocusIdx, len(wm.Windows))
+	}
+}
+
+// PanLeft pans the ribbon camera one slot left without moving focus.
+func (wm *PapyrWM) PanLeft() {
+	if wm.FullscreenWin != 0 {
+		wm.setFullscreen(wm.FullscreenWin, false)
+	}
+	ws := wm.activeWS()
+	if ws.PanLeft() {
+		wm.debugf("PanLeft: camera→%d (focus=%d)", ws.EffectiveCameraIdx(), ws.FocusIdx)
+		wm.animateTo(ws.EffectiveCameraIdx())
+	}
+}
+
+// PanRight pans the ribbon camera one slot right without moving focus.
+func (wm *PapyrWM) PanRight() {
+	if wm.FullscreenWin != 0 {
+		wm.setFullscreen(wm.FullscreenWin, false)
+	}
+	ws := wm.activeWS()
+	if ws.PanRight() {
+		wm.debugf("PanRight: camera→%d (focus=%d)", ws.EffectiveCameraIdx(), ws.FocusIdx)
+		wm.animateTo(ws.EffectiveCameraIdx())
+	}
+}
+
+// PanHome pans the ribbon camera to the first window without moving focus.
+func (wm *PapyrWM) PanHome() {
+	if wm.FullscreenWin != 0 {
+		wm.setFullscreen(wm.FullscreenWin, false)
+	}
+	ws := wm.activeWS()
+	if ws.PanHome() {
+		wm.debugf("PanHome: camera→0 (focus=%d)", ws.FocusIdx)
+		wm.animateTo(ws.EffectiveCameraIdx())
+	}
+}
+
+// PanEnd pans the ribbon camera to the last window without moving focus.
+func (wm *PapyrWM) PanEnd() {
+	if wm.FullscreenWin != 0 {
+		wm.setFullscreen(wm.FullscreenWin, false)
+	}
+	ws := wm.activeWS()
+	if ws.PanEnd() {
+		wm.debugf("PanEnd: camera→%d (focus=%d)", ws.EffectiveCameraIdx(), ws.FocusIdx)
+		wm.animateTo(ws.EffectiveCameraIdx())
+	}
+}
+
+// MoveFocusedLeft slides the currently focused window one slot left in the ribbon.
+func (wm *PapyrWM) MoveFocusedLeft() {
+	if wm.FullscreenWin != 0 {
+		wm.setFullscreen(wm.FullscreenWin, false)
+	}
+	if wm.FocusIdx > 0 && wm.FocusIdx < len(wm.Windows) {
+		wm.slideWindowLeft(wm.Windows[wm.FocusIdx])
+	}
+}
+
+// MoveFocusedRight slides the currently focused window one slot right in the ribbon.
+func (wm *PapyrWM) MoveFocusedRight() {
+	if wm.FullscreenWin != 0 {
+		wm.setFullscreen(wm.FullscreenWin, false)
+	}
+	if wm.FocusIdx >= 0 && wm.FocusIdx < len(wm.Windows)-1 {
+		wm.slideWindowRight(wm.Windows[wm.FocusIdx])
 	}
 }
 
@@ -520,6 +609,7 @@ func (wm *PapyrWM) focusAndAnimate(idx int) {
 		wm.setFullscreen(wm.FullscreenWin, false)
 	}
 	wm.FocusIdx = idx
+	wm.activeWS().AttachCamera()
 	wm.animateTo(idx)
 }
 
@@ -527,7 +617,7 @@ func (wm *PapyrWM) focusAndAnimate(idx int) {
 // Window lifecycle helpers
 // ---------------------------------------------------------------------------
 
-func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
+func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool, adoptedWS ...int) {
 	if _, existingWS := wm.findWorkspaceOf(winID); existingWS != nil {
 		return
 	}
@@ -542,7 +632,7 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	if attrsErr != nil {
 		wm.debugf("manageWindow: GetWindowAttributes failed for 0x%x: %v", winID, attrsErr)
 	}
-	kind, parent, winW, winH := wm.inspectWindowKind(winID, attrs)
+	kind, parent, leader, winW, winH := wm.inspectWindowKind(winID, attrs)
 	switch kind {
 	case windowPassthrough:
 		wm.debugf("manageWindow: 0x%x passthrough (OR=%v)", winID, attrs != nil && attrs.OverrideRedirect)
@@ -558,6 +648,29 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 		xwindow.New(wm.X, winID).Map()
 		return
 	case windowDialog:
+		if parent == 0 && wm.plugins != nil {
+			wsOverride := -1
+			if cls, err := icccm.WmClassGet(wm.X, winID); err == nil && cls != nil {
+				if decision, ok := wm.plugins.ResolvePlacement(wm, winID, cls.Class, cls.Instance); ok &&
+					decision.HasWorkspace && decision.Workspace >= 0 && decision.Workspace < len(wm.Workspaces) {
+					wsOverride = decision.Workspace
+				}
+			}
+			if wsOverride < 0 && len(wm.clientMeta) > 0 {
+				var pid uint32
+				if p, err := ewmh.WmPidGet(wm.X, winID); err == nil && p > 0 {
+					pid = uint32(p)
+				}
+				if grpWS := wm.findPinnedGroupWorkspace(leader, pid); grpWS >= 0 {
+					wsOverride = grpWS
+				}
+			}
+			if wsOverride >= 0 {
+				wm.debugf("manageWindow: 0x%x floating dialog (parent=0x%x size=%dx%d wsOverride=%d)", winID, parent, winW, winH, wsOverride)
+				wm.manageDialogOnWorkspace(winID, 0, wsOverride, winW, winH, attrs, focus && wsOverride == wm.ActiveWS)
+				return
+			}
+		}
 		wm.debugf("manageWindow: 0x%x floating dialog (parent=0x%x size=%dx%d)", winID, parent, winW, winH)
 		wm.manageDialog(winID, parent, winW, winH, attrs, focus)
 		return
@@ -569,13 +682,18 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 	insertAt := len(targetWS.Windows)
 	ratioIdx := defaultWidthRatioIdx
 	restoredOrder := -1
+	rulePinned := false
 
 	var wmClass *icccm.WmClass
 	if cls, err := icccm.WmClassGet(wm.X, winID); err == nil {
 		wmClass = cls
 	}
 	matchedSession := false
-	if len(wm.pendingRestoredWindows) > 0 && wmClass != nil {
+	if len(adoptedWS) > 0 && adoptedWS[0] >= 0 && adoptedWS[0] < len(wm.Workspaces) {
+		targetWSIdx = adoptedWS[0]
+		targetWS = wm.Workspaces[targetWSIdx]
+		insertAt = len(targetWS.Windows)
+	} else if len(wm.pendingRestoredWindows) > 0 && wmClass != nil {
 		matchedIdx := -1
 		for i, p := range wm.pendingRestoredWindows {
 			if strings.EqualFold(p.Class, wmClass.Class) {
@@ -601,7 +719,9 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 			)
 		}
 	}
-	if !matchedSession && wm.plugins != nil {
+
+	var winPID uint32
+	if !matchedSession && len(adoptedWS) == 0 && wm.plugins != nil {
 		var clsName, instName string
 		if wmClass != nil {
 			clsName, instName = wmClass.Class, wmClass.Instance
@@ -619,10 +739,36 @@ func (wm *PapyrWM) manageWindow(winID xproto.Window, focus bool) {
 				targetWSIdx = decision.Workspace
 				targetWS = wm.Workspaces[targetWSIdx]
 				insertAt = len(targetWS.Windows)
+				rulePinned = true
 			}
 			if decision.HasRatioIdx {
 				ratioIdx = decision.RatioIdx
 			}
+		} else if len(wm.clientMeta) > 0 {
+			if p, err := ewmh.WmPidGet(wm.X, winID); err == nil && p > 0 {
+				winPID = uint32(p)
+			}
+			if grpWS := wm.findPinnedGroupWorkspace(leader, winPID); grpWS >= 0 {
+				targetWSIdx = grpWS
+				targetWS = wm.Workspaces[targetWSIdx]
+				insertAt = len(targetWS.Windows)
+				rulePinned = true
+			}
+		}
+	}
+	if rulePinned && winPID == 0 {
+		if p, err := ewmh.WmPidGet(wm.X, winID); err == nil && p > 0 {
+			winPID = uint32(p)
+		}
+	}
+	if rulePinned || leader != 0 || winPID != 0 {
+		if wm.clientMeta == nil {
+			wm.clientMeta = make(map[xproto.Window]clientAppMeta)
+		}
+		wm.clientMeta[winID] = clientAppMeta{
+			Leader:     leader,
+			PID:        winPID,
+			RulePinned: rulePinned,
 		}
 	}
 
@@ -764,10 +910,29 @@ func (wm *PapyrWM) adoptExistingWindows() {
 		if err != nil {
 			continue
 		}
-		if attrs.OverrideRedirect || attrs.Class == xproto.WindowClassInputOnly || attrs.MapState != xproto.MapStateViewable {
+		if attrs.OverrideRedirect || attrs.Class == xproto.WindowClassInputOnly {
 			continue
 		}
-		wm.manageWindow(child, false)
+		wsHint, hasWSHint := wm.readCardinalProp(child, wm.netWMDesktopAtom)
+		if attrs.MapState != xproto.MapStateViewable {
+			// Adopt unmapped inactive-workspace windows preserved across an in-place restart
+			// (identified by WM_STATE == NormalState (1) + valid _NET_WM_DESKTOP).
+			if !hasWSHint || wsHint < 0 || wsHint >= len(wm.Workspaces) {
+				continue
+			}
+			if wm.wmStateAtom == 0 {
+				continue
+			}
+			reply, err := xproto.GetProperty(wm.X.Conn(), false, child, wm.wmStateAtom, wm.wmStateAtom, 0, 2).Reply()
+			if err != nil || reply == nil || reply.Format != 32 || len(reply.Value) < 4 || reply.Value[0] != 1 {
+				continue
+			}
+		}
+		if hasWSHint && wsHint >= 0 && wsHint < len(wm.Workspaces) {
+			wm.manageWindow(child, false, wsHint)
+		} else {
+			wm.manageWindow(child, false)
+		}
 	}
 }
 
@@ -855,6 +1020,9 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 	if wm.suppressUnmap != nil {
 		delete(wm.suppressUnmap, id)
 	}
+	if wm.clientMeta != nil {
+		delete(wm.clientMeta, id)
+	}
 	for _, dlg := range wm.dialogs {
 		if dlg.PrevFocus == id {
 			dlg.PrevFocus = 0
@@ -882,7 +1050,7 @@ func (wm *PapyrWM) removeWindow(id xproto.Window) bool {
 	}
 	if wsIdx == wm.ActiveWS {
 		if len(ws.Windows) > 0 {
-			wm.animateTo(ws.FocusIdx)
+			wm.animateTo(ws.EffectiveCameraIdx())
 		} else {
 			wm.Relayout()
 		}
@@ -912,6 +1080,7 @@ func newWM(X *xgbutil.XUtil, cfg Config, sw, sh int) *PapyrWM {
 		suppressUnmap: make(map[xproto.Window]int),
 		Frames:        make(map[xproto.Window]*Frame),
 		frameToClient: make(map[xproto.Window]xproto.Window),
+		clientMeta:    make(map[xproto.Window]clientAppMeta),
 		dialogs:       make(map[xproto.Window]*floatingDialog),
 		wmRestoreState: wmRestoreState{
 			restoreOrderByWin:       make(map[xproto.Window]int),

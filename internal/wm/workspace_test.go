@@ -17,6 +17,9 @@ func assertWorkspaceInvariants(t testing.TB, ws *Workspace, p LayoutParams, plac
 		if ws.FocusIdx != 0 {
 			t.Fatalf("empty workspace must have FocusIdx=0, got %d", ws.FocusIdx)
 		}
+		if ws.CameraDetached || ws.CameraIdx != 0 {
+			t.Fatalf("empty workspace must have attached camera at 0, got detached=%v idx=%d", ws.CameraDetached, ws.CameraIdx)
+		}
 		if ws.FullscreenWin != 0 {
 			t.Fatalf("empty workspace must have FullscreenWin=0, got 0x%x", ws.FullscreenWin)
 		}
@@ -28,6 +31,9 @@ func assertWorkspaceInvariants(t testing.TB, ws *Workspace, p LayoutParams, plac
 
 	if ws.FocusIdx < 0 || ws.FocusIdx >= len(ws.Windows) {
 		t.Fatalf("FocusIdx=%d out of bounds [0, %d)", ws.FocusIdx, len(ws.Windows))
+	}
+	if camIdx := ws.EffectiveCameraIdx(); camIdx < 0 || camIdx >= len(ws.Windows) {
+		t.Fatalf("EffectiveCameraIdx=%d out of bounds [0, %d)", camIdx, len(ws.Windows))
 	}
 
 	seen := make(map[xproto.Window]bool, len(ws.Windows))
@@ -112,7 +118,7 @@ func assertMultiWorkspaceInvariants(t testing.TB, wm *PapyrWM) {
 		}
 		cam := 0
 		if len(ws.Windows) > 0 {
-			cam = ws.CameraTarget(ws.FocusIdx, p)
+			cam = ws.CameraTarget(ws.EffectiveCameraIdx(), p)
 		}
 		placements := ws.ComputeLayout(p, cam)
 		assertWorkspaceInvariants(t, ws, p, placements)
@@ -126,7 +132,7 @@ func runWorkspaceOps(t testing.TB, ops []byte) {
 	minimized := make(map[xproto.Window]bool)
 
 	for i := 0; i < len(ops); i++ {
-		op := ops[i] % 11
+		op := ops[i] % 16
 		arg := byte(0)
 		if i+1 < len(ops) {
 			arg = ops[i+1]
@@ -160,6 +166,7 @@ func runWorkspaceOps(t testing.TB, ops []byte) {
 				j := (ws.FocusIdx + 1) % len(ws.Windows)
 				ws.Swap(ws.FocusIdx, j)
 				ws.FocusIdx = j
+				ws.AttachCamera()
 			}
 		case 6: // Toggle minimize
 			if len(ws.Windows) > 0 {
@@ -185,6 +192,16 @@ func runWorkspaceOps(t testing.TB, ops []byte) {
 			wm.MoveFocusedToWorkspace(int(arg) % len(wm.Workspaces))
 		case 10: // ResizeWorkspaces
 			wm.resizeWorkspaces(1 + int(arg)%maxWorkspaceCount)
+		case 11: // PanLeft
+			ws.PanLeft()
+		case 12: // PanRight
+			ws.PanRight()
+		case 13: // PanHome
+			ws.PanHome()
+		case 14: // PanEnd
+			ws.PanEnd()
+		case 15: // AttachCamera
+			ws.AttachCamera()
 		}
 		assertMultiWorkspaceInvariants(t, wm)
 	}

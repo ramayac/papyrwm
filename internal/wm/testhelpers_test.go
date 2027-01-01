@@ -75,6 +75,9 @@ func assertCleanWMState(t *testing.T, wm *PapyrWM) {
 	if len(wm.frameToClient) != 0 {
 		t.Errorf("leaked frameToClient entries: %d", len(wm.frameToClient))
 	}
+	if len(wm.clientMeta) != 0 {
+		t.Errorf("leaked clientMeta entries: %d", len(wm.clientMeta))
+	}
 	if len(wm.suppressUnmap) != 0 {
 		t.Errorf("leaked suppressUnmap entries: %d", len(wm.suppressUnmap))
 	}

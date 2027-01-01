@@ -198,12 +198,12 @@ func (wm *PapyrWM) windowTypeAtomSet() windowTypeAtoms {
 // inspectWindowKind pipelines all classification queries (GetGeometry,
 // WM_TRANSIENT_FOR, _NET_WM_WINDOW_TYPE, WM_NORMAL_HINTS, WM_CLIENT_LEADER)
 // into a single X11 round-trip.
-func (wm *PapyrWM) inspectWindowKind(winID xproto.Window, attrs *xproto.GetWindowAttributesReply) (windowKind, xproto.Window, int, int) {
+func (wm *PapyrWM) inspectWindowKind(winID xproto.Window, attrs *xproto.GetWindowAttributesReply) (windowKind, xproto.Window, xproto.Window, int, int) {
 	if attrs != nil && (attrs.OverrideRedirect || attrs.Class == xproto.WindowClassInputOnly) {
-		return windowPassthrough, 0, 0, 0
+		return windowPassthrough, 0, 0, 0, 0
 	}
 	if wm.X == nil || wm.xDead.Load() {
-		return windowManaged, 0, 0, 0
+		return windowManaged, 0, 0, 0, 0
 	}
 	conn := wm.X.Conn()
 	geomCookie := xproto.GetGeometry(conn, xproto.Drawable(winID))
@@ -238,17 +238,18 @@ func (wm *PapyrWM) inspectWindowKind(winID xproto.Window, attrs *xproto.GetWindo
 		w, h = int(geom.Width), int(geom.Height)
 	}
 
+	leader := decodeWindowAtom(leaderReply)
 	in := windowClassifyInput{
 		Window:       winID,
 		Width:        w,
 		Height:       h,
-		ClientLeader: decodeWindowAtom(leaderReply),
+		ClientLeader: leader,
 		TransientFor: decodeWindowAtom(transReply),
 		WindowTypes:  decodeAtomList(typeReply),
 		FixedSize:    isFixedSizeHints(hintsReply),
 	}
 	kind, parent := classifyWindow(in, wm.windowTypeAtomSet())
-	return kind, parent, w, h
+	return kind, parent, leader, w, h
 }
 
 // dialogWorkspace resolves the owning workspace for a new floating dialog:

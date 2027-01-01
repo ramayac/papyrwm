@@ -120,7 +120,12 @@ func (wm *PapyrWM) createFrame(clientID xproto.Window, x, y, w, h int, attrs *xp
 	if err != nil {
 		return nil, err
 	}
-	eventMask := uint32(xproto.EventMaskExposure | xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease | xproto.EventMaskPointerMotion | xproto.EventMaskLeaveWindow)
+	eventMask := uint32(xproto.EventMaskExposure |
+		xproto.EventMaskSubstructureRedirect |
+		xproto.EventMaskButtonPress |
+		xproto.EventMaskButtonRelease |
+		xproto.EventMaskPointerMotion |
+		xproto.EventMaskLeaveWindow)
 	err = xproto.CreateWindowChecked(wm.X.Conn(),
 		depth, frameID, wm.X.RootWin(),
 		int16(xPosition(x)), int16(xPosition(y)), uint16(frameW), uint16(frameH), 0, // borderWidth=0
@@ -537,6 +542,21 @@ func (wm *PapyrWM) wireFrameControls(f *Frame) {
 		if wm.pressedFrame == f {
 			f.PressInside = false
 			wm.redrawFrame(f, wm.isFrameActive(f), f.W, f.H)
+		}
+	}).Connect(wm.X, f.FrameID)
+	xevent.ConfigureRequestFun(func(_ *xgbutil.XUtil, e xevent.ConfigureRequestEvent) {
+		if e.Window == f.ClientID {
+			wm.sendFrameConfigure(f)
+		}
+	}).Connect(wm.X, f.FrameID)
+	xevent.MapRequestFun(func(_ *xgbutil.XUtil, e xevent.MapRequestEvent) {
+		if e.Window == f.ClientID {
+			if f.Minimized {
+				f.Minimized = false
+				wm.Relayout()
+			} else if wsIdx, _ := wm.findWorkspaceOf(f.ClientID); wsIdx == wm.ActiveWS {
+				wm.setClientMapped(f, true)
+			}
 		}
 	}).Connect(wm.X, f.FrameID)
 }

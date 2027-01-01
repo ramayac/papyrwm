@@ -7,11 +7,18 @@ usage() {
     echo "Commands:"
     echo "  focus-left             Focus previous window (scroll left)"
     echo "  focus-right            Focus next window (scroll right)"
+    echo "  pan-left               Pan ribbon left (keep focus unchanged)"
+    echo "  pan-right              Pan ribbon right (keep focus unchanged)"
+    echo "  pan-home               Pan ribbon to start (keep focus unchanged)"
+    echo "  pan-end                Pan ribbon to end (keep focus unchanged)"
+    echo "  move-left              Slide focused window left in ribbon"
+    echo "  move-right             Slide focused window right in ribbon"
     echo "  cycle-width            Cycle focused window width ratio"
     echo "  close-window           Close the focused window"
     echo "  workspace <N>          Switch to workspace N (1-based)"
     echo "  move-to-workspace <N>  Move focused window to workspace N (1-based)"
     echo "  reload                 Reload configuration from config.json"
+    echo "  restart                Restart PapyrWM in-place (preserves open windows)"
     echo "  save-session           Save current session to disk"
     echo "  clear-session          Close all windows and clear session"
     echo "  list-windows           List all windows with widths and focus"
@@ -52,7 +59,7 @@ case "$CMD" in
     -h|--help|help)
         usage
         ;;
-    focus-left|focus-right|cycle-width|close-window|reload|save-session|clear-session|quit|list-windows|get-focused|list-plugins|plugins-popup|theme-picker|overview|minimap|debug-snapshot|ui-test)
+    focus-left|focus-right|pan-left|pan-right|pan-home|pan-end|move-left|move-right|cycle-width|close-window|reload|restart|save-session|clear-session|quit|list-windows|get-focused|list-plugins|plugins-popup|theme-picker|overview|minimap|debug-snapshot|ui-test)
         ;;
     screenshot|spawn-test-window)
         if [ $# -gt 0 ] && [ -n "${1:-}" ]; then
