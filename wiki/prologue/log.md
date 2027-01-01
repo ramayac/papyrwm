@@ -7,6 +7,12 @@ superseded_by: ""
 
 Append-only timeline of wiki maintenance activity.
 
+## [2027-01-01] ci | migrate to ramayac/workflows on ubuntu-slim and fix ARGB theme test
+
+- Fixed `TestIntegration_ARGB32BitFrame` (`internal/wm/crash_integration_test.go`) to compare against `wm.decorationTheme().Palette.Face` instead of hardcoded `win31` `0xffc0c0c0` after `fasttracker` became the default theme.
+- Migrated `.github/workflows/ci.yml` to `ramayac/workflows/.github/workflows/go-ci.yml@v2.0.0` (`verify`, `govulncheck`, `gosec` + `gitleaks`), `integration` (Xvfb `-race` + matrix screenshot artifacts), and `golangci-lint` on `ubuntu-slim` with 40-character SHA pins and `permissions: {}`.
+- Added `.github/workflows/release.yml` (hardened static `linux/amd64` + `linux/arm64` `.tar.gz` archives, `checksums.txt`, and SLSA build provenance), `.github/CODEOWNERS`, `.github/dependabot.yml`, `.github/workflows/dependabot-automerge.yml`, and `make vuln`; synced `AGENTS.md` and `README.md`.
+
 ## [2026-12-31] feature | authentic two-surface FastTracker II UI pass and default theme switch
 
 - Made `fasttracker` the default theme (`defaultThemeName = styleFastTracker`), added optional `button_*` palette roles for FT2's two-surface contrast (`#497582` steel teal-blue `FRAMEWORK_TYPE1` panels vs `#9E9E9E` silver-grey 3D buttons/checkboxes vs `#000000`/`#FFFF82` sunken CRT wells), added `drawTextShadow` (`textOutShadow`), `00..0F` hex index gutters, clickable FT2 yellow-thumb scrollbars, and the sampler-deck UI Component Test Bench (`BPM`/`Spd.` steppers, 4-channel mini scopes, `00..03` sample bank, waveform scope with cyan loop pins, and 8-digit hex counters).

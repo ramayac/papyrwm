@@ -1,0 +1,14 @@
+name: Dependabot Auto-Merge
+
+on:
+  pull_request_target: {}
+
+permissions: {}
+
+jobs:
+  automerge:
+    if: github.actor == 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ramayac/workflows/.github/workflows/dependabot-automerge.yml@de82dc04ae28f71364edaea2bb73af2a459fe511 # v2.0.0

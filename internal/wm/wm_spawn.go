@@ -25,7 +25,7 @@ type OSExecutor struct{}
 // Exec runs the given command with a cleaned environment appropriate for
 // child processes under the window manager.
 func (OSExecutor) Exec(name string, args ...string) error {
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(name, args...) // #nosec G204 -- intentional WM process launcher for user-configured commands
 	cmd.Env = buildSpawnEnv(os.Environ(), os.Getenv("DISPLAY"))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {

@@ -24,7 +24,7 @@ laid side by side. The view pans smoothly to keep the focused window centered.
 - **Autostart** — launch apps on WM startup via `~/.config/papyrwm/autostart`
 - **Application runner** — Super+D opens `dmenu`/`rofi`/`wofi`
 - **Drag-to-reorder** — Super+Click+Drag to swap window positions
-- **Retro frame themes** — Windows 3.11-inspired (default), Window Maker-inspired, and FastTracker II-inspired (`fasttracker`) frames, plus the legacy checkerboard; every theme is a JSON file
+- **Retro frame themes** — FastTracker II-inspired (`fasttracker`, default), Windows 3.11-inspired (`win31`), Motif-inspired (`motif`), Dark+ (`dark-plus`), and Window Maker-inspired (`windowmaker`) frames, plus the legacy checkerboard (`papyr`); every theme is a JSON file
 - **Reparenting WM** — each window wrapped in a decorative frame, no X11 border needed
 - **Built-in plugin system (`Super+P`)** — live toggleable plugins (`workspaces`, `window_overview`, `window_rules`, `theme_picker`, `minimap`, `screenshots`, `debug_session`, `spawn_test_windows`) managed via `Super+P` or `papyrwm-ctl`; see [`wiki/plugin-system.md`](wiki/plugin-system.md)
 - **Floating & dialog handling** — 3-pass classifier (`_NET_WM_WINDOW_TYPE`, `WM_TRANSIENT_FOR`, fixed-size `WM_NORMAL_HINTS`) centers and focuses workspace-following dialogs while leaving popups/menus/tooltips untracked

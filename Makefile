@@ -3,7 +3,7 @@
 # A minimalist X11 paper-style window manager written in Go.
 # ======================================================================
 
-.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test check coverage cover-html test-integration test-integration-race test-matrix test-matrix-ci test-matrix-artifacts theme-snapshots cover-integration verify race lint lint-local fuzz-smoke ci-local install-hooks mock docker-build docker-run docker-run-vnc docker-test
+.PHONY: all build run run-debug test-xephyr dev dev-debug clean install install-dev uninstall test check coverage cover-html test-integration test-integration-race test-matrix test-matrix-ci test-matrix-artifacts theme-snapshots cover-integration verify vuln race lint lint-local fuzz-smoke ci-local install-hooks mock docker-build docker-run docker-run-vnc docker-test
 
 BINARY       := bin/papyrwm
 MODULE       := papyrwm
@@ -121,6 +121,14 @@ verify:
 	@echo "==> Verifying Go module integrity..."
 	go mod verify
 	@echo "==> Module integrity OK."
+
+vuln:
+	@echo "==> Running govulncheck..."
+	@if command -v govulncheck >/dev/null 2>&1; then \
+		PATH="$$(go env GOROOT)/bin:$$PATH" govulncheck ./...; \
+	else \
+		go run golang.org/x/vuln/cmd/govulncheck@latest ./...; \
+	fi
 
 coverage:
 	@echo "==> Running tests with coverage..."

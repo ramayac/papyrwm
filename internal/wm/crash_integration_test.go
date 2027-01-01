@@ -133,8 +133,9 @@ func TestIntegration_ARGB32BitFrame(t *testing.T) {
 	xevent.ErrorHandlerSet(X, func(err xgb.Error) { errors = append(errors, err) })
 	wm.Relayout()
 	themePump(t, X)
-	if got := pixelAt(t, X, xproto.Drawable(frame.FrameID), 2, 2); got != 0xffc0c0c0 {
-		t.Fatalf("32-bit frame face is not opaque: %08x", got)
+	wantFace := wm.decorationTheme().Palette.Face
+	if got := pixelAt(t, X, xproto.Drawable(frame.FrameID), 2, 2); got>>24 != 0xff || got != wantFace {
+		t.Fatalf("32-bit frame face is not opaque or mismatches theme face: got %08x, want %08x", got, wantFace)
 	}
 	if len(errors) > 0 {
 		t.Fatalf("32-bit drawing errors: %v", errors)
