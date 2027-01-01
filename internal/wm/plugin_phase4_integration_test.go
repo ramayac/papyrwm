@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgbutil"
 	"github.com/jezek/xgbutil/keybind"
 	"github.com/jezek/xgbutil/mousebind"
@@ -124,12 +125,9 @@ func TestIntegration_EndToEndPluginCLISpawnSnapshotAndDrawer(t *testing.T) {
 	disp, stop := startXvfb(t)
 	defer stop()
 
-	home := withTempHome(t)
-	runDir := t.TempDir()
-	t.Setenv("XDG_RUNTIME_DIR", runDir)
-	t.Setenv("PAPYRWM_CONFIG_PATH", filepath.Join(home, ".config", "papyrwm", "config.json"))
-
-	// Build papyr-mock onto PATH so spawn_test_windows launches a real child client.
+	// Build papyr-mock onto PATH before overriding HOME so `go build` reuses
+	// the host Go module/build caches instead of populating read-only module
+	// files inside TempDir.
 	binDir := t.TempDir()
 	mockBin := filepath.Join(binDir, "papyr-mock")
 	buildCmd := exec.Command("go", "build", "-o", mockBin, repoRootPath(t, "cmd", "papyr-mock"))
@@ -137,6 +135,11 @@ func TestIntegration_EndToEndPluginCLISpawnSnapshotAndDrawer(t *testing.T) {
 		t.Fatalf("build papyr-mock: %v\n%s", err, out)
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	home := withTempHome(t)
+	runDir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", runDir)
+	t.Setenv("PAPYRWM_CONFIG_PATH", filepath.Join(home, ".config", "papyrwm", "config.json"))
 
 	X, err := xgbutil.NewConnDisplay(disp)
 	if err != nil {
@@ -174,7 +177,11 @@ func TestIntegration_EndToEndPluginCLISpawnSnapshotAndDrawer(t *testing.T) {
 	}()
 	defer func() {
 		if !wm.xDead.Load() {
-			xevent.Quit(X)
+			if cm, err := xevent.NewClientMessage(32, X.RootWin(), wm.ipcCommandAtom, 0); err == nil {
+				xproto.SendEvent(X.Conn(), false, X.RootWin(),
+					xproto.EventMaskSubstructureNotify|xproto.EventMaskSubstructureRedirect,
+					string(cm.Bytes()))
+			}
 			<-loopDone
 		}
 		X.Conn().Close()
